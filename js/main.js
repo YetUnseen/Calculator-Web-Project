@@ -5,6 +5,9 @@
 (function () {
   'use strict';
 
+  // Admin Check via Session Storage (Set by /admin login page)
+  const isAdmin = sessionStorage.getItem('isAdmin') === 'true';
+
   const TRANS_DESCRIPTIONS = {
     AUTO: 'Automatic: smooth self-shifting gears that adapt automatically to highway throttle.',
     SEMI: 'Semi-Automatic: snappy paddle shifting with [E] Gear Up and [Q] Gear Down.',
@@ -71,10 +74,26 @@
       this.lastFov = 58;
       this.shakeMag = 0;
       this.cockpitYawOffset = 0;
-      this.cockpitYawOffset = 0;
 
       // Economy & Progression
       this.economy = new window.HighwayEconomy.HighwayEconomy();
+      
+      // ADMIN OVERRIDE: Unlimited Money & Free Purchases
+      if (isAdmin) {
+        this.economy.state.bank = Infinity;
+        // Override economy spending checks for admin
+        this.economy.spendCash = function() { return true; };
+        this.economy.buyCar = function(id) { 
+          if (!this.state.ownedCars.includes(id)) this.state.ownedCars.push(id);
+          return { ok: true }; 
+        };
+        this.economy.buyUpgrade = function(carId, key) {
+          if (!this.state.upgrades[carId]) this.state.upgrades[carId] = {};
+          this.state.upgrades[carId][key] = (this.state.upgrades[carId][key] || 0) + 1;
+          return { ok: true, level: this.state.upgrades[carId][key] };
+        };
+      }
+
       this.radio = window.HighwayRadio ? new window.HighwayRadio.HighwayRadio() : null;
       const activeSpecs = this.economy.getActiveCarSpecs();
 
@@ -95,7 +114,6 @@
 
       this.playerMesh = null;
       this.interiorRig = null;
-      this.cameraMode = 0;
       this.hudMirrorEnabled = true;
       this.mirrorFrameCounter = 1;
       this.mirrorCamPos = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
@@ -612,6 +630,7 @@
     }
 
     formatMoney(n) {
+      if (!isFinite(n) || n > 1e15) return '$∞';
       return '$' + Math.floor(n || 0).toLocaleString('en-US');
     }
 
@@ -871,9 +890,9 @@
         const showRepair = dmg > 0 && this.player && !this.player.crashed;
         this.dom.garageRepairBtn.classList.toggle('hidden', !showRepair);
         if (showRepair) {
-          const cost = Math.max(20, Math.round(dmg * 4));
+          const cost = isAdmin ? 0 : Math.max(20, Math.round(dmg * 4));
           this.dom.garageRepairBtn.textContent = `Repair (${this.formatMoney(cost)})`;
-          this.dom.garageRepairBtn.disabled = bank < cost;
+          this.dom.garageRepairBtn.disabled = !isAdmin && bank < cost;
         }
       }
       if (this.dom.garageActiveCar) {
@@ -903,7 +922,7 @@
     renderGarageVehicles(bank) {
       if (!this.dom.garageCarsGrid) return;
       const allCars = window.HighwayEconomy.PLAYER_CARS;
-      const visibleCars = allCars.filter((c) => !c.secretUnlock || this.economy.isOwned(c.id));
+      const visibleCars = allCars.filter((c) => !c.secretUnlock || this.economy.isOwned(c.id) || isAdmin);
       const activeId = this.economy.state.activeCarId;
 
       if (this.dom.shopTabVehicles) {
@@ -926,7 +945,7 @@
 
       this.dom.garageCarsGrid.innerHTML = cars
         .map((c) => {
-          const owned = this.economy.isOwned(c.id);
+          const owned = this.economy.isOwned(c.id) || isAdmin;
           const isActive = c.id === activeId;
           const isSecret = !!c.secretUnlock;
           const merged = this.economy.getCarSpecs(c.id);
@@ -941,7 +960,7 @@
           } else if (owned) {
             btnHtml = `<button class="hw-btn ${isSecret ? 'hw-btn-gold' : ''}" data-select-car="${c.id}">Select Vehicle</button>`;
           } else {
-            const canBuy = bank >= c.price;
+            const canBuy = isAdmin || bank >= c.price;
             btnHtml = `<button class="hw-btn ${canBuy ? 'hw-btn-primary' : ''}" data-buy-car="${c.id}" ${
               canBuy ? '' : 'disabled'
             }>Buy for ${this.formatMoney(c.price)}</button>`;
@@ -1020,16 +1039,16 @@
         .map((key) => {
           const d = defs[key];
           const lvl = upg[key] || 0;
-          const cost = this.economy.getUpgradeCost(activeId, key);
+          const cost = isAdmin ? 0 : this.economy.getUpgradeCost(activeId, key);
           const pips = Array.from({ length: maxLvl }, (_, idx) =>
             `<span class="upgrade-pip ${idx < lvl ? 'filled' : ''}"></span>`
           ).join('');
 
           const btnHtml =
-            cost === null
+            !isAdmin && cost === null
               ? `<button class="hw-btn" disabled>MAX LEVEL</button>`
-              : `<button class="hw-btn ${bank >= cost ? 'hw-btn-primary' : ''}" data-buy-upgrade="${key}" ${
-                  bank >= cost ? '' : 'disabled'
+              : `<button class="hw-btn ${isAdmin || bank >= cost ? 'hw-btn-primary' : ''}" data-buy-upgrade="${key}" ${
+                  isAdmin || bank >= cost ? '' : 'disabled'
                 }>Upgrade (${this.formatMoney(cost)})</button>`;
 
           return `
@@ -1434,7 +1453,7 @@
         this.dom.crashEarned.textContent = this.formatMoney(this.economy.sessionEarned);
       }
 
-      const unlocked = !!(crashRes && crashRes.unlockedCar);
+      const unlocked = !!(crashRes && crashRes.unlockedCar) || isAdmin;
 
       if (this.dom.crashStreakBanner) {
         if (unlocked) {
@@ -1807,8 +1826,8 @@
       bindClick('btn-close-garage', () => this.closeGarage());
       bindClick('btn-garage-repair', () => {
         if (!this.player || this.player.damage <= 0 || this.player.crashed) return;
-        const cost = Math.max(20, Math.round(this.player.damage * 4));
-        if (this.economy.spendCash(cost)) {
+        const cost = isAdmin ? 0 : Math.max(20, Math.round(this.player.damage * 4));
+        if (isAdmin || this.economy.spendCash(cost)) {
           this.player.damage = 0;
           if (window.HighwayAudio) window.HighwayAudio.playSwitchClick(true);
           this.renderGarage();
@@ -2396,7 +2415,7 @@
           const unitLabel = this.useKmh ? 'km/h' : 'mph';
           if (speedKmh > r.limitKmh + 5) {
             const overKmh = Math.round(speedKmh - r.limitKmh);
-            const fineAmount = Math.min(2500, 120 + Math.round(overKmh / 10) * 65);
+            const fineAmount = isAdmin ? 0 : Math.min(2500, 120 + Math.round(overKmh / 10) * 65);
             const res = this.economy.applyFine(fineAmount);
             this.env.triggerRadarFlash(r.slot);
             if (this.dom.fxRadarFlash) {
