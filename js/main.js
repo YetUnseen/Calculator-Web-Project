@@ -77,17 +77,29 @@
 
       // Economy & Progression
       this.economy = new window.HighwayEconomy.HighwayEconomy();
-      
-      // ADMIN OVERRIDE: Unlimited Money & Free Purchases
+
+      // ADMIN OVERRIDE: Always start from zero (fresh state), no saving, unlimited money
       if (isAdmin) {
+        const starterCar = window.HighwayEconomy.PLAYER_CARS[0].id;
         this.economy.state.bank = Infinity;
-        // Override economy spending checks for admin
-        this.economy.spendCash = function() { return true; };
-        this.economy.buyCar = function(id) { 
+        this.economy.state.ownedCars = [starterCar];
+        this.economy.state.activeCarId = starterCar;
+        this.economy.state.upgrades = {};
+        this.economy.state.paints = {};
+        this.economy.state.customizations = {};
+        this.economy.state.crashStreak = 0;
+        this.economy.cleanPasses = 0;
+
+        // Prevent admin sessions from reading/writing to localStorage
+        this.economy.save = function () {};
+
+        // Free purchases & upgrades
+        this.economy.spendCash = function () { return true; };
+        this.economy.buyCar = function (id) {
           if (!this.state.ownedCars.includes(id)) this.state.ownedCars.push(id);
-          return { ok: true }; 
+          return { ok: true };
         };
-        this.economy.buyUpgrade = function(carId, key) {
+        this.economy.buyUpgrade = function (carId, key) {
           if (!this.state.upgrades[carId]) this.state.upgrades[carId] = {};
           this.state.upgrades[carId][key] = (this.state.upgrades[carId][key] || 0) + 1;
           return { ok: true, level: this.state.upgrades[carId][key] };
