@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Access</title>
+    <style>
+        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; background: #111; color: #fff; margin: 0; }
+        .box { background: #1e1e1e; padding: 24px; border-radius: 8px; text-align: center; width: 280px; }
+        input { width: 100%; padding: 10px; margin: 12px 0; box-sizing: border-box; border-radius: 4px; border: 1px solid #444; background: #222; color: #fff; }
+        button { width: 100%; padding: 10px; background: #0070f3; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        button:hover { background: #0051b3; }
+        #error { color: #ff4d4d; font-size: 14px; margin-top: 10px; display: none; }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <h3>Admin Login</h3>
+        <input type="password" id="pwd" placeholder="Enter password" autofocus>
+        <button id="loginBtn">Unlock Game</button>
+        <p id="error">Incorrect password</p>
+    </div>
+
+    <script>
+        async function attemptLogin() {
+            const password = document.getElementById('pwd').value;
+            const errorEl = document.getElementById('error');
+            errorEl.style.display = 'none';
+
+            const res = await fetch('/api/admin-login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password })
+            });
+
+            if (res.ok) {
+                sessionStorage.setItem('isAdmin', 'true');
+                window.location.href = '/'; // Sends you back to your game with admin unlocked
+            } else {
+                errorEl.style.display = 'block';
+            }
+        }
+
+        document.getElementById('loginBtn').addEventListener('click', attemptLogin);
+        document.getElementById('pwd').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') attemptLogin();
+        });
+    </script>
+</body>
+</html>
