@@ -1,7 +1,7 @@
 /* ==========================================================================
    HIGHWAY ECONOMY — CURRENCY, GARAGE CATALOG, UPGRADES & PERSISTENCE
    - Earn $ from distance driven, speed, clean passes, weather & clean streak
-   - 15 Purchasable Vehicles + 1 Secret 3-Crash-Streak 18-Wheeler
+   - 17 Purchasable Vehicles + 1 Secret 3-Crash-Streak 18-Wheeler
    - 10 Upgrade Categories (Levels 0-4) + Visual Customization + Paints
    - Persisted cleanly via localStorage (safe no-op in headless Node tests)
    ========================================================================== */
@@ -143,6 +143,24 @@
       desc: 'High-revving straight-six coupe with razor-sharp lane-change authority.'
     },
     {
+      id: 'drift_s15',
+      name: 'Silvia S-Spec Drift',
+      category: 'Drift Tuner',
+      group: 'sport',
+      price: 15200,
+      archetype: 'drift_coupe',
+      baseTopSpeedKmh: 260,
+      baseAccel: 8.8,
+      baseBrake: 18.0,
+      baseGrip: 1.20,
+      weatherGrip: 1.06,
+      durability: 1.08,
+      engineTone: 'i4',
+      turboLevel: 1.06,
+      defaultColor: 0x7c3aed,
+      desc: 'Widebody turbo street-drift coupe with aggressive aero splitter, twin angled exhausts, and explosive mid-range boost.'
+    },
+    {
       id: 'sport_suv',
       name: 'Kodiak Trackhawk SUV',
       category: 'Performance SUV',
@@ -231,6 +249,24 @@
       turboLevel: 0.88,
       defaultColor: 0xf59e0b,
       desc: 'Mid-engine V10 flagship with carbon aero stability and relentless top-end pull.'
+    },
+    {
+      id: 'volt_plaid',
+      name: 'Volt Plaid GT',
+      category: 'Electric Hyper-Sedan',
+      group: 'super',
+      price: 56000,
+      archetype: 'ev_hyper',
+      baseTopSpeedKmh: 322,
+      baseAccel: 12.6,
+      baseBrake: 21.2,
+      baseGrip: 1.26,
+      weatherGrip: 1.24,
+      durability: 1.18,
+      engineTone: 'ev_dual',
+      turboLevel: 0.0,
+      defaultColor: 0xf1f5f9,
+      desc: 'Sleek AWD electric flagship delivering violent instant torque, all-weather traction, and dual-inverter harmonic whine.'
     },
     {
       id: 'track_gt3',
@@ -540,7 +576,10 @@
         gaugeStyle: 'digital',
         seatConfig: Object.assign({}, DEFAULT_SEAT_CONFIG),
         totalDistanceKm: 0,
-        crashStreak: 0
+        crashStreak: 0,
+        stats: {
+          citiesVisited: 0
+        }
       };
     }
 
@@ -617,6 +656,12 @@
 
         if (typeof parsed.crashStreak === 'number' && isFinite(parsed.crashStreak)) {
           this.state.crashStreak = Math.max(0, Math.floor(parsed.crashStreak));
+        }
+
+        if (parsed.stats && typeof parsed.stats === 'object') {
+          if (typeof parsed.stats.citiesVisited === 'number' && isFinite(parsed.stats.citiesVisited)) {
+            this.state.stats.citiesVisited = Math.max(0, Math.floor(parsed.stats.citiesVisited));
+          }
         }
 
         if (parsed.seatConfig && typeof parsed.seatConfig === 'object') {
@@ -810,11 +855,11 @@
       const gearCount = (upg.transmission || 0) >= 4 ? 8 : (upg.transmission || 0) >= 2 ? 7 : 6;
       const shiftTimeMult = Math.max(0.35, 1 - (upg.transmission || 0) * 0.15);
       const damageResist = Math.max(0.22, (1 / carDef.durability) * (1 - (upg.chassis || 0) * 0.11));
-      const turboLevel = clamp(
-        (carDef.turboLevel || 0.7) + (upg.engine || 0) * 0.06 + (upg.turbo || 0) * 0.09,
-        0.4,
-        1.15
-      );
+      const baseTurbo = typeof carDef.turboLevel === 'number' ? carDef.turboLevel : 0.7;
+      const turboLevel =
+        baseTurbo <= 0 || carDef.engineTone === 'ev_dual'
+          ? 0
+          : clamp(baseTurbo + (upg.engine || 0) * 0.06 + (upg.turbo || 0) * 0.09, 0.4, 1.15);
       const turboSpoolMult = 1 + (upg.turbo || 0) * 0.16;
       const rollStiffness = 1 + (upg.aero || 0) * 0.14;
       const steerResponseMult = 1 + (upg.weight || 0) * 0.05;
@@ -861,20 +906,35 @@
       return this.getCarSpecs(this.state.activeCarId);
     }
 
+    _getEarningsMultipliers() {
+      const upg = this.getUpgrades();
+      const ecuLvl = upg.ecu || 0;
+      return {
+        earningsMult: 1 + ecuLvl * 0.12,
+        streakRateMult: 1 + ecuLvl * 0.15
+      };
+    }
+
+    _bumpStreak(baseDelta) {
+      const { streakRateMult } = this._getEarningsMultipliers();
+      this.streakMult = clamp(
+        Math.round((this.streakMult + baseDelta * streakRateMult) * 100) / 100,
+        1.0,
+        2.0
+      );
+    }
+
     /**
      * Award continuous distance earnings while driving (zero earnings on emergency shoulders).
      */
-    awardDistance(deltaMeters, speedKmh, weatherMult, onShoulder) {
+    awardDistance(deltaMeters, speedKmh, weatherMult, onShoulder, zoneMult) {
       if (!deltaMeters || deltaMeters <= 0 || speedKmh < 10) return 0;
       const km = deltaMeters / 1000;
       this.state.totalDistanceKm += km;
       if (onShoulder) {
         return 0;
       }
-      const upg = this.getUpgrades();
-      const ecuLvl = upg.ecu || 0;
-      const earningsMult = 1 + ecuLvl * 0.12;
-      const streakRateMult = 1 + ecuLvl * 0.15;
+      const { earningsMult } = this._getEarningsMultipliers();
 
       this.cleanMeters += deltaMeters;
 
@@ -882,15 +942,11 @@
       if (this.cleanMeters >= 500) {
         const steps = Math.floor(this.cleanMeters / 500);
         this.cleanMeters -= steps * 500;
-        this.streakMult = clamp(
-          Math.round((this.streakMult + steps * 0.1 * streakRateMult) * 100) / 100,
-          1.0,
-          2.0
-        );
+        this._bumpStreak(steps * 0.1);
       }
 
       const speedBonus = clamp(0.95 + Math.max(0, speedKmh - 50) / 150, 1.0, 2.25);
-      const wMult = weatherMult || 1.0;
+      const wMult = (weatherMult || 1.0) * (zoneMult || 1.0);
       const earned = km * 120 * speedBonus * wMult * this.streakMult * earningsMult;
 
       this.state.bank += earned;
@@ -905,18 +961,12 @@
       }
     }
 
-    awardThreadNeedle(weatherMult) {
-      const upg = this.getUpgrades();
-      const ecuLvl = upg.ecu || 0;
-      const earningsMult = 1 + ecuLvl * 0.12;
-      const streakRateMult = 1 + ecuLvl * 0.15;
+    awardThreadNeedle(weatherMult, zoneMult) {
+      const { earningsMult } = this._getEarningsMultipliers();
       this.cleanPasses += 1;
-      const earned = Math.round(115 * (weatherMult || 1.0) * this.streakMult * earningsMult);
-      this.streakMult = clamp(
-        Math.round((this.streakMult + 0.12 * streakRateMult) * 100) / 100,
-        1.0,
-        2.0
-      );
+      const wMult = (weatherMult || 1.0) * (zoneMult || 1.0);
+      const earned = Math.round(115 * wMult * this.streakMult * earningsMult);
+      this._bumpStreak(0.12);
       this.state.bank += earned;
       this.sessionEarned += earned;
       this.save();
@@ -935,27 +985,56 @@
     /**
      * Award discrete clean overtake bonus.
      */
-    awardCleanPass(relSpeedKmh, isClose, weatherMult) {
-      const upg = this.getUpgrades();
-      const ecuLvl = upg.ecu || 0;
-      const earningsMult = 1 + ecuLvl * 0.12;
-      const streakRateMult = 1 + ecuLvl * 0.15;
+    awardCleanPass(relSpeedKmh, isClose, weatherMult, zoneMult) {
+      const { earningsMult } = this._getEarningsMultipliers();
 
       this.cleanPasses += 1;
       const base = isClose ? 70 : 45;
       const speedExtra = clamp((relSpeedKmh - 15) * 0.4, 0, 35);
-      const wMult = weatherMult || 1.0;
+      const wMult = (weatherMult || 1.0) * (zoneMult || 1.0);
       const earned = Math.round((base + speedExtra) * wMult * this.streakMult * earningsMult);
 
-      this.streakMult = clamp(
-        Math.round((this.streakMult + 0.08 * streakRateMult) * 100) / 100,
-        1.0,
-        2.0
-      );
+      this._bumpStreak(0.08);
       this.state.bank += earned;
       this.sessionEarned += earned;
       this.save();
       return earned;
+    }
+
+    awardSlipstreamBonus(weatherMult, zoneMult) {
+      const { earningsMult } = this._getEarningsMultipliers();
+      const wMult = (weatherMult || 1.0) * (zoneMult || 1.0);
+      const earned = Math.round(65 * wMult * this.streakMult * earningsMult);
+      this.state.bank += earned;
+      this.sessionEarned += earned;
+      this.save();
+      return earned;
+    }
+
+    awardCityArrival(cityName) {
+      if (!this.state.stats) this.state.stats = { citiesVisited: 0 };
+      this.state.stats.citiesVisited = (this.state.stats.citiesVisited || 0) + 1;
+      const { earningsMult } = this._getEarningsMultipliers();
+      const earned = Math.round(450 * this.streakMult * earningsMult);
+      this.state.bank += earned;
+      this.sessionEarned += earned;
+      this.save();
+      return earned;
+    }
+
+    awardCityComplete(cityName) {
+      const { earningsMult } = this._getEarningsMultipliers();
+      const earned = Math.round(950 * this.streakMult * earningsMult);
+      this.state.bank += earned;
+      this.sessionEarned += earned;
+      this.save();
+      return earned;
+    }
+
+    getCitiesVisited() {
+      return this.state.stats && typeof this.state.stats.citiesVisited === 'number'
+        ? Math.max(0, Math.floor(this.state.stats.citiesVisited))
+        : 0;
     }
 
     onCollision() {
