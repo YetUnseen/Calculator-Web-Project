@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Calculator</title>
-  <link rel="stylesheet" href="css/style.css?v=hw22" />
+  <link rel="stylesheet" href="css/style.css?v=hw23" />
 </head>
 <body>
   <!-- WORKING CALCULATOR DISGUISE LAYER (Type 190311 and hit = to unlock the game) -->
@@ -245,8 +245,17 @@
       <span class="mirror-tag">REARVIEW [N]</span>
     </div>
 
+    <!-- Live GPS & City Exit HUD Pill -->
+    <div id="hud-nav-pill" class="hud-nav-pill" aria-live="polite">
+      <span class="nav-route-badge" id="nav-route-badge">INTERSTATE 101</span>
+      <span class="nav-sep">·</span>
+      <span class="nav-exit-prompt" id="nav-exit-prompt">EXIT 1 · METRO BAYVIEW · 950m</span>
+      <span class="nav-curve-badge hidden" id="nav-curve-badge">CURVE</span>
+      <span class="nav-slipstream-chip hidden" id="nav-slipstream-chip">SLIPSTREAM</span>
+    </div>
+
     <!-- Center Toasts & Clean Pass Bonuses (always visible even in Interior mode) -->
-    <div class="hud-center-alerts">
+    <div class="hud-center-alerts" id="hud-center-alerts">
       <div id="hud-toast" class="hud-toast hidden"></div>
       <div class="bonus-toast hidden" id="hud-bonus-pill">+$50 Clean Pass</div>
     </div>
@@ -387,7 +396,7 @@
       </div>
 
       <div class="shop-tabs">
-        <button class="shop-tab-btn active" id="shop-tab-vehicles" data-shop-tab="tab-vehicles">Vehicles (15)</button>
+        <button class="shop-tab-btn active" id="shop-tab-vehicles" data-shop-tab="tab-vehicles">Vehicles (17)</button>
         <button class="shop-tab-btn" data-shop-tab="tab-upgrades">Upgrades (10)</button>
         <button class="shop-tab-btn" data-shop-tab="tab-custom">Visual Styling</button>
       </div>
@@ -395,7 +404,7 @@
       <div class="shop-body">
         <div class="shop-pane active" id="tab-vehicles">
           <div class="filter-pill-row" id="garage-car-filters">
-            <button class="filter-pill-btn active" id="filter-cars-all" data-car-filter="all">All (15)</button>
+            <button class="filter-pill-btn active" id="filter-cars-all" data-car-filter="all">All (17)</button>
             <button class="filter-pill-btn" data-car-filter="street">Street</button>
             <button class="filter-pill-btn" data-car-filter="sport">Sport &amp; Muscle</button>
             <button class="filter-pill-btn" data-car-filter="super">Super &amp; Hyper</button>
@@ -476,6 +485,10 @@
           <div class="crash-stat">
             <span>Top Speed</span>
             <strong id="pause-stat-top-speed">0 km/h</strong>
+          </div>
+          <div class="crash-stat crash-stat-wide">
+            <span>Cities Visited</span>
+            <strong id="pause-stat-cities">0</strong>
           </div>
         </div>
 
@@ -644,15 +657,17 @@
   </div>
 
   <!-- Three.js & Endless Highway Modules -->
-  <script src="vendor/three.min.js?v=hw22"></script>
-  <script src="js/hardware.js?v=hw22"></script>
-  <script src="js/economy.js?v=hw22"></script>
-  <script src="js/audio.js?v=hw22"></script>
-  <script src="js/radio.js?v=hw22"></script>
-  <script src="js/vehicles.js?v=hw22"></script>
-  <script src="js/highway.js?v=hw22"></script>
-  <script src="js/traffic.js?v=hw22"></script>
-  <script src="js/physics.js?v=hw22"></script>
-  <script src="js/main.js?v=hw22"></script>
+  <script src="vendor/three.min.js?v=hw23"></script>
+  <script src="js/hardware.js?v=hw23"></script>
+  <script src="js/economy.js?v=hw23"></script>
+  <script src="js/audio.js?v=hw23"></script>
+  <script src="js/radio.js?v=hw23"></script>
+  <script src="js/vehicles.js?v=hw23"></script>
+  <script src="js/fx.js?v=hw23"></script>
+  <script src="js/cities.js?v=hw23"></script>
+  <script src="js/highway.js?v=hw23"></script>
+  <script src="js/traffic.js?v=hw23"></script>
+  <script src="js/physics.js?v=hw23"></script>
+  <script src="js/main.js?v=hw23"></script>
 </body>
 </html>

@@ -85,13 +85,33 @@
         castShadow: !!this.gfx.shadowsEnabled
       });
       this.player = new window.HighwayPlayer.HighwayPlayer({
-        getCurvature: window.HighwayEnv.getCurvature,
-        getSlope: window.HighwayEnv.getSlope,
-        getRadarInfo: window.HighwayEnv.getRadarInfo,
-        getShoulderHazardInfo: window.HighwayEnv.getShoulderHazardInfo,
+        getCurvature: (s) => this.env.getCurvature(s),
+        getSlope: (s) => this.env.getSlope(s),
+        getRadarInfo: (s) => this.env.getRadarInfo(s),
+        getShoulderHazardInfo: (s) => this.env.getShoulderHazardInfo(s),
+        getRoadBounds: (s) => (this.env.getRoadBounds ? this.env.getRoadBounds(s) : undefined),
         transmissionMode: this.economy.getTransmission(),
         specs: activeSpecs
       });
+
+      this.reflector =
+        window.HighwayFX && window.HighwayFX.EnvironmentReflector
+          ? new window.HighwayFX.EnvironmentReflector(this.renderer, this.scene)
+          : null;
+      this.postFX =
+        window.HighwayFX && window.HighwayFX.PostFXPipeline
+          ? new window.HighwayFX.PostFXPipeline(this.renderer, this.scene, this.camera, this.gfx)
+          : null;
+      this.particles =
+        window.HighwayFX && window.HighwayFX.DrivingParticles
+          ? new window.HighwayFX.DrivingParticles(this.scene, this.gfx)
+          : null;
+      this.lastInCity = false;
+      this._exhaustWorldPts = [];
+      this._exhaustScratch = new THREE.Vector3();
+      if (this.reflector) {
+        this.reflector.update(this.env.getCurrentLightingPreset(), false);
+      }
 
       this.playerMesh = null;
       this.interiorRig = null;
@@ -176,6 +196,12 @@
         bottomRight: document.getElementById('hud-bottom-right'),
         clutchPill: document.getElementById('hud-clutch-pill'),
         rearMirrorBox: document.getElementById('hud-rear-mirror'),
+        navPill: document.getElementById('hud-nav-pill'),
+        navRouteBadge: document.getElementById('nav-route-badge'),
+        navExitPrompt: document.getElementById('nav-exit-prompt'),
+        navCurveBadge: document.getElementById('nav-curve-badge'),
+        navSlipstreamChip: document.getElementById('nav-slipstream-chip'),
+        centerAlerts: document.getElementById('hud-center-alerts'),
         fxRadarFlash: document.getElementById('fx-radar-flash'),
         radarPill: document.getElementById('hud-radar-pill'),
         radarLimitNum: document.getElementById('hud-limit-num'),
@@ -239,6 +265,7 @@
         pauseStatBank: document.getElementById('pause-stat-bank'),
         pauseStatPasses: document.getElementById('pause-stat-passes'),
         pauseStatTopSpeed: document.getElementById('pause-stat-top-speed'),
+        pauseStatCities: document.getElementById('pause-stat-cities'),
         btnPauseGauge: document.getElementById('btn-pause-gauge'),
         btnPauseUnit: document.getElementById('btn-pause-unit'),
         btnPauseMirror: document.getElementById('btn-pause-mirror'),
@@ -444,6 +471,12 @@
       this.env.sunLight.castShadow = !!profile.shadowsEnabled;
       this.camera.far = profile.maxDrawDist || 1050;
       this.camera.updateProjectionMatrix();
+      if (this.postFX && this.postFX.applyProfile) {
+        this.postFX.applyProfile(profile);
+      }
+      if (this.postFX && this.postFX.setSize) {
+        this.postFX.setSize(window.innerWidth, window.innerHeight, profile.pixelRatio || 1);
+      }
       this.updateQualityLabel();
     }
 
@@ -1145,6 +1178,15 @@
         if (this.dom.pauseStatTopSpeed) {
           this.dom.pauseStatTopSpeed.textContent = topDisp;
         }
+        if (this.dom.pauseStatCities) {
+          const citiesVisited = this.economy.getCitiesVisited
+            ? this.economy.getCitiesVisited()
+            : (this.economy.state &&
+                this.economy.state.stats &&
+                this.economy.state.stats.citiesVisited) ||
+              0;
+          this.dom.pauseStatCities.textContent = String(citiesVisited);
+        }
         this.syncSettingsUI();
         if (this.dom.pauseModal) this.dom.pauseModal.classList.add('open');
       } else {
@@ -1194,6 +1236,12 @@
       if (this.dom.fxRadarFlash) this.dom.fxRadarFlash.classList.remove('active');
       this.setHornActive(false);
       this.economy.resetSession();
+      if (this.env.resetRoute) this.env.resetRoute();
+      if (this.particles && this.particles.reset) this.particles.reset();
+      this.lastInCity = false;
+      if (this.reflector) {
+        this.reflector.update(this.env.getCurrentLightingPreset(), false);
+      }
       this.traffic.reset(this.player.s, this.player.getLaneIndex());
       this.env.update(this.player.s, 0, 0);
       this.syncPlayerAndCamera(0.016, true);
@@ -1240,6 +1288,12 @@
       this.env.applyLightingPreset(index);
       const preset = this.env.getCurrentLightingPreset();
       this.nightBeamMode = 'short';
+      if (this.reflector) {
+        const zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+        const inCity = !!(zoneInfo && zoneInfo.zone === 'city');
+        this.lastInCity = inCity;
+        this.reflector.update(preset, inCity);
+      }
       this.syncPlayerAndCamera(0.016, false);
       this.syncSettingsUI();
       this.updateHUD();
@@ -1249,6 +1303,12 @@
     cycleLighting() {
       const preset = this.env.cycleLightingPreset();
       this.nightBeamMode = 'short';
+      if (this.reflector) {
+        const zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+        const inCity = !!(zoneInfo && zoneInfo.zone === 'city');
+        this.lastInCity = inCity;
+        this.reflector.update(preset, inCity);
+      }
       this.syncPlayerAndCamera(0.016, false);
       this.syncSettingsUI();
       this.updateHUD();
@@ -1465,6 +1525,9 @@
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        if (this.postFX && this.postFX.setSize) {
+          this.postFX.setSize(window.innerWidth, window.innerHeight, this.gfx.pixelRatio || 1);
+        }
       });
 
       window.addEventListener('blur', () => this.clearInputs());
@@ -1900,17 +1963,107 @@
       bindClick('btn-crash-calc', () => this.lockToCalculator());
     }
 
+    getNavState(zoneInfo, upcomingExitInfo) {
+      const zone = zoneInfo ? zoneInfo.zone : 'highway';
+      const city = zoneInfo ? zoneInfo.city : null;
+      const inCity = zone === 'city';
+      const cityMult = city ? city.cashMult || 1.35 : 1.0;
+      const slipstream = this.player ? this.player.slipstream || 0 : 0;
+      const curv = this.env.getCurvature
+        ? this.env.getCurvature(this.player.s)
+        : window.HighwayEnv.getCurvature(this.player.s);
+
+      let zoneName = 'INTERSTATE 101';
+      let upcomingExitText = 'CRUISE HIGHWAY';
+      let stateClass = '';
+
+      if (zone === 'city' && city) {
+        zoneName = `${city.name.toUpperCase()} · ${cityMult.toFixed(2)}x`;
+        const limDisp = this.useKmh
+          ? city.speedLimitKmh
+          : Math.round(city.speedLimitKmh * 0.621371);
+        upcomingExitText = `CITY BOULEVARD · LIMIT ${limDisp}`;
+        stateClass = 'city-active';
+      } else if (zone === 'ramp_in') {
+        zoneName = 'OFF-RAMP TURN';
+        upcomingExitText = city ? `ENTERING ${city.name.toUpperCase()}` : 'CITY APPROACH';
+        stateClass = 'ramp-turn';
+      } else if (zone === 'ramp_out') {
+        zoneName = 'ON-RAMP MERGE';
+        upcomingExitText = 'INTERSTATE 101 ↗ MERGE AHEAD';
+        stateClass = 'ramp-turn';
+      } else if (zoneInfo && zoneInfo.inTunnel) {
+        zoneName = 'I-101 TUNNEL';
+        if (upcomingExitInfo && upcomingExitInfo.city) {
+          const distM = Math.max(0, Math.round(upcomingExitInfo.distToExit || 0));
+          upcomingExitText = `EXIT ${upcomingExitInfo.slot + 1} · ${upcomingExitInfo.city.name.toUpperCase()} · ${distM}m`;
+        }
+      } else if (upcomingExitInfo && upcomingExitInfo.city) {
+        const distM = Math.max(0, Math.round(upcomingExitInfo.distToExit || 0));
+        const exitNum = (upcomingExitInfo.slot || 0) + 1;
+        const cName = upcomingExitInfo.city.name.toUpperCase();
+        if (upcomingExitInfo.inExitLaneWindow) {
+          upcomingExitText = `EXIT ${exitNum} · ${cName} · ${distM}m ↗ KEEP RIGHT`;
+          stateClass = 'exit-open';
+        } else if (upcomingExitInfo.inMergeWindow) {
+          zoneName = 'INTERSTATE 101';
+          upcomingExitText = `MERGE ZONE · WATCH RIGHT · EXIT ${exitNum} NEXT`;
+        } else {
+          upcomingExitText = `EXIT ${exitNum} · ${cName} · ${distM}m`;
+        }
+      }
+
+      let curveAdvisory = '';
+      if (zone === 'ramp_in' || zone === 'ramp_out') {
+        curveAdvisory = 'RAMP CURVE 80';
+      } else if (Math.abs(curv) > 0.0024) {
+        curveAdvisory = 'CURVE AHEAD';
+      }
+
+      return {
+        zone,
+        zoneName,
+        upcomingExitText,
+        inCity,
+        cityMult,
+        slipstream,
+        curveAdvisory,
+        stateClass
+      };
+    }
+
+    getExhaustWorldPoints() {
+      const offsets = this.playerMesh && this.playerMesh.exhaustLocalOffsets;
+      if (!offsets || !offsets.length || !this.playerMesh || !this.playerMesh.group) {
+        this._exhaustWorldPts.length = 0;
+        return this._exhaustWorldPts;
+      }
+      this.playerMesh.group.updateMatrixWorld(true);
+      const count = offsets.length;
+      while (this._exhaustWorldPts.length < count) {
+        this._exhaustWorldPts.push(new THREE.Vector3());
+      }
+      this._exhaustWorldPts.length = count;
+      for (let i = 0; i < count; i++) {
+        const off = offsets[i];
+        this._exhaustWorldPts[i].set(off.x || 0, off.y || 0, off.z || 0);
+        this.playerMesh.group.localToWorld(this._exhaustWorldPts[i]);
+      }
+      return this._exhaustWorldPts;
+    }
+
     /* ----------------------------------------------------------------------
        3D VEHICLE & CAMERA SYNCHRONIZATION
        ---------------------------------------------------------------------- */
     syncPlayerAndCamera(dt, snap) {
       const p = this.env.project(this.player.s, this.player.d, this.playerProj, 0);
+      const heaveY = this.player.heaveY || 0;
       const preset = this.env.getCurrentLightingPreset();
       const spec = this.playerMesh.spec;
       const isInterior = this.cameraMode === 2;
       const isHood = this.cameraMode === 3;
 
-      this.playerMesh.group.position.set(p.x, p.y, p.z);
+      this.playerMesh.group.position.set(p.x, p.y + heaveY, p.z);
       this.playerMesh.group.rotation.set(
         p.pitch,
         -(p.yaw + this.player.yawRel + (this.player.slipAngle || 0) * 0.32),
@@ -1943,6 +2096,14 @@
           const radarInfo = this.env.getRadarInfo(this.player.s);
           const radarSpeeding = radarInfo.nearby && this.player.speedKmh > radarInfo.limitKmh + 5;
           const radioState = this.radio ? this.radio.getState() : null;
+          const zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+          const upcomingExitInfo = this.env.getUpcomingExitInfo
+            ? this.env.getUpcomingExitInfo(this.player.s)
+            : null;
+          const nav = this.getNavState(zoneInfo, upcomingExitInfo);
+          const roadCurv = this.env.getCurvature
+            ? this.env.getCurvature(this.player.s)
+            : window.HighwayEnv.getCurvature(this.player.s);
           this.interiorRig.updateInterior(
             {
               steer: this.player.steer,
@@ -1980,7 +2141,13 @@
               streakMult: this.economy.streakMult,
               weatherName: preset.name,
               precip: preset.precip,
-              roadCurv: window.HighwayEnv.getCurvature(this.player.s),
+              roadCurv,
+              zoneName: nav.zoneName,
+              upcomingExitText: nav.upcomingExitText,
+              inCity: nav.inCity,
+              cityMult: nav.cityMult,
+              slipstream: nav.slipstream,
+              inTunnel: !!(zoneInfo && zoneInfo.inTunnel),
               paddleAnimTimer: this.player.paddleAnimTimer,
               paddleAnimDir: this.player.paddleAnimDir,
               clutchPressed: this.player.clutchPressed,
@@ -2042,7 +2209,7 @@
           this.camLookTarget,
           isBigRig ? 1.55 : 1.04
         );
-        this.camPos.set(this.camPosProj.x, this.camPosProj.y, this.camPosProj.z);
+        this.camPos.set(this.camPosProj.x, this.camPosProj.y + heaveY * 0.75, this.camPosProj.z);
         this.camLook.set(this.camLookTarget.x, this.camLookTarget.y, this.camLookTarget.z);
       } else {
         const extraLen = Math.max(0, ((spec && spec.length) || 4.6) - 4.8);
@@ -2060,7 +2227,7 @@
 
         const damp = snap ? 1 : Math.min(1, 10 * dt);
         this.camPos.x += (this.camPosProj.x - this.camPos.x) * damp;
-        this.camPos.y += (this.camPosProj.y - this.camPos.y) * damp;
+        this.camPos.y += (this.camPosProj.y + heaveY * 0.45 - this.camPos.y) * damp;
         this.camPos.z += (this.camPosProj.z - this.camPos.z) * damp;
 
         this.camLook.x += (this.camLookTarget.x - this.camLook.x) * damp;
@@ -2090,9 +2257,36 @@
         this.dom.statusSummary.textContent = `${this.cameraNames[this.cameraMode]} · ${this.player.transmissionMode} · ${preset.name}`;
       }
 
+      const showHudMirror = !isInterior && this.hudMirrorEnabled && !this.garageOpen;
       if (this.dom.rearMirrorBox) {
-        const showHudMirror = !isInterior && this.hudMirrorEnabled && !this.garageOpen;
         this.dom.rearMirrorBox.classList.toggle('hidden', !showHudMirror);
+      }
+      if (this.dom.centerAlerts) {
+        this.dom.centerAlerts.classList.toggle('no-mirror', !showHudMirror);
+      }
+      if (this.dom.navPill) {
+        const showNavPill = !this.garageOpen && !this.paused && !this.calcLocked;
+        this.dom.navPill.classList.toggle('hidden', !showNavPill);
+        this.dom.navPill.classList.toggle('no-mirror', !showHudMirror);
+        if (showNavPill) {
+          const zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+          const upcomingExitInfo = this.env.getUpcomingExitInfo
+            ? this.env.getUpcomingExitInfo(this.player.s)
+            : null;
+          const nav = this.getNavState(zoneInfo, upcomingExitInfo);
+          this.dom.navPill.classList.toggle('exit-open', nav.stateClass === 'exit-open');
+          this.dom.navPill.classList.toggle('city-active', nav.stateClass === 'city-active');
+          this.dom.navPill.classList.toggle('ramp-turn', nav.stateClass === 'ramp-turn');
+          if (this.dom.navRouteBadge) this.dom.navRouteBadge.textContent = nav.zoneName;
+          if (this.dom.navExitPrompt) this.dom.navExitPrompt.textContent = nav.upcomingExitText;
+          if (this.dom.navCurveBadge) {
+            this.dom.navCurveBadge.classList.toggle('hidden', !nav.curveAdvisory);
+            if (nav.curveAdvisory) this.dom.navCurveBadge.textContent = nav.curveAdvisory;
+          }
+          if (this.dom.navSlipstreamChip) {
+            this.dom.navSlipstreamChip.classList.toggle('hidden', nav.slipstream <= 0.18);
+          }
+        }
       }
 
       if (this.dom.bottomRight) {
@@ -2538,6 +2732,9 @@
         const subDt = dt / substeps;
         const prevDist = this.player.distanceMeters;
         const prevS = this.player.s;
+        let zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+        const zoneMult = zoneInfo && zoneInfo.city ? zoneInfo.city.cashMult || 1.35 : 1.0;
+        const effectiveMult = (preset.weatherMult || 1.0) * zoneMult;
 
         this.traffic.targetCount = Math.round(
           clamp(25 + Math.max(0, this.player.speedKmh - 140) / 28, 25, 30)
@@ -2551,7 +2748,8 @@
             preset.headlightStrength,
             preset,
             this.hornActive,
-            this.highBeamsActive
+            this.highBeamsActive,
+            this.signalMode
           );
 
           for (let e = 0; e < events.length; e++) {
@@ -2560,6 +2758,18 @@
               if (window.HighwayAudio) window.HighwayAudio.playShift(ev.mode, ev.dir);
             } else if (ev.type === 'turbo_bov') {
               if (window.HighwayAudio) window.HighwayAudio.playTurboBOV(ev.boost);
+            } else if (ev.type === 'backfire') {
+              if (window.HighwayAudio && window.HighwayAudio.playBackfire) {
+                window.HighwayAudio.playBackfire(ev.intensity);
+              }
+              if (this.particles && this.particles.emitBackfire && this.playerMesh) {
+                this.particles.emitBackfire(
+                  this.playerMesh.group.position,
+                  this.playerMesh.group.rotation.y,
+                  ev.intensity,
+                  this.getExhaustWorldPoints()
+                );
+              }
             } else if (ev.type === 'shift_denied') {
               if (window.HighwayAudio) window.HighwayAudio.playShiftDenied();
               this.showToast('RPM too high to downshift!', 1.2);
@@ -2575,11 +2785,26 @@
               const earned = this.economy.awardCleanPass(
                 ev.relSpeedKmh,
                 ev.isClose,
-                preset.weatherMult
+                effectiveMult
               );
-              this.showBonusToast(`+${this.formatMoney(earned)} ${ev.isClose ? 'Close Pass' : 'Clean Pass'}`);
+              let slipBonus = 0;
+              if (ev.slipstream) {
+                if (this.economy.awardSlipstreamBonus) {
+                  slipBonus = this.economy.awardSlipstreamBonus(effectiveMult);
+                }
+                if (window.HighwayAudio && window.HighwayAudio.playPassByWhoosh) {
+                  window.HighwayAudio.playPassByWhoosh(clamp((ev.relSpeedKmh || 40) / 100, 0.35, 1.0));
+                }
+              }
+              const totalEarned = earned + slipBonus;
+              const passLabel = ev.slipstream
+                ? 'Slingshot Pass'
+                : ev.isClose
+                ? 'Close Pass'
+                : 'Clean Pass';
+              this.showBonusToast(`+${this.formatMoney(totalEarned)} ${passLabel}`);
             } else if (ev.type === 'thread_needle') {
-              const earned = this.economy.awardThreadNeedle(preset.weatherMult);
+              const earned = this.economy.awardThreadNeedle(effectiveMult);
               this.showBonusToast(`+${this.formatMoney(earned)} Thread the Needle!`);
             } else {
               this.shakeMag = Math.max(
@@ -2608,9 +2833,61 @@
           this.economy.awardDistance(
             deltaMeters,
             this.player.speedKmh,
-            preset.weatherMult,
+            effectiveMult,
             this.player.onShoulder
           );
+        }
+
+        // Route & City Interchange Commits / Events
+        if (!this.player.crashed) {
+          if (this.env.checkExitCommit) {
+            this.env.checkExitCommit(this.player.s, this.player.d);
+          }
+          if (this.env.consumeRouteEvents) {
+            const routeEvents = this.env.consumeRouteEvents(this.player.s);
+            for (let r = 0; r < routeEvents.length; r++) {
+              const rev = routeEvents[r];
+              const cName = rev.city ? rev.city.name : 'City';
+              if (rev.type === 'city_enter') {
+                const mult = (rev.city && rev.city.cashMult) || 1.35;
+                const bonus = this.economy.awardCityArrival
+                  ? this.economy.awardCityArrival(cName)
+                  : 0;
+                if (window.HighwayAudio && window.HighwayAudio.playCityMilestone) {
+                  window.HighwayAudio.playCityMilestone(false);
+                }
+                if (this.reflector) this.reflector.update(preset, true);
+                this.lastInCity = true;
+                this.showToast(
+                  `WELCOME TO ${cName.toUpperCase()} · +${this.formatMoney(bonus)} · ${mult.toFixed(2)}x CITY BONUS!`,
+                  3.2
+                );
+                this.showBonusToast(`+${this.formatMoney(bonus)} ${cName} · ${mult.toFixed(2)}x`, false);
+              } else if (rev.type === 'city_complete') {
+                const bonus = this.economy.awardCityComplete
+                  ? this.economy.awardCityComplete(cName)
+                  : 0;
+                if (window.HighwayAudio && window.HighwayAudio.playCityMilestone) {
+                  window.HighwayAudio.playCityMilestone(true);
+                }
+                if (this.reflector) this.reflector.update(preset, false);
+                this.lastInCity = false;
+                this.showToast(
+                  `${cName.toUpperCase()} COMPLETE · +${this.formatMoney(bonus)} BONUS!`,
+                  3.0
+                );
+                this.showBonusToast(`+${this.formatMoney(bonus)} City Complete`, false);
+              }
+            }
+          }
+        }
+        zoneInfo = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : zoneInfo;
+        const inCityNow = !!(zoneInfo && zoneInfo.zone === 'city');
+        if (inCityNow !== this.lastInCity) {
+          this.lastInCity = inCityNow;
+          if (this.reflector) {
+            this.reflector.update(preset, inCityNow);
+          }
         }
 
         // Anti-shoulder farming: cancel Cruise Control & decay clean streak on emergency shoulder
@@ -2653,6 +2930,24 @@
         this.updateHUD();
         this.renderMirrors();
 
+        if (this.particles && this.particles.update && this.playerMesh) {
+          const wetRoad = !!(
+            preset &&
+            (preset.precip === 'rain' || (preset.wetRoad !== undefined ? preset.wetRoad : false))
+          );
+          this.particles.update(dt, {
+            worldPos: this.playerMesh.group.position,
+            worldYaw: this.playerMesh.group.rotation.y,
+            speedMs: this.player.speed,
+            lateralSlip: this.player.lateralSlip || 0,
+            braking: !!this.player.braking,
+            precip: preset ? preset.precip : 'none',
+            wetRoad,
+            slipstream: this.player.slipstream || 0,
+            exhaustPts: this.getExhaustWorldPoints()
+          });
+        }
+
         if (window.HighwayAudio) {
           window.HighwayAudio.update({
             speedMs: this.player.speed,
@@ -2664,12 +2959,28 @@
             onShoulder: this.player.onShoulder,
             lateralSlip: this.player.lateralSlip,
             precip: preset.precip,
-            hitRevLimiter: this.player.hitRevLimiter
+            hitRevLimiter: this.player.hitRevLimiter,
+            inTunnel: !!(zoneInfo && zoneInfo.inTunnel),
+            inCity: inCityNow,
+            slipstream: this.player.slipstream || 0
           });
         }
       }
 
-      this.renderer.render(this.scene, this.camera);
+      if (this.postFX && this.postFX.render) {
+        const curPreset = this.env.getCurrentLightingPreset();
+        const curZone = this.env.getZoneInfo ? this.env.getZoneInfo(this.player.s) : null;
+        this.postFX.render(dt, {
+          speedMs: this.player.speed,
+          speedNorm: clamp(this.player.speed / Math.max(40, this.player.maxSpeedMs), 0, 1),
+          preset: curPreset,
+          inCity: !!(curZone && curZone.zone === 'city'),
+          inTunnel: !!(curZone && curZone.inTunnel),
+          slipstream: this.player.slipstream || 0
+        });
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
       this.compositeHudMirror();
     }
   }
