@@ -4,3 +4,6 @@ node_modules/
 *.log
 steam/build/
 *.o
+
+# UE5 project is local only
+ue5/
