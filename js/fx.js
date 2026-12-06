@@ -138,8 +138,8 @@
           '  vec3 d = normalize(vDir);',
           '  float h = d.y;',
           '  vec3 col = h >= 0.0',
-          '    ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55))',
-          '    : mix(uHorizon * (0.45 + uWetBoost), uGround, pow(clamp(-h, 0.0, 1.0), 0.45));',
+          '    ? mix(uHorizon, uTop, pow(max(clamp(h, 0.0, 1.0), 0.0001), 0.55))',
+          '    : mix(uHorizon * (0.45 + uWetBoost), uGround, pow(max(clamp(-h, 0.0, 1.0), 0.0001), 0.45));',
           '  float horizonBand = exp(-abs(h) * 9.0);',
           '  col += uHorizon * (0.28 + uCityGlow * 0.45) * horizonBand;',
           '  if (uCityGlow > 0.01) {',
@@ -147,9 +147,10 @@
           '    vec3 cityTint = mix(vec3(0.08, 0.72, 0.96), vec3(0.95, 0.25, 0.65), 0.5 + 0.5 * sin(d.x * 9.0 + d.z * 7.0));',
           '    col += cityTint * uCityGlow * neonBand * 0.9;',
           '  }',
-          '  float s = max(dot(d, normalize(uSunDir)), 0.0);',
+          '  float s = max(dot(d, normalize(uSunDir)), 0.0001);',
           '  col += uSunColor * (pow(s, 96.0) * uSunBoost + pow(s, 12.0) * 0.45);',
           '  gl_FragColor = vec4(col, 1.0);',
+          '  #include <encodings_fragment>',
           '}'
         ].join('\n')
       });
@@ -477,7 +478,7 @@
             '  return clamp(color, 0.0, 1.0);',
             '}',
             'vec3 linToSRGB(vec3 c) {',
-            '  return mix(pow(max(c, vec3(0.0)), vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));',
+            '  return mix(pow(max(c, vec3(0.0001)), vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));',
             '}',
             'void main() {',
             '  vec2 centered = vUv - 0.5;',
