@@ -2140,6 +2140,8 @@
               damage: this.player.damage,
               streakMult: this.economy.streakMult,
               weatherName: preset.name,
+              isNight: !!preset.isNight,
+              headlightStrength: preset.headlightStrength || 0,
               precip: preset.precip,
               roadCurv,
               zoneName: nav.zoneName,
@@ -2931,13 +2933,13 @@
         this.renderMirrors();
 
         if (this.particles && this.particles.update && this.playerMesh) {
-          const wetRoad = !!(
-            preset &&
-            (preset.precip === 'rain' || (preset.wetRoad !== undefined ? preset.wetRoad : false))
-          );
+          const wetRoad = !!(preset && (preset.wetRoad || preset.precip === 'rain'));
+          const pSpec = this.playerMesh.spec;
           this.particles.update(dt, {
             worldPos: this.playerMesh.group.position,
             worldYaw: this.playerMesh.group.rotation.y,
+            width: pSpec ? pSpec.width : 1.9,
+            length: pSpec ? pSpec.length : 4.6,
             speedMs: this.player.speed,
             lateralSlip: this.player.lateralSlip || 0,
             braking: !!this.player.braking,
@@ -2973,7 +2975,8 @@
         this.postFX.render(dt, {
           speedMs: this.player.speed,
           speedNorm: clamp(this.player.speed / Math.max(40, this.player.maxSpeedMs), 0, 1),
-          preset: curPreset,
+          isNight: !!(curPreset && curPreset.isNight),
+          wetRoad: !!(curPreset && (curPreset.wetRoad || curPreset.precip === 'rain')),
           inCity: !!(curZone && curZone.zone === 'city'),
           inTunnel: !!(curZone && curZone.inTunnel),
           slipstream: this.player.slipstream || 0
