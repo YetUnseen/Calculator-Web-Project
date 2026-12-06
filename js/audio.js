@@ -7,7 +7,7 @@
    - Suspends completely when paused or disguised as Calculator
    ========================================================================== */
 
-(function () {
+(function (root) {
   'use strict';
 
   const ENGINE_TONES = {
@@ -18,7 +18,8 @@
     v8: { baseScale: 0.88, harmRatio: 1.98, subWeight: 0.65, filterBoost: 1.04 },
     v10: { baseScale: 1.38, harmRatio: 2.02, subWeight: 0.48, filterBoost: 1.12 },
     v12: { baseScale: 1.48, harmRatio: 1.5, subWeight: 0.44, filterBoost: 1.18 },
-    diesel_v8: { baseScale: 0.62, harmRatio: 2.0, subWeight: 0.85, filterBoost: 0.82 }
+    diesel_v8: { baseScale: 0.62, harmRatio: 2.0, subWeight: 0.85, filterBoost: 0.82 },
+    ev_dual: { baseScale: 1.65, harmRatio: 2.5, subWeight: 0.14, filterBoost: 1.45, isElectric: true }
   };
 
   function clamp(v, lo, hi) {
@@ -52,6 +53,8 @@
       this.roadFilter = null;
       this.windGain = null;
       this.windFilter = null;
+      this.cityBedFilter = null;
+      this.cityBedGain = null;
       this.rainGain = null;
       this.rumbleGain = null;
       this.scrubFilter = null;
@@ -244,6 +247,21 @@
         this.windGain.connect(this.masterGain);
         windSrc.start();
 
+        // Subtle Urban / Tunnel Air Texture
+        const cityBedSrc = this.ctx.createBufferSource();
+        cityBedSrc.buffer = this.roadNoiseBuffer;
+        cityBedSrc.loop = true;
+        this.cityBedFilter = this.ctx.createBiquadFilter();
+        this.cityBedFilter.type = 'bandpass';
+        this.cityBedFilter.frequency.value = 310;
+        this.cityBedFilter.Q.value = 0.8;
+        this.cityBedGain = this.ctx.createGain();
+        this.cityBedGain.gain.value = 0;
+        cityBedSrc.connect(this.cityBedFilter);
+        this.cityBedFilter.connect(this.cityBedGain);
+        this.cityBedGain.connect(this.masterGain);
+        cityBedSrc.start(0, 0.55);
+
         // Rain Patter Ambiance (independent pink noise)
         const rainSrc = this.ctx.createBufferSource();
         rainSrc.buffer = this.rainNoiseBuffer;
@@ -321,71 +339,119 @@
 
     setEngineProfile(toneKey) {
       this.engineTone = ENGINE_TONES[toneKey] ? toneKey : 'i4';
-      if (this.initialized && this.subGainNode && this.ctx) {
-        const cfg = ENGINE_TONES[this.engineTone];
-        this.subGainNode.gain.setTargetAtTime(cfg.subWeight * 0.62, this.ctx.currentTime, 0.05);
+      const cfg = ENGINE_TONES[this.engineTone];
+      if (this.initialized && this.ctx) {
+        if (this.oscPrimary) {
+          this.oscPrimary.type = cfg.isElectric ? 'sine' : 'sawtooth';
+        }
+        if (this.oscHarmonic) {
+          this.oscHarmonic.type = cfg.isElectric ? 'sine' : 'triangle';
+        }
+        if (this.subGainNode) {
+          this.subGainNode.gain.setTargetAtTime(cfg.subWeight * 0.62, this.ctx.currentTime, 0.05);
+        }
       }
     }
 
     update(tele) {
       if (!this.initialized || !this.ctx || this.suspended) return;
+      const tState = tele || {};
       const now = this.ctx.currentTime;
       const cfg = ENGINE_TONES[this.engineTone] || ENGINE_TONES.i4;
 
-      const speedMs = Math.max(0, Math.abs(tele.speedMs || 0));
+      const speedMs = Math.max(0, Math.abs(tState.speedMs || 0));
       const speedFrac = Math.min(1, speedMs / 108);
-      const rpm = clamp(tele.rpm || 820, 750, 7600);
-      const throttle = clamp(tele.throttle || 0, 0, 1);
-      const boost = clamp(tele.turboBoost || 0, 0, 1);
-      const turboLevel = clamp(tele.turboLevel || 0.75, 0.35, 1.15);
+      const rpm = clamp(tState.rpm || 820, 750, 7600);
+      const throttle = clamp(tState.throttle || 0, 0, 1);
+      const boost = clamp(tState.turboBoost || 0, 0, 1);
+      const turboLevel =
+        tState.turboLevel === 0 ? 0 : clamp(tState.turboLevel || 0.75, 0.35, 1.15);
+      const inTunnel = !!tState.inTunnel;
+      const inCity = !!tState.inCity;
+      const slipstream = clamp(tState.slipstream || 0, 0, 1);
 
-      const baseFreq = (25 + (rpm / 7000) * 102) * cfg.baseScale;
+      let baseFreq;
+      let engVol;
+      let filterCutoff;
+
+      if (cfg.isElectric) {
+        baseFreq = 128 + speedFrac * 620 + (rpm / 7000) * 140;
+        filterCutoff = Math.min(2200, 620 + speedFrac * 1150 + throttle * 320);
+        engVol = 0.008 + throttle * 0.026 + speedFrac * 0.036;
+      } else {
+        baseFreq = (25 + (rpm / 7000) * 102) * cfg.baseScale;
+        const exhaustLvl = clamp(tState.exhaustLevel || 0, 0, 4);
+        const rawCutoff =
+          (220 + (rpm / 7000) * 680 + throttle * 220) * cfg.filterBoost + exhaustLvl * 45;
+        filterCutoff = Math.min(1220, rawCutoff);
+        engVol = 0.045 + throttle * 0.052 + speedFrac * 0.022 + exhaustLvl * 0.004;
+        if (tState.hitRevLimiter) {
+          engVol *= Math.sin(now * 88) > 0 ? 1.12 : 0.35;
+        }
+      }
+
+      if (inTunnel) {
+        engVol *= 1.22;
+      }
+
       this.oscPrimary.frequency.setTargetAtTime(baseFreq, now, 0.04);
       this.oscHarmonic.frequency.setTargetAtTime(baseFreq * cfg.harmRatio, now, 0.04);
       this.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.04);
 
-      const exhaustLvl = clamp(tele.exhaustLevel || 0, 0, 4);
-      const rawCutoff = (220 + (rpm / 7000) * 680 + throttle * 220) * cfg.filterBoost + exhaustLvl * 45;
-      const filterCutoff = Math.min(1220, rawCutoff);
-      this.engineFilter.frequency.setTargetAtTime(filterCutoff, now, 0.05);
-
-      let engVol = 0.045 + throttle * 0.052 + speedFrac * 0.022 + exhaustLvl * 0.004;
-      if (tele.hitRevLimiter) {
-        engVol *= Math.sin(now * 88) > 0 ? 1.12 : 0.35;
-      }
+      this.engineFilter.Q.setTargetAtTime(inTunnel ? 1.85 : 0.95, now, 0.06);
+      this.engineFilter.frequency.setTargetAtTime(
+        inTunnel ? Math.min(1800, filterCutoff * 1.16) : filterCutoff,
+        now,
+        0.05
+      );
       this.engineGain.gain.setTargetAtTime(engVol, now, 0.03);
 
-      // Turbo spool whistle & intake air
+      // Turbocharger spool whistle & intake air (zero for EV / zero-turbo)
       if (this.turboOsc && this.turboWhistleGain && this.turboAirFilter && this.turboAirGain) {
         const whistleFreq = 1700 + boost * 2400;
-        const whistleVol = boost > 0.08 ? boost * 0.015 * turboLevel : 0;
+        const whistleVol = turboLevel > 0 && boost > 0.08 ? boost * 0.015 * turboLevel : 0;
         this.turboOsc.frequency.setTargetAtTime(whistleFreq, now, 0.05);
         this.turboWhistleGain.gain.setTargetAtTime(whistleVol, now, 0.05);
 
         this.turboAirFilter.frequency.setTargetAtTime(2000 + boost * 1500, now, 0.05);
-        const airVol = boost > 0.10 ? boost * 0.011 * turboLevel : 0;
+        const airVol = turboLevel > 0 && boost > 0.10 ? boost * 0.011 * turboLevel : 0;
         this.turboAirGain.gain.setTargetAtTime(airVol, now, 0.05);
       }
 
-      // Warm tire road roar (brown noise, strictly capped)
-      const roadVol = tele.precip === 'rain' ? speedFrac * 0.088 : speedFrac * 0.068;
-      this.roadFilter.frequency.setTargetAtTime(130 + speedFrac * 180, now, 0.06);
+      // Warm tire road roar (brown noise, resonant boost in tunnels)
+      const baseRoadVol = tState.precip === 'rain' ? speedFrac * 0.088 : speedFrac * 0.068;
+      const roadVol = baseRoadVol * (inTunnel ? 1.28 : 1.0);
+      this.roadFilter.frequency.setTargetAtTime(
+        130 + speedFrac * 180 + (inTunnel ? 85 : 0),
+        now,
+        0.06
+      );
       this.roadGain.gain.setTargetAtTime(roadVol, now, 0.06);
 
-      // Clean cabin wind rush (lowpassed pink noise <= 600Hz, no static parasite)
-      this.windFilter.frequency.setTargetAtTime(260 + speedFrac * 340, now, 0.06);
-      this.windGain.gain.setTargetAtTime(Math.pow(speedFrac, 1.8) * 0.055, now, 0.06);
+      // Clean cabin wind rush (reduced when drafting in aerodynamic slipstream)
+      const windDragDrop = 1 - slipstream * 0.38;
+      const windCutoff = (260 + speedFrac * 340) * (1 - slipstream * 0.22);
+      this.windFilter.frequency.setTargetAtTime(windCutoff, now, 0.06);
+      this.windGain.gain.setTargetAtTime(Math.pow(speedFrac, 1.8) * 0.055 * windDragDrop, now, 0.06);
+
+      // Subtle urban / tunnel ambient air bed
+      if (this.cityBedGain && this.cityBedFilter) {
+        const bedFreq = inTunnel ? 195 : 330;
+        const bedVol = inTunnel ? 0.014 + speedFrac * 0.014 : inCity ? 0.011 + speedFrac * 0.008 : 0;
+        this.cityBedFilter.frequency.setTargetAtTime(bedFreq, now, 0.08);
+        this.cityBedGain.gain.setTargetAtTime(bedVol, now, 0.08);
+      }
 
       if (this.rainGain) {
-        const targetRain = tele.precip === 'rain' ? 0.045 + speedFrac * 0.025 : 0;
+        const targetRain = tState.precip === 'rain' ? 0.045 + speedFrac * 0.025 : 0;
         this.rainGain.gain.setTargetAtTime(targetRain, now, 0.12);
       }
 
-      const rumbleVol = tele.onShoulder && speedMs > 6 ? 0.052 : 0.0;
+      const rumbleVol = tState.onShoulder && speedMs > 6 ? 0.052 : 0.0;
       this.rumbleGain.gain.setTargetAtTime(rumbleVol, now, 0.04);
 
       if (this.scrubGain && this.scrubFilter) {
-        const slip = clamp(tele.lateralSlip || 0, 0, 1.25);
+        const slip = clamp(tState.lateralSlip || 0, 0, 1.25);
         const scrubVol = slip > 0.55 && speedMs > 10 ? Math.min(0.065, (slip - 0.55) * 0.085) : 0;
         this.scrubFilter.frequency.setTargetAtTime(760 + slip * 420, now, 0.04);
         this.scrubGain.gain.setTargetAtTime(scrubVol, now, 0.04);
@@ -739,6 +805,106 @@
       } catch (e) {}
     }
 
+    playBackfire(intensity) {
+      if (!this.initialized || !this.ctx || this.muted || this.suspended) return;
+      try {
+        const now = this.ctx.currentTime;
+        const inten = clamp(intensity || 0.7, 0.3, 1.0);
+        const pops = inten > 0.72 ? 2 : 1;
+
+        for (let i = 0; i < pops; i++) {
+          const t0 = now + i * 0.055;
+          const popGainScale = i === 0 ? 1.0 : 0.65;
+
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(125 - i * 18, t0);
+          osc.frequency.exponentialRampToValueAtTime(36, t0 + 0.085);
+
+          const og = this.ctx.createGain();
+          og.gain.setValueAtTime(0.11 * inten * popGainScale, t0);
+          og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+          osc.connect(og);
+          og.connect(this.masterGain);
+          osc.start(t0);
+          osc.stop(t0 + 0.095);
+
+          if (this.fxNoiseBuffer) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.fxNoiseBuffer;
+            const bp = this.ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(520 + i * 110, t0);
+            bp.Q.value = 1.4;
+
+            const ng = this.ctx.createGain();
+            ng.gain.setValueAtTime(0.085 * inten * popGainScale, t0);
+            ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.075);
+            src.connect(bp);
+            bp.connect(ng);
+            ng.connect(this.masterGain);
+            src.start(t0, Math.random() * 0.4);
+            src.stop(t0 + 0.085);
+          }
+        }
+      } catch (e) {}
+    }
+
+    playCityMilestone(isComplete) {
+      if (!this.initialized || !this.ctx || this.muted || this.suspended) return;
+      try {
+        const now = this.ctx.currentTime;
+        const notes = isComplete ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25, 783.99];
+        const step = isComplete ? 0.065 : 0.055;
+        const dur = isComplete ? 0.55 : 0.42;
+
+        for (let i = 0; i < notes.length; i++) {
+          const t0 = now + i * step;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(notes[i], t0);
+
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(isComplete ? 0.068 : 0.054, t0 + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+          osc.connect(g);
+          g.connect(this.masterGain);
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.02);
+        }
+      } catch (e) {}
+    }
+
+    playPassByWhoosh(intensity) {
+      if (!this.initialized || !this.ctx || this.muted || this.suspended || !this.fxNoiseBuffer) return;
+      try {
+        const now = this.ctx.currentTime;
+        const inten = clamp(intensity || 0.65, 0.2, 1.0);
+        const dur = 0.26;
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.fxNoiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 1.15;
+        bp.frequency.setValueAtTime(1050 + inten * 350, now);
+        bp.frequency.exponentialRampToValueAtTime(240, now + dur);
+
+        const g = this.ctx.createGain();
+        const peak = 0.062 * inten;
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.065);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(this.masterGain);
+        src.start(now, Math.random() * 0.45);
+        src.stop(now + dur + 0.02);
+      } catch (e) {}
+    }
+
     _playCustomBuffer(buf, gainVal) {
       if (!buf || !this.ctx || !this.masterGain) return;
       try {
@@ -805,5 +971,17 @@
     }
   }
 
-  window.HighwayAudio = new HighwayAudio();
-})();
+  const audioInstance = new HighwayAudio();
+  audioInstance.ENGINE_TONES = ENGINE_TONES;
+  audioInstance.HighwayAudio = HighwayAudio;
+
+  if (typeof window !== 'undefined') {
+    window.HighwayAudio = audioInstance;
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = audioInstance;
+  }
+  if (root && (typeof window === 'undefined' || root !== window)) {
+    root.HighwayAudio = audioInstance;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
