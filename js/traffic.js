@@ -454,11 +454,13 @@
 
     trySpawnMergeNPC(exitInfo, playerS, weatherSpeedScale) {
       if (!exitInfo || !exitInfo.inMergeWindow) return null;
+      const baseExitS = exitInfo.mergeExitS != null ? exitInfo.mergeExitS : exitInfo.exitS;
+      if (baseExitS == null) return null;
       const mergeCenterD = exitInfo.mergeLaneCenterD || EXIT_LANE_CENTER_D;
-      const mergeStartS = exitInfo.exitS + 185;
-      const mergeEndS = exitInfo.exitS + 420;
+      const mergeStartS = baseExitS + 185;
+      const mergeEndS = baseExitS + 420;
       const minS = Math.max(mergeStartS, playerS + 45);
-      const maxS = Math.min(exitInfo.exitS + 325, playerS + 360);
+      const maxS = Math.min(baseExitS + 350, playerS + 360);
       if (minS >= maxS) return null;
 
       const spawnS = minS + this.rng() * (maxS - minS);
