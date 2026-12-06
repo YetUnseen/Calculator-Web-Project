@@ -169,29 +169,48 @@ struct CalcState {
   }
 };
 
-// Maps mouse click inside the centered calculator keypad to calculator button tokens.
-std::string hitTestCalculatorButton(float mx, float my, int winW, int winH) {
-  const float cardW = std::min(340.0f, winW * 0.85f);
-  const float cardH = std::min(500.0f, winH * 0.86f);
-  const float cardX = (winW - cardW) * 0.5f;
-  const float cardY = (winH - cardH) * 0.5f;
-  const float gridX = cardX + 18.0f;
-  const float gridY = cardY + 148.0f;
-  const float gridW = cardW - 36.0f;
-  const float gridH = cardH - 168.0f;
-  if (mx < gridX || mx > gridX + gridW || my < gridY || my > gridY + gridH) {
-    return {};
-  }
-  const int col = std::clamp(static_cast<int>(((mx - gridX) / gridW) * 4.0f), 0, 3);
-  const int row = std::clamp(static_cast<int>(((my - gridY) / gridH) * 5.0f), 0, 4);
-  static const char* kGrid[5][4] = {
-      {"AC", "SIGN", "%", "/"},
-      {"7", "8", "9", "*"},
-      {"4", "5", "6", "-"},
-      {"1", "2", "3", "+"},
-      {"0", "0", ".", "="}
+// Maps mouse click (in framebuffer pixels) to exact calculator keypad coordinates in hud.cpp.
+std::string hitTestCalculatorButton(float mx, float my, int fbW, int fbH) {
+  const float fw = static_cast<float>(fbW);
+  const float fh = static_cast<float>(fbH);
+  const float uiScale = clampf(std::min(fw / 1280.0f, fh / 720.0f), 0.72f, 1.35f);
+  const float cardW = 360.0f * uiScale;
+  const float cardH = 520.0f * uiScale;
+  const float cx = (fw - cardW) * 0.5f;
+  const float cy = (fh - cardH) * 0.5f;
+  const float topBarH = 38.0f * uiScale;
+  const float pad = 16.0f * uiScale;
+  const float dispY = cy + topBarH + 12.0f * uiScale;
+  const float dispH = 98.0f * uiScale;
+  const float innerW = cardW - 2.0f * pad;
+  const float gridY = dispY + dispH + 14.0f * uiScale;
+  const float gridH = cardH - (gridY - cy) - pad;
+  const float gap = 8.0f * uiScale;
+  const float btnW = (innerW - 3.0f * gap) / 4.0f;
+  const float btnH = (gridH - 4.0f * gap) / 5.0f;
+
+  struct BtnDef {
+    const char* tok;
+    int row;
+    int col;
+    int colSpan;
   };
-  return kGrid[row][col];
+  static constexpr BtnDef kBtns[] = {
+      {"AC", 0, 0, 1}, {"SIGN", 0, 1, 1}, {"%", 0, 2, 1}, {"/", 0, 3, 1},
+      {"7", 1, 0, 1},  {"8", 1, 1, 1},    {"9", 1, 2, 1}, {"*", 1, 3, 1},
+      {"4", 2, 0, 1},  {"5", 2, 1, 1},    {"6", 2, 2, 1}, {"-", 2, 3, 1},
+      {"1", 3, 0, 1},  {"2", 3, 1, 1},    {"3", 3, 2, 1}, {"+", 3, 3, 1},
+      {"0", 4, 0, 2},  {".", 4, 2, 1},    {"=", 4, 3, 1}
+  };
+  for (const auto& b : kBtns) {
+    const float bx = cx + pad + static_cast<float>(b.col) * (btnW + gap);
+    const float by = gridY + static_cast<float>(b.row) * (btnH + gap);
+    const float bw = static_cast<float>(b.colSpan) * btnW + static_cast<float>(b.colSpan - 1) * gap;
+    if (mx >= bx && mx <= bx + bw && my >= by && my <= by + btnH) {
+      return b.tok;
+    }
+  }
+  return {};
 }
 
 } // namespace
@@ -443,8 +462,10 @@ int main(int argc, char* argv[]) {
         }
       } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                  screenMode == hw::ScreenMode::Calculator) {
+        const float scaleX = winW > 0 ? static_cast<float>(fbW) / static_cast<float>(winW) : 1.0f;
+        const float scaleY = winH > 0 ? static_cast<float>(fbH) / static_cast<float>(winH) : 1.0f;
         const std::string tok =
-            hitTestCalculatorButton(ev.button.x, ev.button.y, winW, winH);
+            hitTestCalculatorButton(ev.button.x * scaleX, ev.button.y * scaleY, fbW, fbH);
         if (!tok.empty() && calc.input(tok)) {
           unlockFromCalc();
         }
@@ -764,18 +785,18 @@ int main(int argc, char* argv[]) {
           } else if (ge.type == "backfire") {
             if (audioOk) audio.playBackfire(ge.value);
           } else if (ge.type == "clean_pass") {
+            const bool isClose = (ge.label == "close");
+            const bool usedSlipstream = ge.flag;
             const double earned =
-                economy.awardCleanPass(ge.value, ge.flag, activeWeather.weatherMult, zoneMult);
+                economy.awardCleanPass(ge.value, isClose, activeWeather.weatherMult, zoneMult);
             double extra = 0.0;
-            if (ge.label == "slipstream" || ge.flag) {
-              if (ge.label == "slipstream") {
-                extra = economy.awardSlipstreamBonus(activeWeather.weatherMult, zoneMult);
-                if (audioOk) audio.playPassWhoosh(clampf(ge.value / 100.0f, 0.35f, 1.0f));
-              }
+            if (usedSlipstream) {
+              extra = economy.awardSlipstreamBonus(activeWeather.weatherMult, zoneMult);
+              if (audioOk) audio.playPassWhoosh(clampf(ge.value / 100.0f, 0.35f, 1.0f));
             }
             showBonus("+" + formatMoney(earned + extra) +
-                      (ge.label == "slipstream" ? " Slingshot Pass" : " Clean Pass"));
-            checkAchievements("clean_pass", ge.label == "slipstream");
+                      (usedSlipstream ? " Slingshot Pass" : (isClose ? " Close Pass" : " Clean Pass")));
+            checkAchievements("clean_pass", usedSlipstream);
           } else if (ge.type == "thread_needle") {
             const double earned =
                 economy.awardThreadNeedle(activeWeather.weatherMult, zoneMult);
@@ -813,20 +834,30 @@ int main(int argc, char* argv[]) {
         world.checkExitCommit(physics.state().s, physics.state().d, nullptr);
         const auto routeEvents = world.consumeRouteEvents(physics.state().s);
         for (const auto& rev : routeEvents) {
-          if (rev.type == "city_enter") {
-            const std::string cityName = rev.label.empty() ? "City" : rev.label;
-            const hw::ZoneInfo ziNow = world.getZoneInfo(physics.state().s);
-            const std::string cityId = ziNow.city ? ziNow.city->id : cityName;
-            const double bonus = economy.awardCityArrival(cityId, cityName);
-            if (audioOk) audio.playCityMilestone(false);
-            saveProgress();
-            showToast("WELCOME TO " + cityName + " · +" + formatMoney(bonus), 3.0f);
-          } else if (rev.type == "city_complete") {
-            const std::string cityName = rev.label.empty() ? "City" : rev.label;
-            const double bonus = economy.awardCityComplete(cityName, cityName);
-            if (audioOk) audio.playCityMilestone(true);
-            saveProgress();
-            showToast(cityName + " COMPLETE · +" + formatMoney(bonus), 2.8f);
+          if (rev.type == "city_enter" || rev.type == "city_complete") {
+            const auto& cities = world.getCities();
+            const size_t cIdx = static_cast<size_t>(std::max(0, static_cast<int>(rev.value)));
+            const std::string cityId = !rev.label.empty()
+                                           ? rev.label
+                                           : (cIdx < cities.size() ? cities[cIdx].id : "city");
+            std::string cityName = "City";
+            for (const auto& c : cities) {
+              if (c.id == cityId) {
+                cityName = c.name;
+                break;
+              }
+            }
+            if (rev.type == "city_enter") {
+              const double bonus = economy.awardCityArrival(cityId, cityName);
+              if (audioOk) audio.playCityMilestone(false);
+              saveProgress();
+              showToast("WELCOME TO " + cityName + " · +" + formatMoney(bonus), 3.0f);
+            } else {
+              const double bonus = economy.awardCityComplete(cityId, cityName);
+              if (audioOk) audio.playCityMilestone(true);
+              saveProgress();
+              showToast(cityName + " COMPLETE · +" + formatMoney(bonus), 2.8f);
+            }
           }
         }
         checkAchievements("", false);
@@ -890,6 +921,9 @@ int main(int argc, char* argv[]) {
       sl.hasGantry = (zi.zone == hw::ZoneKind::Highway && playerExit.city != nullptr &&
                       (std::fabs(rs - (playerExit.exitS - 260.0f)) < 2.1f ||
                        std::fabs(rs - playerExit.exitS) < 2.1f));
+      if (sl.hasGantry && playerExit.city != nullptr) {
+        sl.gantryTitle = "EXIT " + std::to_string(playerExit.slot + 1) + " · " + playerExit.city->name;
+      }
       roadSlices.push_back(sl);
     }
 
