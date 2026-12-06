@@ -1,0 +1,12 @@
+"DepotBuildConfig"
+{
+	"DepotID" "482"
+	"ContentRoot" "../build/win64/"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+}

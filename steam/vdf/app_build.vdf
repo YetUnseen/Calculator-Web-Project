@@ -1,0 +1,15 @@
+"appbuild"
+{
+	"appid" "480"
+	"desc" "Highway Drive Steam Native Build"
+	"buildoutput" "../output/"
+	"contentroot" "../build/"
+	"setlive" ""
+	"preview" "0"
+	"local" ""
+	"depots"
+	{
+		"481" "depot_build_macos.vdf"
+		"482" "depot_build_win64.vdf"
+	}
+}
