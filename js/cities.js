@@ -605,6 +605,7 @@
           distToExit: nextSlot.exitS - currS,
           inExitLaneWindow: false,
           inMergeWindow: false,
+          mergeExitS: null,
           exitLaneCenterD: EXIT_LANE_CENTER_D,
           mergeLaneCenterD: MERGE_LANE_CENTER_D,
           city: cloneCityPublic(nextSlot.city)
@@ -628,6 +629,7 @@
         distToExit,
         inExitLaneWindow,
         inMergeWindow,
+        mergeExitS: mergeSlot ? mergeSlot.exitS : null,
         exitLaneCenterD: EXIT_LANE_CENTER_D,
         mergeLaneCenterD: MERGE_LANE_CENTER_D,
         city: cloneCityPublic(nextSlot.city)
