@@ -6,7 +6,7 @@
    - Includes rolling FPS monitor for adaptive dynamic scaling in AUTO mode.
    ========================================================================== */
 
-(function () {
+(function (root) {
   const PRESETS = {
     ULTRA: {
       tier: 'ULTRA',
@@ -19,7 +19,10 @@
       envMapSize: 256,
       antialias: true,
       maxDrawDist: 1200,
-      rainCount: 0
+      rainCount: 0,
+      bloomEnabled: true,
+      pbrClearcoat: true,
+      cityDetailMult: 1.0
     },
     HIGH: {
       tier: 'HIGH',
@@ -32,7 +35,10 @@
       envMapSize: 128,
       antialias: true,
       maxDrawDist: 1050,
-      rainCount: 0
+      rainCount: 0,
+      bloomEnabled: true,
+      pbrClearcoat: true,
+      cityDetailMult: 0.82
     },
     MEDIUM: {
       tier: 'MEDIUM',
@@ -45,7 +51,10 @@
       envMapSize: 128,
       antialias: true,
       maxDrawDist: 900,
-      rainCount: 0
+      rainCount: 0,
+      bloomEnabled: false,
+      pbrClearcoat: true,
+      cityDetailMult: 0.60
     },
     LOW: {
       tier: 'LOW',
@@ -58,7 +67,10 @@
       envMapSize: 64,
       antialias: false,
       maxDrawDist: 750,
-      rainCount: 0
+      rainCount: 0,
+      bloomEnabled: false,
+      pbrClearcoat: false,
+      cityDetailMult: 0.38
     },
     I5_FAST: {
       tier: 'I5_FAST',
@@ -71,7 +83,10 @@
       envMapSize: 64,
       antialias: false,
       maxDrawDist: 650,
-      rainCount: 0
+      rainCount: 0,
+      bloomEnabled: false,
+      pbrClearcoat: false,
+      cityDetailMult: 0.25
     }
   };
 
@@ -235,7 +250,16 @@
     }
 
     setCustomOption(key, value) {
-      const allowed = ['pixelRatio', 'foliageMult', 'shadowsEnabled', 'maxDrawDist', 'particleCount'];
+      const allowed = [
+        'pixelRatio',
+        'foliageMult',
+        'shadowsEnabled',
+        'maxDrawDist',
+        'particleCount',
+        'bloomEnabled',
+        'pbrClearcoat',
+        'cityDetailMult'
+      ];
       if (allowed.indexOf(key) === -1) return this.profile;
       this.mode = 'CUSTOM';
       this.profile = Object.assign({}, this.profile, { [key]: value, tier: 'CUSTOM' });
@@ -306,10 +330,24 @@
         shadowMapSize: this.profile.shadowMapSize,
         shadowsEnabled: this.profile.shadowsEnabled,
         foliageMult: this.profile.foliageMult,
-        particleCount: this.profile.particleCount
+        particleCount: this.profile.particleCount,
+        bloomEnabled: !!this.profile.bloomEnabled,
+        pbrClearcoat: !!this.profile.pbrClearcoat,
+        cityDetailMult: this.profile.cityDetailMult
       };
     }
   }
 
-  window.HardwareProfiler = HardwareProfiler;
-})();
+  HardwareProfiler.PRESETS = PRESETS;
+  HardwareProfiler.HardwareProfiler = HardwareProfiler;
+
+  if (typeof window !== 'undefined') {
+    window.HardwareProfiler = HardwareProfiler;
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = HardwareProfiler;
+  }
+  if (root && (typeof window === 'undefined' || root !== window)) {
+    root.HardwareProfiler = HardwareProfiler;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);

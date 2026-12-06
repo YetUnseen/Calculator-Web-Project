@@ -9,6 +9,69 @@
 (function (root) {
   'use strict';
 
+  var THREE =
+    typeof globalThis !== 'undefined' && globalThis.THREE
+      ? globalThis.THREE
+      : typeof window !== 'undefined' && window.THREE
+      ? window.THREE
+      : typeof require === 'function'
+      ? require('../vendor/three.min.js')
+      : undefined;
+
+  function makeNoopCtx() {
+    const grad = { addColorStop: function () {} };
+    const noop = function () {};
+    return {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      font: '12px sans-serif',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      globalCompositeOperation: 'source-over',
+      createLinearGradient: function () { return grad; },
+      createRadialGradient: function () { return grad; },
+      fillRect: noop,
+      strokeRect: noop,
+      clearRect: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      quadraticCurveTo: noop,
+      arc: noop,
+      ellipse: noop,
+      fill: noop,
+      stroke: noop,
+      clip: noop,
+      save: noop,
+      restore: noop,
+      fillText: noop,
+      measureText: function (t) { return { width: String(t || '').length * 7 }; }
+    };
+  }
+
+  function makeCanvas2D(w, h) {
+    if (typeof document !== 'undefined' && document.createElement) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+    const stubCtx = makeNoopCtx();
+    return {
+      width: w,
+      height: h,
+      getContext: function () {
+        return stubCtx;
+      }
+    };
+  }
+
   const ARCHETYPES = {
     player_gt: {
       id: 'player_gt',
@@ -174,6 +237,36 @@
       cabinHeightFrac: 0.44,
       minSpeedKmh: 0,
       maxSpeedKmh: 460
+    },
+    ev_hyper: {
+      id: 'ev_hyper',
+      label: 'Volt Plaid GT',
+      length: 4.92,
+      width: 1.98,
+      height: 1.28,
+      wheelRadius: 0.35,
+      wheelWidth: 0.27,
+      clearance: 0.13,
+      hoodFrac: 0.27,
+      cabinFrac: 0.46,
+      cabinHeightFrac: 0.48,
+      minSpeedKmh: 0,
+      maxSpeedKmh: 380
+    },
+    drift_coupe: {
+      id: 'drift_coupe',
+      label: 'Silvia S-Spec',
+      length: 4.54,
+      width: 1.96,
+      height: 1.30,
+      wheelRadius: 0.34,
+      wheelWidth: 0.27,
+      clearance: 0.12,
+      hoodFrac: 0.32,
+      cabinFrac: 0.41,
+      cabinHeightFrac: 0.48,
+      minSpeedKmh: 0,
+      maxSpeedKmh: 340
     },
     big_rig: {
       id: 'big_rig',
@@ -453,6 +546,43 @@
     return tex;
   }
 
+  function makeBodyPaintMaterial(hexColor, useClearcoat, isPlayer) {
+    if (useClearcoat && typeof THREE.MeshPhysicalMaterial === 'function') {
+      return new THREE.MeshPhysicalMaterial({
+        color: hexColor,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.08,
+        metalness: isPlayer ? 0.42 : 0.36,
+        roughness: isPlayer ? 0.24 : 0.28,
+        envMapIntensity: isPlayer ? 1.28 : 1.12
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      color: hexColor,
+      roughness: isPlayer ? 0.24 : 0.34,
+      metalness: isPlayer ? 0.42 : 0.26
+    });
+  }
+
+  function makeGlassMaterial(hexColor, roughness) {
+    if (typeof THREE.MeshPhysicalMaterial === 'function') {
+      return new THREE.MeshPhysicalMaterial({
+        color: hexColor,
+        roughness: Math.min(roughness || 0.08, 0.08),
+        metalness: 0.14,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        reflectivity: 0.96,
+        envMapIntensity: 1.5
+      });
+    }
+    return new THREE.MeshStandardMaterial({
+      color: hexColor,
+      roughness: roughness || 0.10,
+      metalness: 0.65
+    });
+  }
+
   function getShared() {
     if (_shared) return _shared;
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -474,14 +604,28 @@
       planeGeo,
       spriteGeo,
       tireMat: new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.88, metalness: 0.05 }),
-      rimMat: new THREE.MeshStandardMaterial({ color: 0xd0d7e2, roughness: 0.32, metalness: 0.72 }),
-      darkTrimMat: new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.72, metalness: 0.16 }),
-      glassMat: new THREE.MeshStandardMaterial({ color: 0x132030, roughness: 0.12, metalness: 0.62 }),
+      rimMat: new THREE.MeshStandardMaterial({
+        color: 0xd0d7e2,
+        roughness: 0.18,
+        metalness: 0.86,
+        envMapIntensity: 1.35
+      }),
+      darkTrimMat: new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.68, metalness: 0.18 }),
+      glassMat: makeGlassMaterial(0x0d1b2a, 0.07),
       grilleMat: new THREE.MeshStandardMaterial({ color: 0x101318, roughness: 0.65, metalness: 0.35 }),
-      chromeMat: new THREE.MeshStandardMaterial({ color: 0xdce4ef, roughness: 0.24, metalness: 0.84 }),
-      whiteTrimMat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.10 }),
+      chromeMat: new THREE.MeshStandardMaterial({
+        color: 0xe6edf5,
+        roughness: 0.10,
+        metalness: 0.96,
+        envMapIntensity: 1.5
+      }),
+      whiteTrimMat: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.40, metalness: 0.12 }),
       plateMat: new THREE.MeshBasicMaterial({ color: 0xe8edf3 }),
       cargoBedMat: new THREE.MeshStandardMaterial({ color: 0x1e232b, roughness: 0.9, metalness: 0.05 }),
+      rotorMat: new THREE.MeshStandardMaterial({ color: 0x525a66, roughness: 0.34, metalness: 0.78 }),
+      caliperDefaultMat: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.36, metalness: 0.55 }),
+      caliperSportMat: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.45 }),
+      caliperEvMat: new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.26, metalness: 0.45 }),
       shadowMat: new THREE.MeshBasicMaterial({
         map: shadowTex,
         transparent: true,
@@ -568,9 +712,12 @@
       'muscle',
       'hypercar',
       'prototype',
+      'ev_hyper',
+      'drift_coupe',
       'big_rig'
     ];
     const isPlayer = !!opts.isPlayer || PLAYER_ARCHETYPES.indexOf(typeKey) !== -1;
+    const useClearcoat = opts.pbrClearcoat !== false;
     const castShadow = opts.castShadow !== false;
     const custom = opts.custom || {};
 
@@ -578,19 +725,16 @@
       custom.rim && RIM_HEX[custom.rim] !== undefined && (isPlayer || custom.rim !== 'silver')
         ? new THREE.MeshStandardMaterial({
             color: RIM_HEX[custom.rim],
-            roughness: 0.30,
-            metalness: 0.72
+            roughness: 0.20,
+            metalness: 0.84,
+            envMapIntensity: 1.3
           })
         : shared.rimMat;
 
     const tintCfg = custom.tint && TINT_SPECS[custom.tint];
     const activeGlassMat =
       tintCfg && (isPlayer || custom.tint !== 'light')
-        ? new THREE.MeshStandardMaterial({
-            color: tintCfg.hex,
-            roughness: tintCfg.roughness,
-            metalness: 0.65
-          })
+        ? makeGlassMaterial(tintCfg.hex, tintCfg.roughness)
         : shared.glassMat;
 
     const L = spec.length;
@@ -612,13 +756,10 @@
     bodyTiltGroup.add(interiorHoodGroup);
 
     const paintColor = opts.color !== undefined ? opts.color : pickColor(typeKey);
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: paintColor,
-      roughness: isPlayer ? 0.26 : 0.38,
-      metalness: isPlayer ? 0.42 : 0.24
-    });
+    const bodyMat = makeBodyPaintMaterial(paintColor, useClearcoat, isPlayer);
 
     const headlightMat = new THREE.MeshBasicMaterial({ color: 0xfef9e7 });
+    const drlMat = new THREE.MeshBasicMaterial({ color: typeKey === 'ev_hyper' ? 0xdbeafe : 0xeef8ff });
     const brakeMat = new THREE.MeshBasicMaterial({ color: 0x5c0d12 });
     const tailRunningMat = new THREE.MeshBasicMaterial({ color: 0x8f141b });
     const leftSignalMat = new THREE.MeshBasicMaterial({ color: 0x452b08 });
@@ -635,14 +776,30 @@
     shadowPlane.position.y = 0.025;
     rootGroup.add(shadowPlane);
 
-    function addBox(parent, sx, sy, sz, px, py, pz, mat, shadow, rotX) {
+    function addBox(parent, sx, sy, sz, px, py, pz, mat, shadow, rotX, rotY) {
       const m = new THREE.Mesh(shared.boxGeo, mat);
       m.scale.set(sx, sy, sz);
       m.position.set(px, py, pz);
       if (rotX) m.rotation.x = rotX;
+      if (rotY) m.rotation.y = rotY;
       if (shadow) m.castShadow = true;
       parent.add(m);
       return m;
+    }
+
+    const exhaustLocalOffsets = [];
+    function addExhaustTip(x, y, z, w, h, len, yawAngle) {
+      const tipGroup = new THREE.Group();
+      tipGroup.position.set(x, y, z);
+      if (yawAngle) tipGroup.rotation.y = yawAngle;
+      addBox(tipGroup, w, h, len, 0, 0, 0, shared.chromeMat, false);
+      addBox(tipGroup, w * 0.72, h * 0.70, 0.02, 0, 0, len * 0.5 + 0.002, shared.grilleMat, false);
+      bodyTiltGroup.add(tipGroup);
+      exhaustLocalOffsets.push({
+        x: x + Math.sin(yawAngle || 0) * (len * 0.5),
+        y: y,
+        z: z + Math.cos(yawAngle || 0) * (len * 0.5)
+      });
     }
 
     const bodyLowerH = (H - clear) * (typeKey === 'van' ? 0.42 : typeKey === 'bus' ? 0.45 : 0.48);
@@ -701,6 +858,12 @@
       addBox(bodyTiltGroup, W * 0.84, trailerH * 0.82, 0.05, 0, trailerMidY, L * 0.5 + 0.004, trailerMat, false);
       addBox(bodyTiltGroup, W * 0.96, 0.22, 0.16, 0, clear + 0.24, L * 0.5 - 0.04, shared.chromeMat, false);
 
+      // Twin towering exhaust stacks offsets for big_rig
+      exhaustLocalOffsets.push(
+        { x: -W * 0.47, y: clear + 3.62, z: cabZ + cabLen * 0.5 + 0.08 },
+        { x: W * 0.47, y: clear + 3.62, z: cabZ + cabLen * 0.5 + 0.08 }
+      );
+
       // 5 Axles (10 giant wheels): Front steer + 2 tractor drive axles + 2 trailer axles
       wheelZPositions.push(
         -L * 0.5 + 1.05,
@@ -739,6 +902,11 @@
       addBox(bodyTiltGroup, W * 0.86, trailerH * 0.82, 0.05, 0, clear + 0.65 + trailerH * 0.5, L * 0.5 + 0.004, trailerMat, false);
       addBox(bodyTiltGroup, W * 0.94, 0.16, 0.14, 0, clear + 0.25, L * 0.5 - 0.04, shared.chromeMat, false);
 
+      exhaustLocalOffsets.push(
+        { x: -W * 0.46, y: clear + 3.10, z: tractorZ + 1.55 },
+        { x: W * 0.46, y: clear + 3.10, z: tractorZ + 1.55 }
+      );
+
       // Tractor front + drive axle + 2 trailer axles
       wheelZPositions.push(-L * 0.5 + 0.95, tractorZ + 1.25, trailerZ + trailerLen * 0.28, trailerZ + trailerLen * 0.40);
       frontZAxles.push(-L * 0.5 + 0.95);
@@ -757,6 +925,9 @@
       // Bumpers
       addBox(bodyTiltGroup, W * 0.99, 0.26, 0.16, 0, clear + 0.13, -L * 0.49, shared.darkTrimMat, false);
       addBox(bodyTiltGroup, W * 0.99, 0.26, 0.16, 0, clear + 0.13, L * 0.49, shared.darkTrimMat, false);
+
+      addExhaustTip(-W * 0.36, clear + 0.14, L * 0.495, 0.11, 0.08, 0.14, 0);
+      addExhaustTip(W * 0.36, clear + 0.14, L * 0.495, 0.11, 0.08, 0.14, 0);
 
       wheelZPositions.push(-L * 0.34, L * 0.24, L * 0.37);
       frontZAxles.push(-L * 0.34);
@@ -779,6 +950,8 @@
       addBox(bodyTiltGroup, W * 0.80, cargoH * 0.76, 0.04, 0, clear + cargoH * 0.52, L * 0.5 + 0.005, cargoMat, false);
       addBox(bodyTiltGroup, W * 0.98, 0.20, 0.16, 0, clear + 0.09, -L * 0.5 + 0.02, shared.darkTrimMat, false);
       addBox(bodyTiltGroup, W * 1.01, 0.22, 0.16, 0, clear + 0.10, L * 0.5 - 0.02, shared.darkTrimMat, false);
+
+      addExhaustTip(-W * 0.32, clear + 0.11, L * 0.495, 0.10, 0.08, 0.14, 0);
 
       wheelZPositions.push(-L * 0.30, L * 0.30);
       frontZAxles.push(-L * 0.30);
@@ -816,8 +989,8 @@
         addBox(bodyTiltGroup, 0.09, cabinH * 0.85, 0.10, -W * 0.41, clear + bodyLowerH + cabinH * 0.40, cabZ + cabLen * 0.52, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.09, cabinH * 0.85, 0.10, W * 0.41, clear + bodyLowerH + cabinH * 0.40, cabZ + cabLen * 0.52, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, W * 0.88, 0.09, 0.10, 0, clear + bodyLowerH + cabinH * 0.80, cabZ + cabLen * 0.52, shared.darkTrimMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.08, 0.16, -W * 0.32, clear + 0.12, L * 0.50, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.08, 0.16, W * 0.32, clear + 0.12, L * 0.50, shared.chromeMat, false);
+        addExhaustTip(-W * 0.32, clear + 0.12, L * 0.50, 0.12, 0.08, 0.16, 0);
+        addExhaustTip(W * 0.32, clear + 0.12, L * 0.50, 0.12, 0.08, 0.16, 0);
         // Optional racing stripes on hood + cab roof
         if (custom.stripe && STRIPE_HEX[custom.stripe] !== undefined) {
           const stripeMat = new THREE.MeshStandardMaterial({
@@ -830,6 +1003,8 @@
             addBox(exteriorCabinGroup, 0.14, 0.012, cabLen * 0.82, sx, cabinY + cabinH * 0.505, cabZ + 0.04, stripeMat, false);
           });
         }
+      } else {
+        addExhaustTip(W * 0.32, clear + 0.12, L * 0.495, 0.10, 0.08, 0.14, 0);
       }
 
       wheelZPositions.push(-L * 0.30, L * 0.30);
@@ -868,7 +1043,9 @@
         typeKey === 'prototype' ||
         typeKey === 'gt_v8' ||
         typeKey === 'coupe' ||
-        typeKey === 'player_gt'
+        typeKey === 'player_gt' ||
+        typeKey === 'ev_hyper' ||
+        typeKey === 'drift_coupe'
           ? 0.77
           : 0.82);
 
@@ -891,7 +1068,9 @@
         false,
         typeKey === 'supercar' || typeKey === 'hypercar' || typeKey === 'prototype'
           ? 0.68
-          : typeKey === 'gt3'
+          : typeKey === 'ev_hyper'
+          ? 0.64
+          : typeKey === 'gt3' || typeKey === 'drift_coupe'
           ? 0.60
           : 0.54
       );
@@ -911,6 +1090,8 @@
             typeKey === 'coupe' ||
             typeKey === 'gt_v8' ||
             typeKey === 'jdm_coupe' ||
+            typeKey === 'drift_coupe' ||
+            typeKey === 'ev_hyper' ||
             typeKey === 'muscle'
           ? -0.66
           : -0.50;
@@ -928,11 +1109,23 @@
         rearSlopeAngle
       );
 
-      // Side mirrors
+      // Sculpted aero side-view mirrors (stalk + tapered mirror cap + LED signal strip)
       const mirrorZ = cabinCenterZ - cabinLen * 0.30;
       const mirrorY = clear + bodyLowerH + 0.07;
-      addBox(exteriorCabinGroup, 0.14, 0.08, 0.11, -W * 0.51, mirrorY, mirrorZ, bodyMat, false);
-      addBox(exteriorCabinGroup, 0.14, 0.08, 0.11, W * 0.51, mirrorY, mirrorZ, bodyMat, false);
+      [-1, 1].forEach((side) => {
+        addBox(exteriorCabinGroup, 0.07, 0.026, 0.045, side * W * 0.455, mirrorY - 0.02, mirrorZ, shared.darkTrimMat, false);
+        addBox(exteriorCabinGroup, 0.145, 0.078, 0.105, side * W * 0.515, mirrorY, mirrorZ + 0.01, bodyMat, false, 0, side * -0.14);
+        addBox(exteriorCabinGroup, 0.11, 0.016, 0.02, side * W * 0.515, mirrorY, mirrorZ - 0.045, drlMat, false, 0, side * -0.14);
+      });
+
+      // Rear aero diffuser fins under rear valence
+      if (isPlayer || typeKey === 'coupe' || typeKey === 'sedan' || typeKey === 'hatchback') {
+        const finCount = typeKey === 'gt3' || typeKey === 'hypercar' || typeKey === 'prototype' || typeKey === 'drift_coupe' || typeKey === 'ev_hyper' ? 4 : 3;
+        for (let fi = 0; fi < finCount; fi++) {
+          const frac = finCount === 1 ? 0 : (fi / (finCount - 1)) * 2 - 1;
+          addBox(bodyTiltGroup, 0.026, 0.09, 0.16, frac * (W * 0.26), clear + 0.055, L * 0.478, shared.darkTrimMat, false);
+        }
+      }
 
       if (typeKey === 'suv' || typeKey === 'wagon' || typeKey === 'sport_suv') {
         addBox(exteriorCabinGroup, 0.055, 0.055, cabinLen * 0.72, -cabinW * 0.42, cabinY + cabinH * 0.50, cabinCenterZ, shared.darkTrimMat, false);
@@ -958,48 +1151,57 @@
       }
 
       if (typeKey === 'player_gt') {
-        addBox(bodyTiltGroup, 0.11, 0.07, 0.14, -W * 0.31, clear + 0.08, L * 0.49, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.11, 0.07, 0.14, W * 0.31, clear + 0.08, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'gt_v8') {
+        addExhaustTip(-W * 0.31, clear + 0.08, L * 0.49, 0.11, 0.07, 0.14, 0);
+        addExhaustTip(W * 0.31, clear + 0.08, L * 0.49, 0.11, 0.07, 0.14, 0);
+      } else if (typeKey === 'gt_v8') {
         [-0.36, -0.24, 0.24, 0.36].forEach((ex) => {
-          addBox(bodyTiltGroup, 0.085, 0.065, 0.14, W * ex, clear + 0.08, L * 0.49, shared.chromeMat, false);
+          addExhaustTip(W * ex, clear + 0.08, L * 0.49, 0.085, 0.065, 0.14, 0);
         });
-      }
-
-      if (typeKey === 'supercar') {
+      } else if (typeKey === 'supercar') {
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.02, bodyLowerH * 0.42, 0.58, 0, clear + bodyLowerH * 0.48, 0.48, shared.darkTrimMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.07, 0.14, -0.14, clear + 0.10, L * 0.49, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.07, 0.14, 0.14, clear + 0.10, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'jdm_coupe') {
+        addExhaustTip(-0.14, clear + 0.10, L * 0.49, 0.12, 0.07, 0.14, 0);
+        addExhaustTip(0.14, clear + 0.10, L * 0.49, 0.12, 0.07, 0.14, 0);
+      } else if (typeKey === 'jdm_coupe') {
         // Front intercooler & twin chrome cannon exhausts
         addBox(bodyTiltGroup, W * 0.42, 0.16, 0.08, 0, clear + 0.18, -L * 0.485, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.10, 0.15, -W * 0.32, clear + 0.10, L * 0.49, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.12, 0.10, 0.15, W * 0.32, clear + 0.10, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'muscle') {
+        addExhaustTip(-W * 0.32, clear + 0.10, L * 0.49, 0.12, 0.10, 0.15, 0);
+        addExhaustTip(W * 0.32, clear + 0.10, L * 0.49, 0.12, 0.10, 0.15, 0);
+      } else if (typeKey === 'drift_coupe') {
+        // Widebody blistered fenders + aggressive front aero splitter + exposed intercooler + vented hood + twin angled exhausts
+        addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.055, bodyLowerH * 0.44, 0.84, 0, clear + bodyLowerH * 0.36, -L * 0.30, bodyMat, false);
+        addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.055, bodyLowerH * 0.44, 0.84, 0, clear + bodyLowerH * 0.36, L * 0.30, bodyMat, false);
+        addBox(bodyTiltGroup, W * 1.03, 0.055, 0.24, 0, clear + 0.05, -L * 0.495, shared.darkTrimMat, false);
+        addBox(bodyTiltGroup, 0.03, 0.12, 0.24, -W * 0.50, clear + 0.11, -L * 0.48, shared.darkTrimMat, false);
+        addBox(bodyTiltGroup, 0.03, 0.12, 0.24, W * 0.50, clear + 0.11, -L * 0.48, shared.darkTrimMat, false);
+        addBox(bodyTiltGroup, W * 0.46, 0.17, 0.09, 0, clear + 0.18, -L * 0.485, shared.chromeMat, false);
+        // Hood vent louvers
+        const dHoodZ = -L * 0.5 + hoodLen * 0.54;
+        addBox(bodyTiltGroup, 0.24, 0.025, hoodLen * 0.34, -W * 0.18, clear + bodyLowerH + 0.015, dHoodZ, shared.darkTrimMat, false);
+        addBox(bodyTiltGroup, 0.24, 0.025, hoodLen * 0.34, W * 0.18, clear + bodyLowerH + 0.015, dHoodZ, shared.darkTrimMat, false);
+        // Twin angled drift cannon exhausts
+        addExhaustTip(-W * 0.30, clear + 0.10, L * 0.495, 0.115, 0.10, 0.18, -0.18);
+        addExhaustTip(W * 0.30, clear + 0.10, L * 0.495, 0.115, 0.10, 0.18, 0.18);
+      } else if (typeKey === 'ev_hyper') {
+        // Volt Plaid GT: sleek aero electric flagship — panoramic glass roof, aero lower chin, flush side skirts, zero tailpipes
+        addBox(exteriorCabinGroup, cabinW * 0.88, 0.03, cabinLen * 0.68, 0, cabinY + cabinH * 0.475, cabinCenterZ, activeGlassMat, false);
+        addBox(bodyTiltGroup, W * 0.96, 0.045, 0.18, 0, clear + 0.05, -L * 0.49, shared.darkTrimMat, false);
+        addBox(bodyTiltGroup, W * 1.01, 0.06, L * 0.86, 0, clear + 0.05, 0, shared.darkTrimMat, false);
+      } else if (typeKey === 'muscle') {
         // Raised supercharger hood bulge + quad exhausts
         const scoopZ = -L * 0.5 + hoodLen * 0.56;
         addBox(bodyTiltGroup, W * 0.34, 0.08, hoodLen * 0.56, 0, clear + bodyLowerH + 0.03, scoopZ, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, W * 0.24, 0.05, 0.08, 0, clear + bodyLowerH + 0.05, scoopZ - hoodLen * 0.25, shared.chromeMat, false);
         [-0.36, -0.25, 0.25, 0.36].forEach((ex) => {
-          addBox(bodyTiltGroup, 0.08, 0.07, 0.14, W * ex, clear + 0.09, L * 0.49, shared.chromeMat, false);
+          addExhaustTip(W * ex, clear + 0.09, L * 0.49, 0.08, 0.07, 0.14, 0);
         });
-      }
-
-      if (typeKey === 'hypercar') {
+      } else if (typeKey === 'hypercar') {
         // Roof air scoop + rear dorsal aero fin + side carbon intakes + large twin exit exhaust
         addBox(exteriorCabinGroup, 0.26, 0.10, 0.58, 0, cabinY + cabinH * 0.50, cabinCenterZ + 0.10, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.04, 0.20, 0.55, 0, clear + bodyLowerH + 0.10, cabinCenterZ + cabinLen * 0.42, shared.darkTrimMat, false);
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.03, bodyLowerH * 0.45, 0.65, 0, clear + bodyLowerH * 0.46, 0.42, shared.darkTrimMat, false);
-        addBox(bodyTiltGroup, 0.22, 0.09, 0.16, 0, clear + 0.14, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'rally_hatch') {
+        addExhaustTip(-0.12, clear + 0.14, L * 0.49, 0.12, 0.09, 0.16, 0);
+        addExhaustTip(0.12, clear + 0.14, L * 0.49, 0.12, 0.09, 0.16, 0);
+      } else if (typeKey === 'rally_hatch') {
         // Quad rally bumper fog lamps + roof scoop + wide fender arches + twin exhausts
         [-0.24, -0.09, 0.09, 0.24].forEach((fx) => {
           addBox(bodyTiltGroup, 0.09, 0.09, 0.06, fx, clear + bodyLowerH * 0.36, -L * 0.5 + 0.01, headlightMat, false);
@@ -1007,37 +1209,37 @@
         addBox(exteriorCabinGroup, 0.22, 0.08, 0.34, 0, cabinY + cabinH * 0.49, cabinCenterZ - 0.10, shared.darkTrimMat, false);
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.04, bodyLowerH * 0.40, 0.76, 0, clear + bodyLowerH * 0.35, -L * 0.30, bodyMat, false);
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.04, bodyLowerH * 0.40, 0.76, 0, clear + bodyLowerH * 0.35, L * 0.30, bodyMat, false);
-        addBox(bodyTiltGroup, 0.10, 0.08, 0.14, -W * 0.28, clear + 0.11, L * 0.49, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.10, 0.08, 0.14, W * 0.28, clear + 0.11, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'sport_suv') {
+        addExhaustTip(-W * 0.28, clear + 0.11, L * 0.49, 0.10, 0.08, 0.14, 0);
+        addExhaustTip(W * 0.28, clear + 0.11, L * 0.49, 0.10, 0.08, 0.14, 0);
+      } else if (typeKey === 'sport_suv') {
         // Hood twin vents + deep aggressive front splitter + quad chrome exhausts
         const hoodZ = -L * 0.5 + hoodLen * 0.55;
         addBox(bodyTiltGroup, 0.18, 0.03, hoodLen * 0.36, -W * 0.18, clear + bodyLowerH + 0.015, hoodZ, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.18, 0.03, hoodLen * 0.36, W * 0.18, clear + bodyLowerH + 0.015, hoodZ, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, W * 0.99, 0.10, 0.16, 0, clear + 0.06, -L * 0.49, shared.darkTrimMat, false);
         [-0.36, -0.26, 0.26, 0.36].forEach((ex) => {
-          addBox(bodyTiltGroup, 0.08, 0.065, 0.14, W * ex, clear + 0.10, L * 0.49, shared.chromeMat, false);
+          addExhaustTip(W * ex, clear + 0.10, L * 0.49, 0.08, 0.065, 0.14, 0);
         });
-      }
-
-      if (typeKey === 'gt3') {
-        // Front dive-plane canards + wide vented splitter + rear diffuser fins + twin center exhausts
+      } else if (typeKey === 'gt3') {
+        // Front dive-plane canards + wide vented splitter + twin center exhausts
         addBox(bodyTiltGroup, W * 1.04, 0.05, 0.20, 0, clear + 0.05, -L * 0.49, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.11, 0.035, 0.24, -W * 0.50, clear + bodyLowerH * 0.42, -L * 0.44, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.11, 0.035, 0.24, W * 0.50, clear + bodyLowerH * 0.42, -L * 0.44, shared.darkTrimMat, false);
-        addBox(bodyTiltGroup, 0.09, 0.07, 0.15, -0.09, clear + 0.09, L * 0.49, shared.chromeMat, false);
-        addBox(bodyTiltGroup, 0.09, 0.07, 0.15, 0.09, clear + 0.09, L * 0.49, shared.chromeMat, false);
-      }
-
-      if (typeKey === 'prototype') {
+        addExhaustTip(-0.09, clear + 0.09, L * 0.49, 0.09, 0.07, 0.15, 0);
+        addExhaustTip(0.09, clear + 0.09, L * 0.49, 0.09, 0.07, 0.15, 0);
+      } else if (typeKey === 'prototype') {
         // Le Mans sculpted wheel pontoons + dorsal shark fin + roof intake + center titanium exhaust
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.04, bodyLowerH * 0.72, 1.05, 0, clear + bodyLowerH * 0.44, -L * 0.31, bodyMat, castShadow);
         addBox(isPlayer ? exteriorCabinGroup : bodyTiltGroup, W * 1.04, bodyLowerH * 0.72, 1.05, 0, clear + bodyLowerH * 0.44, L * 0.31, bodyMat, castShadow);
         addBox(exteriorCabinGroup, 0.28, 0.11, 0.62, 0, cabinY + cabinH * 0.50, cabinCenterZ + 0.08, shared.darkTrimMat, false);
         addBox(bodyTiltGroup, 0.04, 0.26, 0.95, 0, clear + bodyLowerH + 0.13, cabinCenterZ + cabinLen * 0.52, shared.darkTrimMat, false);
-        addBox(bodyTiltGroup, 0.24, 0.09, 0.18, 0, clear + 0.14, L * 0.49, shared.chromeMat, false);
+        addExhaustTip(0, clear + 0.14, L * 0.49, 0.22, 0.09, 0.18, 0);
+      } else {
+        // Everyday passenger vehicles (sedan, coupe, hatchback, wagon, suv, taxi, police)
+        addExhaustTip(-W * 0.28, clear + 0.09, L * 0.488, 0.085, 0.06, 0.12, 0);
+        if (typeKey === 'coupe' || typeKey === 'police' || typeKey === 'suv') {
+          addExhaustTip(W * 0.28, clear + 0.09, L * 0.488, 0.085, 0.06, 0.12, 0);
+        }
       }
 
       // Spoiler System (per customization override or archetype default)
@@ -1047,11 +1249,12 @@
           : typeKey === 'supercar' ||
             typeKey === 'hypercar' ||
             typeKey === 'jdm_coupe' ||
+            typeKey === 'drift_coupe' ||
             typeKey === 'gt3' ||
             typeKey === 'prototype' ||
             typeKey === 'rally_hatch'
           ? 'gt'
-          : typeKey === 'player_gt' || typeKey === 'gt_v8' || typeKey === 'muscle' || typeKey === 'sport_suv'
+          : typeKey === 'player_gt' || typeKey === 'gt_v8' || typeKey === 'muscle' || typeKey === 'sport_suv' || typeKey === 'ev_hyper'
           ? 'lip'
           : 'none';
 
@@ -1104,13 +1307,17 @@
       }
     }
 
-    // Front grille & rear license plate
-    if (typeKey !== 'semi' && typeKey !== 'bus' && typeKey !== 'big_rig') {
+    // Front grille & rear license plate with recessed bezel
+    if (typeKey !== 'semi' && typeKey !== 'bus' && typeKey !== 'big_rig' && typeKey !== 'ev_hyper') {
       const grilleY = clear + bodyLowerH * 0.46;
       addBox(bodyTiltGroup, W * 0.46, bodyLowerH * 0.32, 0.06, 0, grilleY, -L * 0.5 + 0.01, shared.grilleMat, false);
+    } else if (typeKey === 'ev_hyper') {
+      // Sleek aero EV lower chin intake instead of open radiator grille
+      addBox(bodyTiltGroup, W * 0.56, bodyLowerH * 0.16, 0.05, 0, clear + bodyLowerH * 0.24, -L * 0.5 + 0.01, shared.grilleMat, false);
     }
     const plateY = typeKey === 'semi' || typeKey === 'big_rig' ? clear + 0.45 : clear + bodyLowerH * 0.42;
-    addBox(bodyTiltGroup, 0.48, 0.12, 0.03, 0, plateY, L * 0.485 + 0.01, shared.plateMat, false);
+    addBox(bodyTiltGroup, 0.52, 0.15, 0.024, 0, plateY, L * 0.483 + 0.01, shared.darkTrimMat, false);
+    addBox(bodyTiltGroup, 0.48, 0.12, 0.03, 0, plateY, L * 0.486 + 0.01, shared.plateMat, false);
 
     // Lighting positions
     const lightY =
@@ -1138,9 +1345,21 @@
     const frontZ = -L * 0.5 + 0.01;
     const rearZ = L * 0.5 + 0.01;
 
-    // Front headlights
+    // Front headlights + Crisp DRL signatures
     addBox(bodyTiltGroup, W * 0.18, 0.12, 0.05, -lightX, lightY, frontZ, headlightMat, false);
     addBox(bodyTiltGroup, W * 0.18, 0.12, 0.05, lightX, lightY, frontZ, headlightMat, false);
+
+    if (typeKey === 'ev_hyper') {
+      // Full-width electric flagship front LED lightbar
+      addBox(bodyTiltGroup, W * 0.84, 0.036, 0.048, 0, lightY + 0.01, frontZ - 0.005, drlMat, false);
+    } else if (typeKey === 'drift_coupe' || typeKey === 'jdm_coupe' || typeKey === 'gt_v8' || typeKey === 'gt3' || typeKey === 'supercar' || typeKey === 'hypercar' || typeKey === 'prototype' || typeKey === 'player_gt') {
+      // Crisp lower LED DRL blades
+      addBox(bodyTiltGroup, W * 0.20, 0.025, 0.052, -lightX, lightY - 0.075, frontZ - 0.004, drlMat, false);
+      addBox(bodyTiltGroup, W * 0.20, 0.025, 0.052, lightX, lightY - 0.075, frontZ - 0.004, drlMat, false);
+    } else if (typeKey !== 'semi' && typeKey !== 'big_rig' && typeKey !== 'bus') {
+      addBox(bodyTiltGroup, W * 0.14, 0.020, 0.050, -lightX, lightY - 0.068, frontZ - 0.003, drlMat, false);
+      addBox(bodyTiltGroup, W * 0.14, 0.020, 0.050, lightX, lightY - 0.068, frontZ - 0.003, drlMat, false);
+    }
 
     const headlightGlowMat = new THREE.MeshBasicMaterial({
       map: shared.headlightGlowTex,
@@ -1169,10 +1388,12 @@
       typeKey === 'supercar' ||
       typeKey === 'hypercar' ||
       typeKey === 'gt3' ||
-      typeKey === 'prototype'
+      typeKey === 'prototype' ||
+      typeKey === 'ev_hyper' ||
+      typeKey === 'drift_coupe'
     ) {
       // Sleek full-width rear LED light bar
-      addBox(bodyTiltGroup, W * 0.72, 0.035, 0.045, 0, rearLightY, rearZ + 0.003, tailRunningMat, false);
+      addBox(bodyTiltGroup, W * 0.74, 0.036, 0.046, 0, rearLightY, rearZ + 0.003, tailRunningMat, false);
     }
 
     const highBrakeY =
@@ -1246,10 +1467,24 @@
     rGlowFront.position.set(signalX, lightY - 0.03, frontZ - 0.05);
     bodyTiltGroup.add(rGlowFront);
 
-    // Wheels
+    // Wheels, Brake Rotors, Calipers & Glowing Hot Rotor Discs
     const trackX = W * 0.46;
     const wheelSpinMeshes = [];
     const frontSteerPivots = [];
+    const brakeGlowMeshes = [];
+    const brakeHeatMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a1f,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const caliperMat =
+      typeKey === 'ev_hyper'
+        ? shared.caliperEvMat
+        : isPlayer && typeKey !== 'big_rig'
+        ? shared.caliperSportMat
+        : shared.caliperDefaultMat;
 
     function makeWheel(x, z, isFront) {
       const pivot = new THREE.Group();
@@ -1264,6 +1499,26 @@
       const hub = new THREE.Mesh(shared.cylGeo, activeRimMat);
       hub.scale.set(wW * 1.03, rW * 0.60, rW * 0.60);
       spinGroup.add(hub);
+
+      // Brake rotor disc + hot glowing outer rotor ring
+      const rotor = new THREE.Mesh(shared.cylGeo, shared.rotorMat);
+      rotor.scale.set(wW * 0.54, rW * 0.48, rW * 0.48);
+      spinGroup.add(rotor);
+
+      if (isPlayer || typeKey === 'coupe' || typeKey === 'police') {
+        const hotRotor = new THREE.Mesh(shared.cylGeo, brakeHeatMat);
+        hotRotor.scale.set(wW * 0.58, rW * 0.46, rW * 0.46);
+        hotRotor.visible = false;
+        spinGroup.add(hotRotor);
+        brakeGlowMeshes.push(hotRotor);
+
+        // Non-spinning brake caliper mounted to steering pivot
+        const sideSign = x < 0 ? -1 : 1;
+        const caliper = new THREE.Mesh(shared.boxGeo, caliperMat);
+        caliper.scale.set(wW * 0.58, rW * 0.28, rW * 0.18);
+        caliper.position.set(sideSign * wW * 0.12, rW * 0.16, isFront ? rW * 0.30 : -rW * 0.30);
+        pivot.add(caliper);
+      }
 
       pivot.add(spinGroup);
       rootGroup.add(pivot);
@@ -1472,6 +1727,21 @@
       }
     }
 
+    let brakeHeat = 0;
+
+    function setBrakeHeat(heat01) {
+      brakeHeat = heat01 < 0 ? 0 : heat01 > 1 ? 1 : heat01;
+      const show = brakeHeat > 0.04;
+      brakeHeatMat.opacity = show ? brakeHeat * 0.88 : 0.0;
+      if (show) {
+        // Deep cherry red -> bright orange-amber as heat peaks
+        brakeHeatMat.color.setRGB(1.0, 0.16 + brakeHeat * 0.38, 0.04 + brakeHeat * 0.08);
+      }
+      for (let i = 0; i < brakeGlowMeshes.length; i++) {
+        brakeGlowMeshes[i].visible = show;
+      }
+    }
+
     function updateWheels(speedMs, dt, steerAngleRad) {
       const dRot = (speedMs * dt) / Math.max(rW, 0.25);
       for (let i = 0; i < wheelSpinMeshes.length; i++) {
@@ -1480,6 +1750,15 @@
       if (steerAngleRad !== undefined) {
         for (let i = 0; i < frontSteerPivots.length; i++) {
           frontSteerPivots[i].rotation.y = -steerAngleRad;
+        }
+      }
+      if (brakeGlowMeshes.length > 0 && dt > 0) {
+        if (lastBraking && speedMs > 18) {
+          const load = Math.min(1.5, speedMs / 48);
+          setBrakeHeat(brakeHeat + dt * 0.72 * load);
+        } else if (brakeHeat > 0) {
+          const coolRate = 0.26 + Math.min(0.35, speedMs * 0.008);
+          setBrakeHeat(brakeHeat - dt * coolRate);
         }
       }
     }
@@ -1509,7 +1788,9 @@
       interiorHoodGroup,
       bodyMat,
       spec,
+      exhaustLocalOffsets,
       setBraking,
+      setBrakeHeat,
       setBlinker,
       setHeadlights,
       setBeamMode,
@@ -1554,6 +1835,13 @@
     const dashMat = new THREE.MeshStandardMaterial({ color: 0x151820, roughness: 0.78, metalness: 0.12 });
     const leatherMat = new THREE.MeshStandardMaterial({ color: 0x101319, roughness: 0.65, metalness: 0.08 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.68 });
+    const ambientTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.08,
+      roughness: 0.30,
+      metalness: 0.45
+    });
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.85, metalness: 0.05 });
 
     function addPart(parent, geo, mat, px, py, pz, sx, sy, sz, rx, ry, rz) {
@@ -1567,24 +1855,29 @@
       return m;
     }
 
-    // 1. Dashboard shelf, satin trim strip, and clean dark matte lower cockpit liners (no bulky binnacle hood)
+    // 1. Dashboard shelf, satin trim strip + ambient LED light-pipe strips, and clean dark matte lower cockpit liners
     const dashW = W * 0.86;
     const dashY = hoodTopY + 0.015;
     const dashZ = cowlZ + 0.14;
     addPart(interiorGroup, shared.boxGeo, dashMat, 0, dashY - 0.06, dashZ, dashW, 0.16, 0.36);
     addPart(interiorGroup, shared.boxGeo, trimMat, 0, dashY + 0.015, dashZ + 0.18, dashW * 0.96, 0.020, 0.025);
+    addPart(interiorGroup, shared.boxGeo, ambientTrimMat, 0, dashY + 0.002, dashZ + 0.185, dashW * 0.94, 0.008, 0.014);
     addPart(interiorGroup, shared.boxGeo, dashMat, 0, dashY - 0.20, dashZ + 0.14, dashW, 0.24, 0.14);
     addPart(interiorGroup, shared.boxGeo, leatherMat, 0, hoodTopY - 0.34, cowlZ + 0.56, W * 0.90, 0.04, 1.05);
     addPart(interiorGroup, shared.boxGeo, leatherMat, -W * 0.44, hoodTopY - 0.14, cowlZ + 0.50, 0.06, 0.36, 1.02);
     addPart(interiorGroup, shared.boxGeo, leatherMat, W * 0.44, hoodTopY - 0.14, cowlZ + 0.50, 0.06, 0.36, 1.02);
 
-    // Center console divider & armrest
+    // Center console divider & armrest + ambient console light pipes
     addPart(interiorGroup, shared.boxGeo, dashMat, 0, hoodTopY - 0.18, cowlZ + 0.56, 0.26, 0.36, 0.86);
     addPart(interiorGroup, shared.boxGeo, trimMat, 0, hoodTopY + 0.005, cowlZ + 0.58, 0.12, 0.015, 0.38);
+    addPart(interiorGroup, shared.boxGeo, ambientTrimMat, -0.132, hoodTopY - 0.02, cowlZ + 0.56, 0.008, 0.008, 0.72);
+    addPart(interiorGroup, shared.boxGeo, ambientTrimMat, 0.132, hoodTopY - 0.02, cowlZ + 0.56, 0.008, 0.008, 0.72);
 
-    // Door sill armrests (left & right peripheral framing)
+    // Door sill armrests + ambient door sill glow strips (left & right peripheral framing)
     addPart(interiorGroup, shared.boxGeo, leatherMat, -W * 0.43, hoodTopY + 0.02, cowlZ + 0.46, 0.09, 0.12, 0.92);
     addPart(interiorGroup, shared.boxGeo, leatherMat, W * 0.43, hoodTopY + 0.02, cowlZ + 0.46, 0.09, 0.12, 0.92);
+    addPart(interiorGroup, shared.boxGeo, ambientTrimMat, -W * 0.388, hoodTopY + 0.055, cowlZ + 0.46, 0.008, 0.008, 0.82);
+    addPart(interiorGroup, shared.boxGeo, ambientTrimMat, W * 0.388, hoodTopY + 0.055, cowlZ + 0.46, 0.008, 0.008, 0.82);
 
     // 2. Slim A-Pillars, Roof Header & Rearview Mirror
     const pillarLen = Math.hypot(eyeY + 0.28 - (dashY + 0.03), 0.44);
@@ -1607,9 +1900,7 @@
       return g;
     }
 
-    const mirrorGlassCanvas = document.createElement('canvas');
-    mirrorGlassCanvas.width = 128;
-    mirrorGlassCanvas.height = 48;
+    const mirrorGlassCanvas = makeCanvas2D(128, 48);
     const mgCtx = mirrorGlassCanvas.getContext('2d');
     const mgGrad = mgCtx.createLinearGradient(0, 0, 0, 48);
     mgGrad.addColorStop(0, '#476b99');
@@ -1636,9 +1927,7 @@
     addPart(interiorGroup, makeMirroredPlane(0.24, 0.054), rearMirrorMat, 0, eyeY + 0.19, cowlZ + 0.378);
 
     // Blind-spot amber/red warning triangles in outer upper corners of 3D wing mirrors + A-pillar LEDs
-    const bsmCanvas = document.createElement('canvas');
-    bsmCanvas.width = 64;
-    bsmCanvas.height = 64;
+    const bsmCanvas = makeCanvas2D(64, 64);
     const bsmCtx = bsmCanvas.getContext('2d');
     const bsmGrad = bsmCtx.createRadialGradient(32, 34, 2, 32, 34, 26);
     bsmGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
@@ -1689,9 +1978,7 @@
     addPart(interiorGroup, bsmGeo, rightBsmMat, W * 0.355, dashY + 0.135, cowlZ + 0.16, 1, 1, 1, 0, -0.35, 0);
 
     // Subtle interior windshield weather layer (raindrops & snow flecks cleared by wipers)
-    const glassCanvas = document.createElement('canvas');
-    glassCanvas.width = 384;
-    glassCanvas.height = 192;
+    const glassCanvas = makeCanvas2D(384, 192);
     const glassCtx = glassCanvas.getContext('2d');
     const glassTex = new THREE.CanvasTexture(glassCanvas);
     const glassMat = new THREE.MeshBasicMaterial({
@@ -1714,10 +2001,8 @@
     );
     glassMesh.visible = false;
 
-    // 3. Center Infotainment Screen (shifted right of steering rim for clear view)
-    const infoCanvas = document.createElement('canvas');
-    infoCanvas.width = 256;
-    infoCanvas.height = 128;
+    // 3. Center Infotainment Screen (Live GPS & City Exit Navigation + Car Radio)
+    const infoCanvas = makeCanvas2D(384, 192);
     const infoCtx = infoCanvas.getContext('2d');
     const infoTex = new THREE.CanvasTexture(infoCanvas);
     if (THREE.sRGBEncoding !== undefined) infoTex.encoding = THREE.sRGBEncoding;
@@ -1730,53 +2015,169 @@
     addPart(infoMount, shared.boxGeo, leatherMat, 0, 0, 0, 0.23, 0.12, 0.024);
     addPart(infoMount, new THREE.PlaneGeometry(0.21, 0.10), infoMat, 0, 0, 0.014);
 
-    function drawInfotainment(weatherName, wiperMode, radioTitle, radioPlaying) {
-      infoCtx.fillStyle = '#0c1220';
-      infoCtx.fillRect(0, 0, 256, 128);
-      infoCtx.strokeStyle = '#1e293b';
+    function drawInfotainment(navState) {
+      const ns = navState || {};
+      const weatherName = ns.weatherName || 'Afternoon';
+      const wiperMode = ns.wiperMode || 'AUTO';
+      const radioTitle = ns.radioTitle || '';
+      const radioPlaying = !!ns.radioPlaying;
+      const inCity = !!ns.inCity;
+      const cityMult = ns.cityMult || 1.0;
+      const slipstream = ns.slipstream || 0;
+      const zoneName = ns.zoneName || (inCity ? 'CITY DISTRICT' : 'INTERSTATE 101');
+      const upcomingExitText = ns.upcomingExitText || '';
+
+      infoCtx.fillStyle = '#090e1a';
+      infoCtx.fillRect(0, 0, 384, 192);
+      infoCtx.strokeStyle = inCity ? '#22d3ee' : '#1e293b';
       infoCtx.lineWidth = 3;
-      infoCtx.strokeRect(2, 2, 252, 124);
+      infoCtx.strokeRect(2, 2, 380, 188);
+
+      // Left GPS mini-map card
+      infoCtx.fillStyle = '#0f172a';
+      infoCtx.fillRect(12, 14, 108, 128);
+      infoCtx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      infoCtx.lineWidth = 1.5;
+      infoCtx.strokeRect(12, 14, 108, 128);
+
+      // Road lane graphic in mini-map
       infoCtx.fillStyle = '#1e293b';
       infoCtx.beginPath();
-      infoCtx.moveTo(95, 118);
-      infoCtx.lineTo(122, 42);
-      infoCtx.lineTo(138, 42);
-      infoCtx.lineTo(165, 118);
+      infoCtx.moveTo(42, 140);
+      infoCtx.lineTo(54, 24);
+      infoCtx.lineTo(78, 24);
+      infoCtx.lineTo(90, 140);
       infoCtx.closePath();
       infoCtx.fill();
-      infoCtx.strokeStyle = '#38bdf8';
-      infoCtx.lineWidth = 2;
+
+      // Active GPS route line
+      infoCtx.strokeStyle = inCity ? '#22d3ee' : '#38bdf8';
+      infoCtx.lineWidth = 3;
       infoCtx.beginPath();
-      infoCtx.moveTo(130, 115);
-      infoCtx.lineTo(130, 46);
+      infoCtx.moveTo(66, 134);
+      if (inCity) {
+        infoCtx.quadraticCurveTo(66, 84, 86, 36);
+      } else {
+        infoCtx.lineTo(66, 30);
+      }
       infoCtx.stroke();
+
+      // Right-hand exit fork indicator if an upcoming exit is active
+      if (!inCity && upcomingExitText) {
+        infoCtx.strokeStyle = '#4ade80';
+        infoCtx.lineWidth = 3;
+        infoCtx.beginPath();
+        infoCtx.moveTo(66, 92);
+        infoCtx.quadraticCurveTo(80, 74, 104, 52);
+        infoCtx.stroke();
+        infoCtx.fillStyle = '#4ade80';
+        infoCtx.beginPath();
+        infoCtx.moveTo(108, 48);
+        infoCtx.lineTo(96, 50);
+        infoCtx.lineTo(104, 58);
+        infoCtx.closePath();
+        infoCtx.fill();
+      }
+
+      // Car GPS marker triangle
       infoCtx.fillStyle = '#f8fafc';
-      infoCtx.font = 'bold 16px sans-serif';
-      infoCtx.fillText(carName, 14, 26);
-      infoCtx.fillStyle = '#38bdf8';
-      infoCtx.font = 'bold 13px sans-serif';
-      infoCtx.fillText(weatherName || 'Afternoon', 14, 48);
+      infoCtx.beginPath();
+      infoCtx.moveTo(66, 106);
+      infoCtx.lineTo(74, 122);
+      infoCtx.lineTo(58, 122);
+      infoCtx.closePath();
+      infoCtx.fill();
+
+      // Right-side Zone, GPS Exit & Telemetry
+      infoCtx.textAlign = 'left';
+      infoCtx.fillStyle = '#94a3b8';
+      infoCtx.font = 'bold 12px sans-serif';
+      infoCtx.fillText(`${carName} · ${weatherName}`, 132, 28);
+
+      // Zone Name Banner
+      const zoneClip = zoneName.length > 22 ? `${zoneName.slice(0, 21)}…` : zoneName;
+      infoCtx.fillStyle = inCity ? '#22d3ee' : '#f8fafc';
+      infoCtx.font = 'bold 19px sans-serif';
+      infoCtx.fillText(zoneClip, 132, 56);
+
+      // Upcoming City Exit / Navigation Text
+      if (upcomingExitText) {
+        const exitClip =
+          upcomingExitText.length > 28 ? `${upcomingExitText.slice(0, 27)}…` : upcomingExitText;
+        infoCtx.fillStyle = inCity ? '#67e8f9' : '#4ade80';
+        infoCtx.font = 'bold 14px sans-serif';
+        infoCtx.fillText(exitClip, 132, 82);
+      } else {
+        infoCtx.fillStyle = '#64748b';
+        infoCtx.font = 'bold 13px sans-serif';
+        infoCtx.fillText(inCity ? 'URBAN DISTRICT ROUTE' : 'CRUISING EXPRESSWAY', 132, 82);
+      }
+
+      // City Multiplier & Slipstream Chips
+      let chipX = 132;
+      if (inCity || cityMult > 1.05) {
+        const multTxt = `${cityMult.toFixed(2)}x CITY`;
+        infoCtx.fillStyle = 'rgba(34, 211, 238, 0.22)';
+        infoCtx.fillRect(chipX, 94, 86, 22);
+        infoCtx.strokeStyle = '#22d3ee';
+        infoCtx.lineWidth = 1.5;
+        infoCtx.strokeRect(chipX, 94, 86, 22);
+        infoCtx.fillStyle = '#67e8f9';
+        infoCtx.font = 'bold 12px sans-serif';
+        infoCtx.fillText(multTxt, chipX + 8, 109);
+        chipX += 94;
+      }
+      if (slipstream > 0.22) {
+        infoCtx.fillStyle = 'rgba(250, 204, 21, 0.20)';
+        infoCtx.fillRect(chipX, 94, 96, 22);
+        infoCtx.strokeStyle = '#facc15';
+        infoCtx.lineWidth = 1.5;
+        infoCtx.strokeRect(chipX, 94, 96, 22);
+        infoCtx.fillStyle = '#fde047';
+        infoCtx.font = 'bold 12px sans-serif';
+        infoCtx.fillText('SLIPSTREAM', chipX + 8, 109);
+      }
+
+      // Bottom bar: Car Radio + Wiper readout
+      infoCtx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      infoCtx.fillRect(12, 150, 360, 30);
       if (radioTitle) {
         const prefix = radioPlaying ? '♪ ' : '❚❚ ';
+        const maxChars = wiperMode && wiperMode !== 'AUTO' ? 24 : 34;
         const clipped =
-          radioTitle.length > 22 ? `${radioTitle.slice(0, 21)}…` : radioTitle;
+          radioTitle.length > maxChars ? `${radioTitle.slice(0, maxChars - 1)}…` : radioTitle;
         infoCtx.fillStyle = radioPlaying ? '#5eead4' : '#94a3b8';
-        infoCtx.font = 'bold 11px sans-serif';
-        infoCtx.fillText(`${prefix}${clipped}`, 14, 92);
+        infoCtx.font = 'bold 13px sans-serif';
+        infoCtx.fillText(`${prefix}${clipped}`, 20, 170);
+      } else {
+        infoCtx.fillStyle = '#64748b';
+        infoCtx.font = 'bold 12px sans-serif';
+        infoCtx.fillText('♪ RADIO STANDBY [J]', 20, 170);
       }
       if (wiperMode && wiperMode !== 'AUTO') {
+        infoCtx.textAlign = 'right';
         infoCtx.fillStyle = '#94a3b8';
-        infoCtx.font = 'bold 11px sans-serif';
-        infoCtx.fillText(`WIPER: ${wiperMode}`, 14, 114);
+        infoCtx.font = 'bold 12px sans-serif';
+        infoCtx.fillText(`WIPER: ${wiperMode}`, 364, 170);
+        infoCtx.textAlign = 'left';
       }
+
       infoTex.needsUpdate = true;
     }
-    drawInfotainment('Afternoon', 'AUTO', '', false);
+    drawInfotainment({
+      weatherName: 'Afternoon',
+      wiperMode: 'AUTO',
+      radioTitle: '',
+      radioPlaying: false,
+      zoneName: 'INTERSTATE 101',
+      upcomingExitText: '',
+      inCity: false,
+      cityMult: 1.0,
+      slipstream: 0
+    });
 
     // 4. High-Res Live 3D In-Dash Instrument Cluster (Digital OR Analog, sleek flush panel with no overhanging casing)
-    const clusterCanvas = document.createElement('canvas');
-    clusterCanvas.width = 640;
-    clusterCanvas.height = 280;
+    const clusterCanvas = makeCanvas2D(640, 280);
     const cCtx = clusterCanvas.getContext('2d');
     const clusterTex = new THREE.CanvasTexture(clusterCanvas);
     if (THREE.sRGBEncoding !== undefined) clusterTex.encoding = THREE.sRGBEncoding;
@@ -1903,9 +2304,7 @@
     let glassWasVisible = false;
     const glassDrops = [];
     let redrawAccum = 0;
-    let lastWeatherDrawn = '';
-    let lastWiperDrawn = 'AUTO';
-    let lastRadioDrawn = '';
+    let lastInfoKey = '';
 
     function drawAnalogDial(ctx, cx, cy, r, frac, needleColor, title, valueText, redZoneStart) {
       ctx.save();
@@ -2328,19 +2727,29 @@
 
       clusterTex.needsUpdate = true;
 
+      const curWeather = state.weatherName || 'Afternoon';
       const curWiper = state.wiperMode || 'AUTO';
       const curRadioTitle = state.radioTitle || '';
       const curRadioPlaying = !!state.radioPlaying;
-      const curRadioKey = `${curRadioPlaying ? '1' : '0'}:${curRadioTitle}`;
-      if (
-        state.weatherName !== lastWeatherDrawn ||
-        curWiper !== lastWiperDrawn ||
-        curRadioKey !== lastRadioDrawn
-      ) {
-        lastWeatherDrawn = state.weatherName || 'Afternoon';
-        lastWiperDrawn = curWiper;
-        lastRadioDrawn = curRadioKey;
-        drawInfotainment(lastWeatherDrawn, curWiper, curRadioTitle, curRadioPlaying);
+      const curZone = state.zoneName || (state.inCity ? 'CITY DISTRICT' : 'INTERSTATE 101');
+      const curExit = state.upcomingExitText || '';
+      const curInCity = !!state.inCity;
+      const curMult = Number(state.cityMult || 1.0).toFixed(2);
+      const curSlip = (state.slipstream || 0) > 0.22 ? 1 : 0;
+      const infoKey = `${curWeather}|${curWiper}|${curRadioPlaying ? 1 : 0}:${curRadioTitle}|${curZone}|${curExit}|${curInCity ? 1 : 0}|${curMult}|${curSlip}`;
+      if (infoKey !== lastInfoKey) {
+        lastInfoKey = infoKey;
+        drawInfotainment({
+          weatherName: curWeather,
+          wiperMode: curWiper,
+          radioTitle: curRadioTitle,
+          radioPlaying: curRadioPlaying,
+          zoneName: curZone,
+          upcomingExitText: curExit,
+          inCity: curInCity,
+          cityMult: Number(state.cityMult || 1.0),
+          slipstream: state.slipstream || 0
+        });
       }
     }
 
@@ -2454,6 +2863,18 @@
       const pDir = state.paddleAnimDir || 0;
       leftPaddlePivot.rotation.y = pTimer > 0 && pDir < 0 ? 0.28 : 0;
       rightPaddlePivot.rotation.y = pTimer > 0 && pDir > 0 ? -0.28 : 0;
+
+      // Subtle ambient cabin trim glow at night / in tunnels / in cities
+      const isNightCabin =
+        !!state.isNight ||
+        state.weatherName === 'Night' ||
+        state.weatherName === 'Night Rain' ||
+        (state.headlightStrength || 0) > 0.72;
+      const inTunnel = !!state.inTunnel;
+      const targetGlow = inTunnel ? 0.85 : isNightCabin ? 0.68 : state.inCity ? 0.28 : 0.08;
+      ambientTrimMat.emissive.setHex(inTunnel ? 0xfb923c : state.inCity ? 0x22d3ee : 0x38bdf8);
+      ambientTrimMat.emissiveIntensity +=
+        (targetGlow - ambientTrimMat.emissiveIntensity) * Math.min(1, 6 * (dt || 0.016));
 
       // Blind-spot mirror/A-pillar triangles (subtle amber when occupied, red flash if signaling toward car)
       const sig = state.signalMode || 0;
