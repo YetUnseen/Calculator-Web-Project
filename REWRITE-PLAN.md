@@ -113,7 +113,8 @@ the game loads behind it.
 | Car models | **Refactor** | Same shapes, merged into a few meshes per car, pooled |
 | Road | **Refactor** | Same geometry, rebuilt only when a new row appears |
 | Route, radar, hazards | **Refactor** | Same results, cached |
-| Physics, traffic AI, economy | **Refactor** | Feel and numbers stay; fix the bugs above |
+| Traffic AI, economy | **Refactor** | Feel and numbers stay; fix the bugs above |
+| Car physics | **Rewrite** (changed later, at the owner's request) | See section 7 |
 | Audio, radio, effects, quality tiers | **Refactor** | Sound design and look stay |
 | HTML / CSS | **Refactor** | Same look; add touch controls, focus, contrast, loading, transitions |
 
@@ -121,7 +122,94 @@ the game loads behind it.
 
 ## 5. Defaults chosen
 
-- Physics runs at 60 steps per second, which is what the original does on a 60 Hz screen, so the car feels the same.
+- The simulation runs at a fixed 60 steps per second on every screen; the tyres are worked out four times per step.
 - Losing the window's focus pauses the game, unless focus went to the radio's video.
 - New settings are added to the existing save under a new key inside it; old saves load unchanged.
 - The passcode, the calculator disguise and the page title stay as they are.
+- The keyboard shortcuts for settings also work in the pause menu. `Esc` always pauses. Space and the arrow keys are second keys for driving.
+- Choosing a key that is taken swaps the two actions.
+- After a crash the wreck is shown for 1.3 seconds before the crash screen; the scene stops drawing after 6 seconds.
+- Coming back from the calculator returns you to the crash screen if you had crashed, otherwise to the drive.
+
+# Result
+
+## 6. What changed
+
+- **Structure.** The eleven global scripts are now modules in `src/`, one job each. `npm run build` writes `dist/`,
+  which is committed, so the game still opens by double-clicking `index.html` and deploys as static files.
+  The old `js/` and `vendor/` folders are replaced by it; their contents remain in git history.
+- **All bugs B1–B23 are fixed**, and these, found during the work:
+
+| # | What happened |
+|---|---|
+| B24 | Headlight and front indicator glows faced the wrong way, so they were never seen. |
+| B25 | Contact shadow, underglow and headlight beams were stretched along the wrong axis. |
+| B26 | Radar strobes, windscreen glass and cars merging from ramps depended on the frame rate. |
+| B27 | At full speed most cars could not steer enough for the bends, so hitting the barrier was unavoidable. |
+| B28 | Garage messages were hidden behind the blurred background. |
+| B29 | A key still held during a crash could press a button on the crash screen. |
+
+- **Saves.** Same storage key and fields. Old saves load unchanged and gain the new settings; an unreadable save is copied aside, never overwritten.
+- **Controls.** Every key can be changed in Pause → Controls. Gamepads work, with analogue steering, throttle, brakes and rumble. Touch controls exist and pass a basic check, but phone work stopped there at the owner's request.
+- **Menus.** Pause menu with settings and controls, crash screen with a summary, loading screen with progress and a way out if loading fails, short transitions, keyboard focus everywhere.
+
+## 7. The new physics
+
+The original moved the car sideways by formula. It is now carried by its tyres (`src/sim/Chassis.js`, `src/data/chassis.js`).
+
+- Each axle has its own load, slip angle and grip limit. Braking, accelerating and cornering share that limit, and weight moves between the wheels.
+- Every car has its own weight, balance, centre of gravity, driven wheels and torque curve. Front-, rear- and all-wheel drive behave differently.
+- Anti-lock brakes, traction control and stability control keep it drivable with a keyboard. Rain and snow lower the grip limit itself.
+- Air resistance, slopes, side wind from lorries, road joints and rumble strips act on the car.
+- Crashes exchange momentum according to weight and point of impact: cars spin, and wrecks slide to rest on locked wheels. Tyres leave marks on dry road.
+
+| Measured in simulation | Original | Now |
+|---|---|---|
+| 0–100 km/h against the garage figure, all 18 cars | | within 0.2 s |
+| Top speed against the garage figure | | exact for 17 cars; truck 209 of 215 km/h |
+| 100–0 km/h, starter car / GT3 | 26.4 / 16.5 m | 33.4 / 22.6 m |
+| Cars that hit a barrier when a simulated player taps the keys at full speed, dry / snow | 16 / 18 of 18 | 0 / 0 of 18 |
+
+Stopping distances are longer because the old ones were beyond what road tyres can do.
+
+## 8. Before and after
+
+Same scripts and machine for both versions. Headless Chromium with software graphics: compare the columns, but do not read them as real frame rates.
+
+| | Original | Now |
+|---|---|---|
+| Game code per frame, desktop, average / 95th percentile | 1.13 / 1.8 ms | 0.19 / 0.5 ms |
+| Same, 390×844 with CPU slowed 4× | 6.95 / 10.9 ms | 0.78 / 2.1 ms |
+| Draw calls per frame, desktop | about 1,800–1,900 | about 130 |
+| Triangles per frame, desktop | about 80,000 | about 63,000 |
+| Download, gzipped | 317 KB | 260 KB |
+| Page load event (9 Mbit/s, CPU slowed 4×) | 1,302–1,339 ms | 261–312 ms |
+| Longest block while loading (same) | 1,450–1,636 ms | 760–2,003 ms |
+| Unlock to drivable (same) | 3,060–3,847 ms | 617–2,529 ms |
+| Layout shift while loading | 0 | 0 |
+
+"Game code per frame" leaves out three.js drawing in both versions. The longest block is the browser compiling
+shaders; it now happens behind the usable calculator, but it varies and was not reliably shorter. In an
+eight-round soak through all weathers, with restarts, memory stayed at 25 MB.
+
+## 9. Tests
+
+- `npm test`: 72 tests of physics, collisions, traffic, scoring, money, saves, timing, input and the calculator.
+- `npm run test:smoke`: 11 checks in a real browser, including driving by keyboard, losing and restarting from every
+  state, buying and driving every car, a city visit, focus loss, window sizes, gamepad and opening from disk.
+  Any console error or warning fails the check.
+
+## 10. Not fixed or not verified
+
+- Steady 60 fps was not measured on a real graphics card or a real phone; none was available.
+- The gamepad was tested with a simulated one, not real hardware.
+- YouTube was blocked where this was built, so radio playback was not tested. Only the "could not be reached" path was.
+- Sound was not judged by ear.
+- The long shader-compile block while loading remains (see section 8).
+
+## 11. Design ideas held back
+
+- Close the free repair: switching to another owned car and back restores full condition.
+- Bends at full strength (they are felt at 45% so that keyboards can cope), and standing water that lifts the tyres.
+- A handbrake, and switches for the driving aids.
+- Glowing brake discs, a fullscreen button, a gamepad button layout screen.
