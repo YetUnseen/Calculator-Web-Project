@@ -90,9 +90,26 @@ export class View {
     this.trafficView.setShadows(this.quality.profile.shadowsEnabled);
   }
 
-  /** Prepares every shader in advance, so the first seconds of driving do not stutter. */
-  warmUp() {
-    this.renderer.compile(this.scene, this.camera);
+  /**
+   * Prepares the shaders in advance, so the first seconds of driving do not stutter.
+   * Call it for each `part` of `parts`: all at once would block the page.
+   */
+  warmUp(part, parts) {
+    if (part === 0) {
+      const users = new Map();
+      this.scene.traverse((object) => {
+        for (const material of [object.material].flat()) if (material) users.set(material, object);
+      });
+      this._toWarmUp = [...new Set(users.values())];
+    }
+    const objects = this._toWarmUp;
+    const share = objects.slice(Math.floor(part * objects.length / parts), Math.floor((part + 1) * objects.length / parts));
+    // The whole scene decides on lights and fog, but only these objects are prepared
+    const partialScene = Object.create(this.scene, {
+      traverse: { value: (visit) => share.forEach(visit) }
+    });
+    this.postFX.prepareScene((renderer, scene, camera) => renderer.compile(partialScene, camera));
+    if (part === parts - 1) this._toWarmUp = null;
   }
 
   _applyProfile(profile) {

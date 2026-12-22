@@ -47,7 +47,8 @@ export class Gamepad {
   }
 
   rumble(strength, milliseconds) {
-    const actuator = this._pad() && this._pad().vibrationActuator;
+    const pad = this._request ? this._pad() : null;
+    const actuator = pad && pad.vibrationActuator;
     if (!actuator || !actuator.playEffect) return;
     actuator.playEffect('dual-rumble', {
       duration: milliseconds, strongMagnitude: strength, weakMagnitude: strength * 0.6
@@ -56,7 +57,11 @@ export class Gamepad {
 
   _pad() {
     if (!navigator.getGamepads) return null;
-    return [...navigator.getGamepads()].find((pad) => pad && pad.connected && pad.mapping === 'standard') || null;
+    try {
+      return [...navigator.getGamepads()].find((pad) => pad && pad.connected && pad.mapping === 'standard') || null;
+    } catch {
+      return null; // a page that shows the game in a frame may forbid gamepads
+    }
   }
 
   _read() {

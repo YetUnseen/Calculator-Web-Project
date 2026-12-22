@@ -16,6 +16,7 @@ export class EnvironmentReflector {
     this.renderer = renderer;
     this.scene = scene;
     this._cache = new Map();
+    this._envScene = null;
     this._pmrem = new THREE.PMREMGenerator(renderer);
   }
 
@@ -145,7 +146,9 @@ export class EnvironmentReflector {
     if (!target) {
       const envScene = this._buildEnvScene(preset, inCity);
       target = this._pmrem.fromScene(envScene, 0.025, 0.1, 100);
-      disposeScene(envScene);
+      // The newest one stays until the next, because its shaders would go with it
+      if (this._envScene) disposeScene(this._envScene);
+      this._envScene = envScene;
       this._cache.set(key, target);
     }
     this.scene.environment = target.texture;

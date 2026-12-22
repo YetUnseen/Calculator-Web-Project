@@ -39,10 +39,10 @@ const inState = (page, wanted) => page.waitForFunction((s) => document.documentE
 const text = (page, selector) => page.locator(selector).innerText();
 const game = (page, run, value) => page.evaluate(`(${run})(window.__HIGHWAY_GAME__, ${JSON.stringify(value)})`);
 
-async function unlock(page, state = 'driving') {
+async function unlock(page, state = 'driving', frame = page) {
   for (const key of '190311') await page.keyboard.press(key);
   await page.keyboard.press('Enter');
-  await inState(page, state);
+  await inState(frame, state);
 }
 
 /** Runs the simulation ahead without waiting for it. */
@@ -261,6 +261,19 @@ check('plays with a gamepad', async (page) => {
   await inState(page, 'paused');
   await tap(9);
   await inState(page, 'driving');
+});
+
+check('can be lost inside a page that forbids gamepads and storage', async (page) => {
+  await page.goto(`${HOME}package.json`);
+  await page.setContent(`<iframe sandbox="allow-scripts" allow="gamepad 'none'"
+    style="width: 760px; height: 420px" src="${HOME}?debug"></iframe>`);
+  const frame = await (await page.waitForSelector('iframe')).contentFrame();
+  await frame.waitForSelector('#calc-display');
+  await page.click('iframe', { position: { x: 5, y: 5 } });
+  await unlock(page, 'driving', frame);
+  await crash(frame);
+  await frame.locator('#btn-crash-restart').click();
+  await inState(frame, 'driving');
 });
 
 check('shows a way out when the game cannot be loaded', async (page) => {

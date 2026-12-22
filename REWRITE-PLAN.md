@@ -148,6 +148,7 @@ the game loads behind it.
 | B27 | At full speed most cars could not steer enough for the bends, so hitting the barrier was unavoidable. |
 | B28 | Garage messages were hidden behind the blurred background. |
 | B29 | A key still held during a crash could press a button on the crash screen. |
+| B30 | (New in the rewrite, found by the owner.) Inside a page that forbids gamepads, a crash threw an error and the crash screen never came. |
 
 - **Saves.** Same storage key and fields. Old saves load unchanged and gain the new settings; an unreadable save is copied aside, never overwritten.
 - **Controls.** Every key can be changed in Pause → Controls. Gamepads work, with analogue steering, throttle, brakes and rumble. Touch controls exist and pass a basic check, but phone work stopped there at the owner's request.
@@ -183,20 +184,22 @@ Same scripts and machine for both versions. Headless Chromium with software grap
 | Draw calls per frame, desktop | about 1,800–1,900 | about 130 |
 | Triangles per frame, desktop | about 80,000 | about 63,000 |
 | Download, gzipped | 317 KB | 260 KB |
-| Page load event (9 Mbit/s, CPU slowed 4×) | 1,302–1,339 ms | 261–312 ms |
-| Longest block while loading (same) | 1,450–1,636 ms | 760–2,003 ms |
-| Unlock to drivable (same) | 3,060–3,847 ms | 617–2,529 ms |
+| Page load event (9 Mbit/s, CPU slowed 4×) | 1,302–1,339 ms | 271–325 ms |
+| Longest block while loading (same) | 1,450–1,636 ms | 551–826 ms |
+| Unlock to drivable (same) | 3,060–3,847 ms | 1,999–2,789 ms |
 | Layout shift while loading | 0 | 0 |
 
-"Game code per frame" leaves out three.js drawing in both versions. The longest block is the browser compiling
-shaders; it now happens behind the usable calculator, but it varies and was not reliably shorter. In an
+"Game code per frame" leaves out three.js drawing in both versions. Shaders used to be prepared in one block, for the
+wrong output format, and then built again on the first frame; they are now prepared once, in eight short steps behind the
+usable calculator. Changing the weather or entering a city no longer rebuilds shaders for the reflections. In an
 eight-round soak through all weathers, with restarts, memory stayed at 25 MB.
 
 ## 9. Tests
 
 - `npm test`: 72 tests of physics, collisions, traffic, scoring, money, saves, timing, input and the calculator.
-- `npm run test:smoke`: 11 checks in a real browser, including driving by keyboard, losing and restarting from every
-  state, buying and driving every car, a city visit, focus loss, window sizes, gamepad and opening from disk.
+- `npm run test:smoke`: 12 checks in a real browser, including driving by keyboard, losing and restarting from every
+  state, buying and driving every car, a city visit, focus loss, window sizes, gamepad, opening from disk and
+  running inside a page that blocks gamepads and storage.
   Any console error or warning fails the check.
 
 ## 10. Not fixed or not verified
@@ -205,7 +208,7 @@ eight-round soak through all weathers, with restarts, memory stayed at 25 MB.
 - The gamepad was tested with a simulated one, not real hardware.
 - YouTube was blocked where this was built, so radio playback was not tested. Only the "could not be reached" path was.
 - Sound was not judged by ear.
-- The long shader-compile block while loading remains (see section 8).
+- Drawing the very first frame still blocks for about half a second or more on slow machines (see section 8).
 
 ## 11. Design ideas held back
 

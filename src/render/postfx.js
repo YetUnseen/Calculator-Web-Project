@@ -119,6 +119,8 @@ function screenMaterial(uniforms, fragmentShader) {
   });
 }
 
+const renderScene = (renderer, scene, camera) => renderer.render(scene, camera);
+
 /** Bloom, vignette and colour fringing. Render targets only exist while the effect is on. */
 export class PostFXPipeline {
   constructor(renderer, scene, camera, profile) {
@@ -215,17 +217,26 @@ export class PostFXPipeline {
     this.renderer.render(this._quadScene, this._quadCamera);
   }
 
+  /** Calls `run` with the renderer set the way the scene is drawn, which decides its shaders. */
+  prepareScene(run) {
+    const { renderer } = this;
+    if (this.enabled && !this._targets) this._createTargets();
+    const { toneMapping } = renderer;
+    // With effects the scene stays in linear HDR; tone mapping happens in the composite pass
+    if (this.enabled && this._useHDR) renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(this.enabled ? this._targets.scene : null);
+    run(renderer, this.scene, this.camera);
+    renderer.toneMapping = toneMapping;
+    renderer.setRenderTarget(null);
+  }
+
   /** Draws the scene to the screen. `fx`: speedFrac, slipstream, isNight, inCity, inTunnel, wetRoad. */
   render(fx) {
     const { renderer } = this;
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, this.width, this.height);
-    if (!this.enabled) {
-      renderer.setRenderTarget(null);
-      renderer.render(this.scene, this.camera);
-      return;
-    }
-    if (!this._targets) this._createTargets();
+    this.prepareScene(renderScene);
+    if (!this.enabled) return;
     const { scene, bright, blurH, blurV } = this._targets;
 
     const speed = clamp(fx.speedFrac, 0, 1);
@@ -237,13 +248,6 @@ export class PostFXPipeline {
     u.uChromatic.value = 0.0005 + speed * speed * 0.0045 + clamp(fx.slipstream, 0, 1) * 0.0018;
     u.uExposure.value = renderer.toneMappingExposure;
     u.uCityGlow.value = fx.inCity ? (fx.isNight ? 0.85 : 0.35) : 0;
-
-    // The scene stays in linear HDR here; tone mapping happens in the composite pass
-    const toneMapping = renderer.toneMapping;
-    if (this._useHDR) renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setRenderTarget(scene);
-    renderer.render(this.scene, this.camera);
-    renderer.toneMapping = toneMapping;
 
     this._bright.uniforms.tDiffuse.value = scene.texture;
     this._pass(this._bright, bright);

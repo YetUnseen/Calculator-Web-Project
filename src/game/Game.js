@@ -26,6 +26,7 @@ import { Feedback } from './Feedback.js';
 const AUTOSAVE_SECONDS = 5;
 /** After a crash the road stays alive this long, then everything rests until the player chooses. */
 const CRASH_SCENE_SECONDS = 6;
+const WARM_UP_PARTS = 8;
 /** The crash plays out before its screen covers it. */
 const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
@@ -80,13 +81,13 @@ export class Game {
       () => this._buildDrive(),
       () => this._buildInterface(),
       () => this.view.setCar(this.economy.getActiveCarSpecs()),
-      () => this.view.warmUp(),
+      ...Array.from({ length: WARM_UP_PARTS }, (_, part) => () => this.view.warmUp(part, WARM_UP_PARTS)),
       () => {
         this._restartDrive();
         this._bindPage();
         this._resize();
-        this._redraw();
-      }
+      },
+      () => this._redraw()
     ];
   }
 
