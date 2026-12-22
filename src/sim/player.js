@@ -1,6 +1,8 @@
 import { clamp, lerp } from '../core/math.js';
 import { ARCHETYPES } from '../data/archetypes.js';
+import { ENGINES, estimateMass } from '../data/chassis.js';
 import { TRANSMISSION_MODES } from '../save/saveData.js';
+import { Chassis } from './Chassis.js';
 
 const IDLE_RPM_NORM = 820 / 7000;
 const MAX_REVERSE_MS = 22 / 3.6;
@@ -10,10 +12,20 @@ const GEAR_RATIOS_BY_COUNT = {
   8: [0.17, 0.28, 0.40, 0.53, 0.66, 0.78, 0.90, 1.04]
 };
 
+const ROLLING_RESISTANCE = 0.16;
+const SHOULDER_RESISTANCE = 0.95;
+/** Lowest engine speed while pulling away: the clutch slips until the wheels catch up. */
+const LAUNCH_RPM_NORM = 0.40;
+const EXPANSION_JOINT_SPACING = 36;
+/** How much of a blow comes back: cars crumple rather than bounce. */
+const CAR_BOUNCE = 0.12;
+const BARRIER_BOUNCE = 0.18;
+const BARRIER_FRICTION = 0.32;
+
 /** Values the camera and car model are drawn from, blended between simulation steps. */
 const VIEW_FIELDS = [
   's', 'd', 'speed', 'accel', 'steer', 'yawRel', 'slipAngle', 'frontWheelAngle', 'pitch', 'roll',
-  'heaveY', 'camSurgeZ'
+  'heaveY', 'camSurgeZ', 'course'
 ];
 
 /** The player's car: engine, gearbox, steering, grip, damage and collisions. */
@@ -32,8 +44,11 @@ export class HighwayPlayer {
     this._bounds = {};
     this._radar = {};
     this._hazard = {};
+    this._blow = { along: 0, npcAlong: 0 };
     this._previous = {};
     this.view = {};
+    this.chassis = new Chassis();
+    this._road = { curvature: 0, bank: 0, left: 0, right: 0 };
     this.applyCarSpecs(specs);
     this.reset();
   }
@@ -61,7 +76,67 @@ export class HighwayPlayer {
     this.exhaustLevel = specs.exhaustLevel;
     this.hornType = specs.hornType;
     this.isBigRig = specs.archetype === 'big_rig';
+    this.engine = ENGINES[specs.engineTone];
+    this.chassis.setSpecs(specs, length, width);
+    this._tuneEngine(specs.zeroTo100Sec * (1 - 0.04 * Math.min(1, specs.turboLevel)));
     if (this.gear > this.gearCount) this.gear = this.gearCount;
+  }
+
+  /** Air resistance per (m/s)^2 that makes the engine run out of breath at the car's top speed. */
+  _airResistance(power) {
+    const ratios = GEAR_RATIOS_BY_COUNT[this.gearCount];
+    const topRatio = ratios[ratios.length - 1];
+    const rpmNorm = IDLE_RPM_NORM + (1 - IDLE_RPM_NORM) / topRatio;
+    const pull = power * this._torqueAt(rpmNorm) / topRatio;
+    return Math.max(0.00012, (pull - ROLLING_RESISTANCE) / (this.maxSpeedMs * this.maxSpeedMs));
+  }
+
+  /** Share of the engine's peak torque at this engine speed. */
+  _torqueAt(rpmNorm) {
+    const { low, peak, end } = this.engine;
+    let torque;
+    if (rpmNorm < peak) {
+      torque = low + (1 - low) * Math.sin(clamp((rpmNorm - 0.1) / (peak - 0.1), 0, 1) * Math.PI / 2);
+    } else {
+      const over = (rpmNorm - peak) / (1 - peak);
+      torque = Math.max(0, 1 - (1 - end) * over * over);
+    }
+    return rpmNorm > 0.65 ? torque * this.highRpmBoost : torque;
+  }
+
+  /** Finds the engine power that gives the car the 0-100 km/h time shown in the garage. */
+  _tuneEngine(zeroTo100Sec) {
+    let low = 0.3;
+    let high = 8;
+    for (let i = 0; i < 14; i++) {
+      const power = (low + high) / 2;
+      if (this._timeTo100(power) > zeroTo100Sec) low = power;
+      else high = power;
+    }
+    this.power = high;
+    this.airResistance = this._airResistance(high);
+  }
+
+  _timeTo100(power) {
+    const grip = this.chassis.launchLimit(1) * 0.97;
+    const air = this._airResistance(power);
+    const dt = 0.02;
+    const ratios = GEAR_RATIOS_BY_COUNT[this.gearCount];
+    let gear = 0;
+    let v = 0;
+    let time = 0;
+    while (v < 27.78 && time < 40) {
+      const rpmNorm = IDLE_RPM_NORM + v / (this.maxSpeedMs * ratios[gear]) * (1 - IDLE_RPM_NORM);
+      if (rpmNorm > 0.91 && gear < ratios.length - 1) {
+        gear++;
+        time += 0.15 * this.shiftTimeMult;
+        continue;
+      }
+      const pull = power * this._torqueAt(Math.max(LAUNCH_RPM_NORM, rpmNorm)) / ratios[gear];
+      v += (Math.min(grip, pull) - ROLLING_RESISTANCE - air * v * v) * dt;
+      time += dt;
+    }
+    return time;
   }
 
   /** Fills `view` with the car as it was `alpha` of the way through the latest step. */
@@ -95,8 +170,10 @@ export class HighwayPlayer {
   reset() {
     this.s = 0;
     this.d = 1.85; // Start centered in Lane 2
-    this.speed = 0;
+    this.speed = 0; // along the car, m/s
     this.accel = 0;
+    this.course = 0; // where the car is really going, compared with the road
+    this.chassis.reset();
     this.steer = 0;
     this.yawRel = 0;
     this.yawRate = 0;
@@ -109,6 +186,10 @@ export class HighwayPlayer {
     this.heaveY = 0;
     this._heaveVel = 0;
     this._prevShoulder = false;
+    this._bumpPitch = 0;
+    this._bumpPitchVel = 0;
+    this._rearBumpTimer = 0;
+    this._rearBump = 0;
 
     this.gear = 1; // -1 = R, 0 = N, 1..gearCount
     this.rpm = 820;
@@ -296,6 +377,7 @@ export class HighwayPlayer {
 
   /**
    * Update transmission state, clutch engagement, 3-phase shift feel, turbo boost & RPM.
+   * @returns {number} acceleration in m/s^2 the engine offers at full throttle
    */
   updateTransmission(throttle, brake, clutch, dt, events) {
     this._lastThrottle = throttle;
@@ -437,6 +519,10 @@ export class HighwayPlayer {
         rawNorm = Math.min(0.95, rawNorm + 0.14 * (this.rpmBlipTimer / 0.16));
       }
 
+      if (this.gear === 1) rawNorm = Math.max(rawNorm, IDLE_RPM_NORM + (LAUNCH_RPM_NORM - IDLE_RPM_NORM) * throttle);
+      // Spinning wheels let the engine race ahead of the car
+      rawNorm = Math.min(1, rawNorm * (1 + 0.22 * this.chassis.wheelspin));
+
       const rpmSmoothRate = this.shiftCutTimer > 0 ? 11.5 : 15.0;
       this.rpmNorm += (rawNorm - this.rpmNorm) * Math.min(1, rpmSmoothRate * dt);
 
@@ -455,27 +541,20 @@ export class HighwayPlayer {
       if (this.hitRevLimiter) {
         torqueMult = 0;
       } else if (this.shiftCutTimer > 0) {
-        torqueMult = mode === 'SEMI' ? 0.22 : 0.06;
+        const ratio = this.getGearTopSpeedMs(this.gear) / this.maxSpeedMs;
+        torqueMult = (mode === 'SEMI' ? 0.22 : 0.06) * this.power * this._torqueAt(rawNorm) / ratio;
       } else {
         const kickBoost =
           this.shiftKickTimer > 0
             ? 1 + 0.18 * (this.shiftKickTimer / 0.34) * this.shiftKickMag
             : 1.0;
 
-        const gearFrac = (this.gear - 1) / Math.max(1, this.gearCount - 1);
-        const gearMult = 1.24 - gearFrac * 0.30;
-        let bandMult = 1.0;
-        if (rawNorm < 0.28) {
-          bandMult = 0.72 + (rawNorm / 0.28) * 0.28;
-        } else if (rawNorm <= 0.88) {
-          bandMult = 1.0 + Math.sin(((rawNorm - 0.28) / 0.60) * Math.PI) * 0.16;
-        } else {
-          bandMult = Math.max(0.45, 1.0 - (rawNorm - 0.88) * 0.75);
-        }
-        if (rawNorm > 0.65) {
-          bandMult *= this.highRpmBoost;
-        }
-        torqueMult = gearMult * bandMult * kickBoost;
+        const pulling = this.gear === 1 ? Math.max(rawNorm, LAUNCH_RPM_NORM * throttle) : rawNorm;
+        const ratio = this.getGearTopSpeedMs(this.gear) / this.maxSpeedMs;
+        // Turbo engines pull less until the turbo has caught up
+        const boost = clamp((this.rpm - 1850) / 3700, 0, 1);
+        const lag = 0.30 * this.turboLevel * Math.max(0, boost * throttle - this.turboBoost);
+        torqueMult = this.power * this._torqueAt(pulling) / ratio * (1 - lag) * kickBoost;
       }
     }
 
@@ -533,18 +612,7 @@ export class HighwayPlayer {
     }
 
     if (this.crashed) {
-      this.speed *= Math.max(0, 1 - 5.5 * dt);
-      if (Math.abs(this.speed) < 0.05) this.speed = 0;
-      this.braking = true;
-      this.lateralSlip = 0;
-      this.slipstream = 0;
-      this._recentSlipstream = 0;
-      this.slipAngle *= Math.max(0, 1 - 8 * dt);
-      this.steer *= Math.max(0, 1 - 6 * dt);
-      this.pitch *= Math.max(0, 1 - 7 * dt);
-      this.roll *= Math.max(0, 1 - 7 * dt);
-      this.heaveY *= Math.max(0, 1 - 10 * dt);
-      this.s += this.speed * Math.cos(this.yawRel) * dt;
+      this._slideToRest(dt);
       this.updateTransmission(0, 1, false, dt, events);
       return events;
     }
@@ -603,7 +671,7 @@ export class HighwayPlayer {
 
     // Effective surface grip combining weather + car all-weather rating + tire upgrades
     const baseWeatherGrip = weatherGrip;
-    const effectiveGrip = clamp(baseWeatherGrip * this.weatherGripMult, 0.48, 1.15);
+    const effectiveGrip = clamp(0.25 + 0.75 * baseWeatherGrip * this.weatherGripMult, 0.45, 1.06);
 
     // Handle Auto R <-> 1 transitions with brief standstill hold so braking doesn't snap into R
     if (this.transmissionMode === 'AUTO') {
@@ -627,259 +695,73 @@ export class HighwayPlayer {
 
     const torqueMult = this.updateTransmission(effThrottle, brake, clutch, dt, events);
 
-    // 1. Longitudinal Acceleration (Power-Hyperbola + Tire Launch + Aero Drag + Road Grade)
-    let targetAccel = 0;
-    this.braking = false;
+    this._askForForces(effThrottle, brake, torqueMult);
 
-    const launchG = Math.min(
-      this.accelPower * 0.72,
-      9.81 * clamp(0.55 + 0.52 * effectiveGrip * this.gripMult, 0.45, 1.18)
-    );
-    const topGearDriveAtMax = launchG * (1 / 4.10) * 0.85 * this.highRpmBoost;
-    const rollResist = 0.16 + (this.onShoulder ? 0.95 : 0);
-    const baseEffAero = Math.max(0.00014, (topGearDriveAtMax - 0.16) / (this.maxSpeedMs * this.maxSpeedMs));
-    const effAero = baseEffAero * (1 - 0.24 * this.slipstream);
-    const slope = this.route.getSlope(this.s);
-    const gradeAccel = -9.81 * slope;
-
-    if (brake > 0.05) {
-      if (v > 0.45) {
-        const brakeGripScale = (0.54 + 0.46 * effectiveGrip) * this.brakeWeatherBonus;
-        const steerBrakeScale = 1 - 0.10 * this.steer * this.steer;
-        targetAccel = -this.brakePower * clamp(brakeGripScale, 0.55, 1.18) * brake * steerBrakeScale;
-        this.braking = true;
-      } else if (this.clutchPressed || this.gear === 0) {
-        targetAccel = -(10.0 * brake);
-        this.braking = true;
-      } else if (this.gear === -1) {
-        if (this.transmissionMode === 'AUTO') {
-          const revFrac = clamp(1 - Math.abs(v) / MAX_REVERSE_MS, 0, 1);
-          targetAccel = -4.6 * brake * revFrac;
-        } else {
-          if (v < -0.05) {
-            targetAccel = 12.0 * brake;
-          } else {
-            targetAccel = 0;
-            this.speed = 0;
-          }
-          this.braking = true;
-        }
-      } else if (this.transmissionMode === 'AUTO') {
-        targetAccel = v > 0.02 ? -(12.0 * brake) : 0;
-        if (v <= 0.02) this.speed = 0;
-        this.braking = true;
-      } else {
-        targetAccel = -(10.0 * brake);
-        this.braking = true;
-      }
-    } else if (this.gear === 0 || this.clutchPressed) {
-      if (v > 0.05) {
-        targetAccel = -(0.28 + (this.onShoulder ? 0.85 : 0) + effAero * v * v) + gradeAccel;
-      } else if (v < -0.05) {
-        targetAccel = 1.8;
-      } else {
-        targetAccel = 0;
-      }
-    } else if (effThrottle > 0.05) {
-      if (this.gear === -1) {
-        if (this.transmissionMode === 'AUTO') {
-          targetAccel = v < -0.1 ? 12.0 * effThrottle : 0;
-          if (v < -0.1) this.braking = true;
-        } else if (v > 0.25) {
-          targetAccel = -10.0 * effThrottle;
-        } else {
-          const revFrac = clamp(1 - Math.abs(v) / MAX_REVERSE_MS, 0, 1);
-          targetAccel = -5.2 * effThrottle * revFrac * clamp(0.7 + 0.3 * effectiveGrip, 0.72, 1.0);
-        }
-      } else if (v < 0) {
-        targetAccel = 14.0 * effThrottle;
-      } else {
-        const speedFrac = clamp(v / this.maxSpeedMs, 0, 1.05);
-        const powerDecay = 1 / (1 + 3.10 * Math.pow(speedFrac, 1.30));
-        const driveCurve = launchG * powerDecay * torqueMult;
-        const tractionCap = clamp(0.68 + 0.32 * effectiveGrip, 0.65, 1.0);
-        const drag = effAero * v * v + rollResist;
-        targetAccel = driveCurve * tractionCap * effThrottle - drag + gradeAccel;
-      }
-    } else {
-      if (v > 0.05) {
-        targetAccel = -(0.36 + (this.onShoulder ? 0.85 : 0) + effAero * v * v) + gradeAccel;
-      } else if (v < -0.05) {
-        targetAccel = 1.8;
-      } else {
-        targetAccel = 0;
-        this.speed = 0;
-      }
-    }
-
-    // Progressive engine braking above current gear top speed (never teleports speed on downshift)
-    if (!this.clutchPressed && this.gear > 0 && v > 1.0) {
-      const gTop = this.getGearTopSpeedMs(this.gear);
-      if (v > gTop * 0.995) {
-        const overFrac = (v - gTop * 0.995) / Math.max(6, gTop);
-        targetAccel = Math.min(targetAccel, -(1.8 + overFrac * 24.0));
-      }
-    }
-
-    this.accel = targetAccel;
-    const effMaxSpeed = this.maxSpeedMs * (1 + 0.045 * this.slipstream);
-    this.speed = clamp(this.speed + targetAccel * dt, -MAX_REVERSE_MS, effMaxSpeed);
-    if (Math.abs(this.speed) < 0.04 && effThrottle === 0 && brake === 0) {
-      this.speed = 0;
-    }
-
-    // 2. Bicycle-Model Steering & Tire-Grip Cornering (real chassis turn-in + curves)
+    // 1. Steering wheel: quick to straighten, slower to turn in at speed
     const absV = Math.abs(this.speed);
     const speedNorm = clamp(absV / this.maxSpeedMs, 0, 1);
-    const steerMult = this.steerResponseMult;
     const isReversingSteer = steerDir !== 0 && steerDir * this.steer < 0;
-    const turnInRate = lerp(5.4, 3.3, speedNorm) * steerMult;
-    const counterRate = lerp(12.2, 9.2, speedNorm) * steerMult;
-    const centerRate = lerp(9.8, 7.8, speedNorm) * steerMult;
-    const steerRamp = steerDir === 0 ? centerRate : isReversingSteer ? counterRate : turnInRate;
-    this.steer += (steerDir - this.steer) * Math.min(1, steerRamp * dt);
+    const steerRamp = steerDir === 0
+      ? lerp(9.8, 7.8, speedNorm)
+      : isReversingSteer
+      ? lerp(12.2, 9.2, speedNorm)
+      : lerp(6.6, 4.2, speedNorm);
+    this.steer += (steerDir - this.steer) * Math.min(1, steerRamp * this.steerResponseMult * dt);
     if (steerDir === 0 && Math.abs(this.steer) < 0.005) this.steer = 0;
 
-    const shapedSteer = Math.sign(this.steer) * Math.pow(Math.abs(this.steer), 1.28);
-    const latGripScale = clamp(effectiveGrip * this.gripMult, 0.45, 1.85);
-    const gripResponse = clamp(0.62 + 0.38 * effectiveGrip, 0.65, 1.15);
-    const brakeTurnPenalty = this.braking ? 1 - 0.12 * brake : 1.0;
-    const maxLatAccel = 9.81 * clamp(0.74 * latGripScale, 0.40, 1.34) * brakeTurnPenalty;
-    const wheelbase = clamp(this.length * 0.60, 2.45, 6.80);
-    const maxSteerAngle = lerp(0.42, 0.13, clamp(absV / 75, 0, 1));
-    this.frontWheelAngle = shapedSteer * maxSteerAngle;
-
-    const revSign = this.speed >= -0.05 ? 1 : -1;
-    const kinematicYawRate =
-      (absV / wheelbase) *
-      Math.tan(Math.abs(this.frontWheelAngle)) *
-      Math.sign(shapedSteer) *
-      revSign;
-    const gripMaxYawRate = maxLatAccel / Math.max(absV, 5.5);
-    const commandedYawRate = clamp(kinematicYawRate, -gripMaxYawRate, gripMaxYawRate);
-
+    // 2. Tyres, weight and movement
+    const { chassis, _road: road } = this;
+    const { controls } = chassis;
+    controls.steer = this.steer;
+    controls.steering = steerDir !== 0;
+    controls.grade = -9.81 * this.route.getSlope(this.s);
+    controls.gust = this._sideWind(traffic);
+    controls.locked = false;
     const roadCurv = this.route.getCurvature(this.s);
-    const curvYawRate = -roadCurv * this.speed * Math.cos(this.yawRel);
-    const steerAuthority = clamp(absV / 2.2, 0, 1);
-    const casterGain =
-      steerDir === 0 ? lerp(4.4, 5.6, clamp(absV / 35, 0, 1)) * gripResponse : 0.85;
-    const alignYawRate = -this.yawRel * casterGain * steerAuthority;
-
-    const netYawRate = commandedYawRate + curvYawRate + alignYawRate;
-    this.yawRate += (netYawRate - this.yawRate) * Math.min(1, 14 * dt);
-    const maxSafeYaw = clamp(0.14 + 4.4 / Math.max(absV, 9.0), 0.15, 0.42);
-    this.yawRel = clamp(this.yawRel + this.yawRate * dt, -maxSafeYaw, maxSafeYaw);
-    if (steerDir === 0 && Math.abs(roadCurv) < 0.0002 && Math.abs(this.yawRel) < 0.0008) {
-      this.yawRel = 0;
-    }
-
-    const latAccelDemand = Math.abs(this.speed * (commandedYawRate + alignYawRate));
-    // Road superelevation (bankAngle > 0 on right turns) counters outward centrifugal demand
-    const bankCentripetal = 9.81 * this.bankAngle;
-    const netCurveAccel = roadCurv * absV * absV - bankCentripetal;
-    const cornerDemand = Math.abs(netCurveAccel);
-    const bankGripBonus =
-      roadCurv === 0 || Math.sign(this.bankAngle) === Math.sign(roadCurv)
-        ? 9.81 * Math.abs(this.bankAngle) * 1.35
-        : 0;
-    const effectiveMaxLatAccel = maxLatAccel + bankGripBonus;
-    const slipRatio = clamp(
-      Math.max(latAccelDemand, cornerDemand * 0.72) / Math.max(3.0, effectiveMaxLatAccel),
-      0,
-      1.25
-    );
-    const targetSlipAng =
-      Math.sign(this.steer) * clamp((slipRatio - 0.30) * 0.048, 0, 0.045) * revSign;
-    this.slipAngle += (targetSlipAng - this.slipAngle) * Math.min(1, 10 * dt);
-    this.lateralSlip = clamp(
-      slipRatio * 0.82 + (this.braking && absV > 14 ? brake * 0.48 * (1.15 - effectiveGrip * 0.35) : 0),
-      0,
-      1.25
-    );
-
-    // Extra outward centrifugal drift if corner speed exceeds available tire + banking lateral grip
-    let overGripSlideVel = 0;
-    if (cornerDemand > effectiveMaxLatAccel && absV > 15) {
-      overGripSlideVel = clamp(
-        -Math.sign(netCurveAccel) * (cornerDemand - effectiveMaxLatAccel) * 0.16,
-        -1.8,
-        1.8
-      );
-    }
-
-    // 3. Advance Curvilinear Position
+    road.curvature = roadCurv;
+    road.bank = preBounds.bankAngle;
+    road.left = preBounds.shoulderLeftD;
+    road.right = preBounds.shoulderRightD;
     const prevS = this.s;
-    const ds = this.speed * Math.cos(this.yawRel) * dt;
-    const dd = (this.speed * Math.sin(this.yawRel) + overGripSlideVel) * dt;
-    this.s += ds;
-    this.d += dd;
+    const brakeControl = Math.min(1.1, 0.96 + (this.brakeWeatherBonus - 1) * 0.6);
+    chassis.advance(dt, this, effectiveGrip, brakeControl, road);
+    this.speed = Math.max(this.speed, -MAX_REVERSE_MS);
+    if (Math.abs(this.speed) < 0.04 && effThrottle === 0 && brake === 0) this.speed = 0;
 
-    if (ds > 0) this.distanceMeters += ds;
+    this.accel = chassis.accelX - controls.resist * Math.sign(this.speed);
+    this.frontWheelAngle = chassis.wheelAngle;
+    this.slipAngle = Math.atan2(chassis.slideSpeed, Math.max(absV, 4));
+    this.course = this.yawRel + this.slipAngle;
+    // 0.55 is where the tyres start to be heard
+    this.lateralSlip = clamp(
+      Math.max(
+        chassis.saturation * 0.58,
+        chassis.wheelspin > 0.04 ? 0.56 + chassis.wheelspin * 0.6 : 0,
+        chassis.lockup > 0.04 && absV > 8 ? 0.50 + chassis.lockup * 0.25 : 0
+      ),
+      0,
+      1.25
+    );
     if (this.speedKmh > this.topSpeedKmh) this.topSpeedKmh = this.speedKmh;
 
     const postBounds = this._resolveBounds(this.s);
     this.bankAngle = postBounds.bankAngle;
     this.onShoulder = this.d < postBounds.shoulderLeftD || this.d > postBounds.shoulderRightD;
     this.shoulderTime = this.onShoulder && absV > 3 ? this.shoulderTime + dt : 0;
-
-    // Damped suspension vertical heave (expansion joints, shoulder rumble, cornering kerbs)
-    let heaveExcitation = -this.shiftPitchVel * 0.04;
-    if (absV > 8 && Math.floor(prevS / 36) !== Math.floor(this.s / 36)) {
-      const bumpSign = Math.sin(this.s * 0.37) >= 0 ? 1 : -0.75;
-      this._heaveVel += bumpSign * (0.14 + Math.min(0.18, absV * 0.0025));
-    }
-    if (this.onShoulder && absV > 5) {
-      if (!this._prevShoulder) this._heaveVel -= 0.16;
-      heaveExcitation += Math.sin(this.s * 2.6) * 0.42 * clamp(absV / 22, 0.3, 1.0);
-    } else if (
-      absV > 16 &&
-      (slipRatio > 0.65 || (Math.abs(this.d) > 6.6 && slipRatio > 0.45))
-    ) {
-      heaveExcitation += Math.sin(this.s * 1.9) * 0.25 * clamp(slipRatio - 0.4, 0, 0.85);
-    }
-    this._prevShoulder = this.onShoulder;
-    const heaveAccel = -145 * this.heaveY - 16 * this._heaveVel + heaveExcitation;
-    this._heaveVel += heaveAccel * dt;
-    this.heaveY = clamp(this.heaveY + this._heaveVel * dt, -0.035, 0.035);
-
-    // 4. Visual Pitch, 3-Phase Shift Squat & Longitudinal Surge Inertia
-    const shiftCutUnload = this.shiftCutTimer > 0 && this.shiftDir > 0 ? -0.014 : 0;
-    const springAccel = -88 * this.shiftPitchSpring - 12 * this.shiftPitchVel;
-    this.shiftPitchVel += springAccel * dt;
-    this.shiftPitchSpring = clamp(this.shiftPitchSpring + this.shiftPitchVel * dt, -0.045, 0.058);
-
-    const kickFrac = this.shiftKickTimer > 0 ? this.shiftKickTimer / 0.34 : 0;
-    const targetSurge =
-      this.shiftCutTimer > 0 && this.shiftDir > 0
-        ? -0.06
-        : kickFrac > 0
-        ? 0.26 * Math.pow(kickFrac, 0.7) * this.shiftKickMag + this.accel * 0.018
-        : clamp(this.accel * 0.018, -0.14, 0.16);
-    this.camSurgeZ += (targetSurge - this.camSurgeZ) * Math.min(1, 14 * dt);
-
-    const basePitch = clamp(this.accel * 0.0044 + shiftCutUnload, -0.048, 0.038);
-    const targetPitch = clamp(basePitch + this.shiftPitchSpring, -0.055, 0.065);
-    const curveLatForce = (roadCurv * this.speed * this.speed - 9.81 * this.bankAngle * 0.65) * 0.0022;
-    const steerLatForce = (latAccelDemand / 9.81) * Math.sign(this.steer) * 0.036;
-    const rollDamp = 1 / this.rollStiffness;
-    const suspensionRoll = clamp((steerLatForce + curveLatForce) * rollDamp, -0.052, 0.052);
-    const targetRoll = clamp(suspensionRoll - this.bankAngle * 0.72, -0.11, 0.11);
-
-    this.pitch += (targetPitch - this.pitch) * Math.min(1, 13 * dt);
-    this.roll += (targetRoll - this.roll) * Math.min(1, 10 * dt);
+    this._rideTheRoad(dt, prevS, absV);
+    this._tiltBody(dt);
 
     // 5. Highway Median & Guardrail Collision Clamping (dynamic road bounds)
-    if (this.d < postBounds.minD || this.d > postBounds.maxD) {
-      const hitLeft = this.d < postBounds.minD;
-      const limitD = hitLeft ? postBounds.minD : postBounds.maxD;
-      const latImpact = Math.max(0.8, Math.abs(this.speed * Math.sin(this.yawRel)) + 0.05 * absV);
-      const keep = clamp(1 - (0.025 + Math.min(0.11, latImpact * 0.012)) * this.damageResist, 0.84, 0.985);
+    const reach = this._cornerReach();
+    if (this.d < postBounds.minD + reach || this.d > postBounds.maxD - reach) {
+      const hitLeft = this.d < postBounds.minD + reach;
+      const limitD = hitLeft ? postBounds.minD + reach : postBounds.maxD - reach;
+      const across = this.chassis.acrossSpeed(this);
+      const intoWall = Math.max(0, hitLeft ? -across : across);
+      const latImpact = Math.max(0.8, intoWall + 0.05 * absV);
       this.d = limitD + (hitLeft ? 0.04 : -0.04);
-      if ((hitLeft && this.yawRel < 0) || (!hitLeft && this.yawRel > 0)) {
-        this.yawRel = hitLeft ? 0.012 : -0.012;
-      }
+      if (intoWall > 0) this._strikeBarrier(intoWall, hitLeft);
       if (this.barrierCooldown <= 0 && this.speed > 4) {
-        this.speed *= keep;
         this.barrierCooldown = 0.35;
         this.damage = Math.min(95, this.damage + Math.max(1, Math.round((1.8 + latImpact * 1.05) * this.damageResist)));
         events.push({ type: 'barrier', intensity: clamp(latImpact / 14, 0.18, 1.0) });
@@ -887,147 +769,137 @@ export class HighwayPlayer {
     }
 
     // 6. Traffic Collisions, Clean Passes & Thread-the-Needle Detection
-    {
-      const vehicles = traffic.vehicles;
-      let leftFlank = false;
-      let rightFlank = false;
+    const vehicles = traffic.vehicles;
+    let leftFlank = false;
+    let rightFlank = false;
 
-      for (let i = 0; i < vehicles.length; i++) {
-        const npc = vehicles[i];
+    for (let i = 0; i < vehicles.length; i++) {
+      const npc = vehicles[i];
 
-        const hlSum = (this.length + npc.length) * 0.5 - 0.14;
-        const hwSum = (this.width + npc.width) * 0.5 - 0.12;
-        const dsGap = this.s - npc.s;
-        const ddGap = this.d - npc.d;
+      const hlSum = (this.length + npc.length) * 0.5 - 0.14;
+      const hwSum = (this.width + npc.width) * 0.5 - 0.12;
+      const dsGap = this.s - npc.s;
+      const ddGap = this.d - npc.d;
 
-        let collidedThisNpc = false;
-        if (npc.hitCooldown <= 0 && Math.abs(dsGap) < hlSum && Math.abs(ddGap) < hwSum) {
-          collidedThisNpc = true;
-          const penS = hlSum - Math.abs(dsGap);
-          const penD = hwSum - Math.abs(ddGap);
-          const normPenS = penS / Math.max(0.5, hlSum);
-          const normPenD = penD / Math.max(0.5, hwSum);
-          const relLong = Math.abs(this.speed - npc.v);
-          this.collisionCount++;
-          npc.passedByPlayer = true;
-          npc._passCandidate = false;
+      let collidedThisNpc = false;
+      if (npc.hitCooldown <= 0 && Math.abs(dsGap) < hlSum && Math.abs(ddGap) < hwSum) {
+        collidedThisNpc = true;
+        const penS = hlSum - Math.abs(dsGap);
+        const penD = hwSum - Math.abs(ddGap);
+        const normPenS = penS / Math.max(0.5, hlSum);
+        const normPenD = penD / Math.max(0.5, hwSum);
+        const relLong = Math.abs(this.speed - npc.v);
+        this.collisionCount++;
+        npc.passedByPlayer = true;
+        npc._passCandidate = false;
 
-          const rigCrashBoost = this.isBigRig ? 1.35 : 1.0;
+        const rigCrashBoost = this.isBigRig ? 1.35 : 1.0;
 
-          if (normPenS <= normPenD) {
-            const pushSign = dsGap >= 0 ? 1 : -1;
-            this.s = npc.s + pushSign * (hlSum + 0.08);
-            const closingLongMs =
-              pushSign < 0 ? Math.max(0, this.speed - npc.v) : Math.max(0, npc.v - this.speed);
-            const impactMs = Math.max(
-              closingLongMs,
-              Math.abs(this.speed * Math.sin(this.yawRel)) * 0.65,
-              1.2
-            );
-            const dmgAdd = Math.round((12 + impactMs * 1.8) * this.damageResist);
+        if (normPenS <= normPenD) {
+          const pushSign = dsGap >= 0 ? 1 : -1;
+          const { along, npcAlong } = this._shareBlow(npc, npc.v - this.speed);
+          const turn = this._turnFromBlow(along, clamp(-ddGap, -this.width / 2, this.width / 2) * 0.6);
+          this.s = npc.s + pushSign * (hlSum + 0.08);
+          const closingLongMs =
+            pushSign < 0 ? Math.max(0, this.speed - npc.v) : Math.max(0, npc.v - this.speed);
+          const impactMs = Math.max(
+            closingLongMs,
+            Math.abs(this.chassis.acrossSpeed(this)) * 0.65,
+            1.2
+          );
+          const dmgAdd = Math.round((12 + impactMs * 1.8) * this.damageResist);
 
-            if (impactMs >= (13.5 * rigCrashBoost) / Math.sqrt(this.damageResist) || this.damage + dmgAdd >= 100) {
-              this.damage = 100;
-              this.crashed = true;
-              this.lastCrashReason = 'Collision with highway traffic';
-              this.speed = Math.min(this.speed * 0.22, npc.v * 0.45);
-              traffic.onPlayerCollision(npc, impactMs * (this.isBigRig ? 1.5 : 1.0), 0);
-              events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
-              break;
-            } else {
-              this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 6, dmgAdd));
-              this.speed = clamp(
-                pushSign < 0
-                  ? this.isBigRig
-                    ? Math.max(this.speed * 0.90, npc.v * 0.92)
-                    : Math.min(this.speed, npc.v * 0.84)
-                  : Math.max(this.speed, npc.v + 1.2),
-                0,
-                this.maxSpeedMs
-              );
-              traffic.onPlayerCollision(npc, impactMs * (this.isBigRig ? 1.5 : 1.0), 0);
-              events.push({
-                type: 'minor',
-                intensity: clamp(impactMs / 11, 0.25, 0.9),
-                impactMs,
-                npc
-              });
-            }
+          if (impactMs >= (13.5 * rigCrashBoost) / Math.sqrt(this.damageResist) || this.damage + dmgAdd >= 100) {
+            this.damage = 100;
+            this.crashed = true;
+            this.lastCrashReason = 'Collision with highway traffic';
+            this.chassis.push(this, along, 0, turn * 1.6);
+            traffic.onPlayerCollision(npc, npcAlong, 0, -turn);
+            events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
+            break;
           } else {
-            const sideSign = ddGap >= 0 ? 1 : -1;
-            this.d = clamp(npc.d + sideSign * (hwSum + 0.08), postBounds.minD, postBounds.maxD);
-            if (sideSign > 0 && this.yawRel < 0) this.yawRel *= 0.2;
-            if (sideSign < 0 && this.yawRel > 0) this.yawRel *= 0.2;
-
-            const latSpeed = Math.abs(this.speed * Math.sin(this.yawRel));
-            const impactMs = Math.max(latSpeed, relLong * 0.45);
-            this.speed *= this.isBigRig ? 0.95 : 0.88;
-            const dmgAdd = Math.round((10 + impactMs * 1.4) * this.damageResist);
-            const latPushScale = this.isBigRig ? 1.6 : 1.0;
-
-            if (this.damage + dmgAdd >= 100 || impactMs >= (14.5 * rigCrashBoost) / Math.sqrt(this.damageResist)) {
-              this.damage = 100;
-              this.crashed = true;
-              this.lastCrashReason = 'High-speed sideswipe collision';
-              traffic.onPlayerCollision(npc, impactMs * latPushScale, -sideSign * 0.35 * latPushScale);
-              events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
-              break;
-            } else {
-              this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 5, dmgAdd));
-              traffic.onPlayerCollision(npc, impactMs * latPushScale, -sideSign * (this.isBigRig ? 0.48 : 0.25));
-              events.push({
-                type: 'minor',
-                intensity: clamp(impactMs / 10, 0.22, 0.85),
-                impactMs,
-                npc
-              });
-            }
-          }
-        }
-
-        if (!collidedThisNpc && !this.crashed && !npc.passedByPlayer) {
-          const absDd = Math.abs(ddGap);
-          if (
-            this.speed > 22 &&
-            this.speed > npc.v + 4.0 &&
-            Math.abs(dsGap) <= hlSum + 1.0 &&
-            absDd >= hwSum + 0.06 &&
-            absDd <= 4.75
-          ) {
-            npc._passCandidate = true;
-            npc._minPassDd = Math.min(npc._minPassDd || 99, absDd);
-            npc._passRelKmh = Math.max(npc._passRelKmh || 0, (this.speed - npc.v) * 3.6);
-            if (ddGap > 0) leftFlank = true;
-            else rightFlank = true;
-          }
-
-          const clearedNormally = npc._passCandidate && dsGap > hlSum * 0.70 && dsGap < hlSum + 14;
-          const crossedSubstep =
-            prevS <= npc.s &&
-            this.s > npc.s &&
-            this.speed > 22 &&
-            this.speed > npc.v + 4.0 &&
-            absDd >= hwSum + 0.12 &&
-            absDd <= 4.75;
-
-          if (clearedNormally || crossedSubstep) {
-            npc.passedByPlayer = true;
-            const bestDd = npc._minPassDd || absDd;
+            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 6, dmgAdd));
+            this.chassis.push(this, along, 0, turn);
+            this.speed = clamp(this.speed, 0, this.maxSpeedMs);
+            traffic.onPlayerCollision(npc, npcAlong, 0, -turn);
             events.push({
-              type: 'clean_pass',
-              relSpeedKmh: npc._passRelKmh || (this.speed - npc.v) * 3.6,
-              isClose: bestDd < 3.0,
-              slipstream: this._recentSlipstream > 0.38,
+              type: 'minor',
+              intensity: clamp(impactMs / 11, 0.25, 0.9),
+              impactMs,
+              npc
+            });
+          }
+        } else {
+          const sideSign = ddGap >= 0 ? 1 : -1;
+          this.d = clamp(npc.d + sideSign * (hwSum + 0.08), postBounds.minD, postBounds.maxD);
+
+          const latSpeed = Math.abs(this.chassis.acrossSpeed(this));
+          const impactMs = Math.max(latSpeed, relLong * 0.45);
+          const dmgAdd = Math.round((10 + impactMs * 1.4) * this.damageResist);
+          const npcAcross = this._sideswipe(npc, sideSign, clamp(-dsGap, -this.length / 2, this.length / 2));
+
+          if (this.damage + dmgAdd >= 100 || impactMs >= (14.5 * rigCrashBoost) / Math.sqrt(this.damageResist)) {
+            this.damage = 100;
+            this.crashed = true;
+            this.lastCrashReason = 'High-speed sideswipe collision';
+            traffic.onPlayerCollision(npc, 0, npcAcross, npcAcross * 0.25);
+            events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
+            break;
+          } else {
+            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 5, dmgAdd));
+            traffic.onPlayerCollision(npc, 0, npcAcross, npcAcross * 0.18);
+            events.push({
+              type: 'minor',
+              intensity: clamp(impactMs / 10, 0.22, 0.85),
+              impactMs,
               npc
             });
           }
         }
       }
 
-      if (!this.crashed && leftFlank && rightFlank && this.speed > 30.5 && this._needleCooldown <= 0) {
-        this._needleCooldown = 2.0;
-        events.push({ type: 'thread_needle' });
+      if (!collidedThisNpc && !this.crashed && !npc.passedByPlayer) {
+        const absDd = Math.abs(ddGap);
+        if (
+          this.speed > 22 &&
+          this.speed > npc.v + 4.0 &&
+          Math.abs(dsGap) <= hlSum + 1.0 &&
+          absDd >= hwSum + 0.06 &&
+          absDd <= 4.75
+        ) {
+          npc._passCandidate = true;
+          npc._minPassDd = Math.min(npc._minPassDd || 99, absDd);
+          npc._passRelKmh = Math.max(npc._passRelKmh || 0, (this.speed - npc.v) * 3.6);
+          if (ddGap > 0) leftFlank = true;
+          else rightFlank = true;
+        }
+
+        const clearedNormally = npc._passCandidate && dsGap > hlSum * 0.70 && dsGap < hlSum + 14;
+        const crossedSubstep =
+          prevS <= npc.s &&
+          this.s > npc.s &&
+          this.speed > 22 &&
+          this.speed > npc.v + 4.0 &&
+          absDd >= hwSum + 0.12 &&
+          absDd <= 4.75;
+
+        if (clearedNormally || crossedSubstep) {
+          npc.passedByPlayer = true;
+          const bestDd = npc._minPassDd || absDd;
+          events.push({
+            type: 'clean_pass',
+            relSpeedKmh: npc._passRelKmh || (this.speed - npc.v) * 3.6,
+            isClose: bestDd < 3.0,
+            slipstream: this._recentSlipstream > 0.38,
+            npc
+          });
+        }
       }
+    }
+
+    if (!this.crashed && leftFlank && rightFlank && this.speed > 30.5 && this._needleCooldown <= 0) {
+      this._needleCooldown = 2.0;
+      events.push({ type: 'thread_needle' });
     }
 
     if (this._needleCooldown > 0) {
@@ -1064,6 +936,219 @@ export class HighwayPlayer {
     return events;
   }
 
+  /** Works out what the pedals and the engine ask of the tyres. */
+  _askForForces(throttle, brake, enginePull) {
+    const { controls } = this.chassis;
+    const v = this.speed;
+    const { gear } = this;
+    const isAuto = this.transmissionMode === 'AUTO';
+    const free = gear === 0 || this.clutchPressed;
+    const reverseRoom = clamp(1 - Math.abs(v) / MAX_REVERSE_MS, 0, 1);
+    controls.drive = 0;
+    controls.brake = 0;
+    controls.resist =
+      ROLLING_RESISTANCE +
+      (this.onShoulder ? SHOULDER_RESISTANCE : 0) +
+      this.airResistance * v * v * (1 - 0.24 * this.slipstream);
+    this.braking = false;
+
+    // In automatic, reverse swaps the pedals: brake backs up and throttle stops
+    const backsUp = gear === -1 && !free;
+    const stops = backsUp && isAuto ? throttle : brake;
+    const goes = backsUp && isAuto ? brake : throttle;
+
+    if (stops > 0.05) {
+      controls.brake = this.brakePower * 0.85 * stops;
+      this.braking = !(backsUp && isAuto) || v < -0.1;
+    } else if (free || goes <= 0.05) {
+      controls.resist += free ? 0.1 : 0.2;
+      if (v < 0) controls.resist += 1.6;
+    } else if (backsUp) {
+      if (v > 0.25) controls.brake = 10 * goes;
+      else controls.drive = -5 * goes * reverseRoom;
+    } else if (v < 0) {
+      controls.brake = 12 * goes;
+      controls.drive = 2 * goes;
+    } else {
+      controls.drive = enginePull * goes;
+    }
+
+    // The engine holds the car back through its driven wheels, harder in a low gear, and hardest
+    // when a downshift spins it past its red line
+    if (!free && gear > 0 && v > 1) {
+      const gearTop = this.getGearTopSpeedMs(gear);
+      if (goes <= 0.05) controls.drive -= 0.32 * (this.rpmNorm - IDLE_RPM_NORM) * this.maxSpeedMs / gearTop;
+      if (v > gearTop * 1.02) controls.drive = Math.min(controls.drive, -(1.8 + (v / gearTop - 1.02) * 24));
+    }
+  }
+
+  /** Large vehicles push the air aside in front and pull it in along their length. */
+  _sideWind(traffic) {
+    if (this.speed < 18) return 0;
+    let gust = 0;
+    const { vehicles } = traffic;
+    for (let i = 0; i < vehicles.length; i++) {
+      const npc = vehicles[i];
+      if (npc.length < 7) continue;
+      const across = this.d - npc.d;
+      const gap = Math.abs(across);
+      const along = (this.s - npc.s) / (npc.length * 0.5 + 3);
+      if (gap > 5.5 || Math.abs(along) > 1.5) continue;
+      const away = Math.sign(across) * clamp((5.5 - gap) / 2.5, 0, 1);
+      gust += away * (Math.exp(-14 * (along - 1) * (along - 1)) * 1.5 - Math.exp(-3 * along * along) * 0.7);
+    }
+    const lightness = clamp(1500 / this.chassis.mass, 0.2, 1.3);
+    return gust * lightness * clamp(this.speed / 35, 0, 1.4);
+  }
+
+  /** Bumps lift the front axle first and the rear axle a moment later. */
+  _rideTheRoad(dt, prevS, absV) {
+    const { chassis } = this;
+    if (absV > 8 && Math.floor(prevS / EXPANSION_JOINT_SPACING) !== Math.floor(this.s / EXPANSION_JOINT_SPACING)) {
+      const size = (Math.sin(this.s * 0.37) >= 0 ? 1 : -0.75) * (0.14 + Math.min(0.18, absV * 0.0025));
+      this._heaveVel += size * 0.55;
+      this._bumpPitchVel += size * 0.20;
+      this._rearBump = size;
+      this._rearBumpTimer = chassis.wheelbase / absV;
+    }
+    if (this._rearBumpTimer > 0) {
+      this._rearBumpTimer -= dt;
+      if (this._rearBumpTimer <= 0) {
+        this._heaveVel += this._rearBump * 0.55;
+        this._bumpPitchVel -= this._rearBump * 0.20;
+      }
+    }
+
+    let push = -this.shiftPitchVel * 0.04;
+    if (chassis.shoulderWheels > 0 && absV > 5) {
+      if (!this._prevShoulder) this._heaveVel -= 0.16;
+      push += Math.sin(this.s * 2.6) * 0.11 * chassis.shoulderWheels * clamp(absV / 22, 0.3, 1);
+    } else if (absV > 16 && chassis.saturation > 0.8) {
+      push += Math.sin(this.s * 1.9) * 0.25 * clamp(chassis.saturation - 0.7, 0, 0.7);
+    }
+    this._prevShoulder = chassis.shoulderWheels > 0;
+
+    const spring = lerp(120, 260, chassis.stiffness);
+    const damper = lerp(12, 22, chassis.stiffness);
+    this._heaveVel += (-spring * this.heaveY - damper * this._heaveVel + push) * dt;
+    this.heaveY = clamp(this.heaveY + this._heaveVel * dt, -0.04, 0.04);
+    this._bumpPitchVel += (-spring * this._bumpPitch - damper * this._bumpPitchVel) * dt;
+    this._bumpPitch += this._bumpPitchVel * dt;
+  }
+
+  /** How the body sits on its suspension, plus the kick of a gear shift. */
+  _tiltBody(dt) {
+    const { chassis } = this;
+    this.shiftPitchVel += (-88 * this.shiftPitchSpring - 12 * this.shiftPitchVel) * dt;
+    this.shiftPitchSpring = clamp(this.shiftPitchSpring + this.shiftPitchVel * dt, -0.045, 0.058);
+
+    const kick = this.shiftKickTimer > 0 ? this.shiftKickTimer / 0.34 : 0;
+    const shiftingUp = this.shiftCutTimer > 0 && this.shiftDir > 0;
+    const surge = shiftingUp
+      ? -0.06
+      : kick > 0
+      ? 0.26 * Math.pow(kick, 0.7) * this.shiftKickMag + this.accel * 0.018
+      : clamp(this.accel * 0.018, -0.18, 0.18);
+    this.camSurgeZ += (surge - this.camSurgeZ) * Math.min(1, 14 * dt);
+
+    const softness = lerp(1, 0.4, chassis.stiffness);
+    this.pitch = clamp(chassis.squat * 0.0050 * softness + this.shiftPitchSpring + this._bumpPitch, -0.07, 0.07);
+    this.roll = clamp(chassis.lean * 0.0062 * softness / this.rollStiffness, -0.085, 0.085) - this.bankAngle * 0.72;
+  }
+
+  /** After a crash the wheels are locked and the wreck slides until friction stops it. */
+  _slideToRest(dt) {
+    const { chassis, _road: road } = this;
+    const { controls } = chassis;
+    this.braking = true;
+    this.slipstream = 0;
+    this._recentSlipstream = 0;
+    controls.drive = 0;
+    controls.brake = 0;
+    controls.resist = 0.4;
+    controls.grade = 0;
+    controls.gust = 0;
+    controls.locked = true;
+    const bounds = this._resolveBounds(this.s);
+    road.curvature = this.route.getCurvature(this.s);
+    road.bank = 0;
+    road.left = bounds.shoulderLeftD;
+    road.right = bounds.shoulderRightD;
+    chassis.advance(dt, this, 0.9, 1, road);
+    if (Math.hypot(this.speed, chassis.slideSpeed) < 0.35) {
+      this.speed = 0;
+      this.yawRate = 0;
+      chassis.slideSpeed = 0;
+    }
+    const reach = this._cornerReach();
+    if (this.d < bounds.minD + reach || this.d > bounds.maxD - reach) {
+      const hitLeft = this.d < bounds.minD + reach;
+      const across = chassis.acrossSpeed(this);
+      this.d = hitLeft ? bounds.minD + reach : bounds.maxD - reach;
+      if (hitLeft ? across < 0 : across > 0) this._strikeBarrier(Math.abs(across), hitLeft);
+    }
+    this.accel = chassis.accelX;
+    this.lateralSlip = clamp(Math.hypot(this.speed, chassis.slideSpeed) / 14, 0, 0.9);
+    this.slipAngle = 0;
+    this.course = this.yawRel;
+    this.steer *= Math.max(0, 1 - 6 * dt);
+    this._rideTheRoad(dt, this.s, 0);
+    this._tiltBody(dt);
+  }
+
+  /** How much further a turned car's corners stick out sideways than when it drives straight. */
+  _cornerReach() {
+    const sin = Math.abs(Math.sin(this.yawRel));
+    const cos = Math.abs(Math.cos(this.yawRel));
+    return Math.max(0, (this.length * sin + this.width * (cos - 1)) / 2);
+  }
+
+  /** Bounces off the barrier: the corner that hits is stopped, which turns the car along the wall. */
+  _strikeBarrier(intoWall, hitLeft) {
+    const { chassis } = this;
+    const away = hitLeft ? 1 : -1;
+    const noseFirst = this.yawRel * away < 0;
+    const arm = (noseFirst ? 1 : -1) * this.length * 0.42 * clamp(Math.abs(this.yawRel) * 8, 0, 1);
+    const inertia = chassis.yawInertia / chassis.mass;
+    const blow = intoWall * (1 + BARRIER_BOUNCE) / (1 + arm * arm / inertia);
+    const scrape = Math.min(Math.abs(this.speed), blow * BARRIER_FRICTION * (0.5 + this.damageResist * 0.5) + 0.012);
+    chassis.push(this, -Math.sign(this.speed) * scrape, away * blow, (away * blow * arm) / inertia);
+    // Whatever still presses into the wall is stopped by it
+    const left = chassis.acrossSpeed(this) * away;
+    if (left < 0) chassis.push(this, 0, -left * away, 0);
+  }
+
+  /** Splits a blow between two vehicles by their weight. `closing` is how fast the other comes nearer. */
+  _shareBlow(npc, closing) {
+    const { mass } = this.chassis;
+    const npcMass = estimateMass(npc);
+    const total = mass + npcMass;
+    this._blow.along = closing * (1 + CAR_BOUNCE) * npcMass / total;
+    this._blow.npcAlong = -closing * (1 + CAR_BOUNCE) * mass / total;
+    return this._blow;
+  }
+
+  /** Turning speed from a blow along the car that lands `offset` metres right of its middle. */
+  _turnFromBlow(along, offset) {
+    const { chassis } = this;
+    return clamp(-along * offset * chassis.mass / chassis.yawInertia, -2.2, 2.2);
+  }
+
+  /**
+   * Flank against flank. A touch at the nose turns the car away, one at the tail spins it.
+   * @returns {number} how fast the other vehicle is knocked sideways
+   */
+  _sideswipe(npc, sideSign, arm) {
+    const { chassis } = this;
+    const { along, npcAlong } = this._shareBlow(npc, Math.max(0.8, -sideSign * chassis.acrossSpeed(this)));
+    const inertia = chassis.yawInertia / chassis.mass;
+    const reach = arm * 0.7;
+    const across = along / (1 + reach * reach / inertia);
+    const scrape = Math.sign(this.speed - npc.v) * Math.min(Math.abs(this.speed - npc.v) * 0.25, 0.4 + across * 0.5);
+    chassis.push(this, -scrape, sideSign * across, clamp((sideSign * across * reach) / inertia, -1.6, 1.6));
+    return sideSign * npcAlong;
+  }
+
   _resolveStaticObstacle(obsS, obsD, obsL, obsW, crashReason, events) {
     const hlSum = (this.length + obsL) * 0.5 - 0.14;
     const hwSum = (this.width + obsW) * 0.5 - 0.12;
@@ -1087,7 +1172,7 @@ export class HighwayPlayer {
         this.damage = 100;
         this.crashed = true;
         this.lastCrashReason = crashReason;
-        this.speed *= 0.20;
+        this.chassis.push(this, -this.speed * 0.8, 0, ddGap > 0 ? -1.4 : 1.4);
         events.push({ type: 'crash', intensity: 1.0, impactMs });
       } else {
         this.damage = Math.min(99, this.damage + Math.max(6, dmgAdd));
@@ -1098,10 +1183,10 @@ export class HighwayPlayer {
       const sideSign = ddGap >= 0 ? 1 : -1;
       const obsBounds = this._resolveBounds(this.s);
       this.d = clamp(obsD + sideSign * (hwSum + 0.08), obsBounds.minD, obsBounds.maxD);
-      if (sideSign > 0 && this.yawRel < 0) this.yawRel *= 0.2;
-      if (sideSign < 0 && this.yawRel > 0) this.yawRel *= 0.2;
-      const impactMs = Math.max(Math.abs(this.speed * Math.sin(this.yawRel)), Math.abs(this.speed) * 0.42);
-      this.speed *= this.isBigRig ? 0.92 : 0.80;
+      const across = Math.abs(this.chassis.acrossSpeed(this));
+      const impactMs = Math.max(across, Math.abs(this.speed) * 0.42);
+      const turn = clamp(-dsGap, -this.length / 2, this.length / 2) * sideSign * across * 0.12;
+      this.chassis.push(this, -this.speed * (this.isBigRig ? 0.08 : 0.20), sideSign * across * 1.1, turn);
       const dmgAdd = Math.round((12 + impactMs * 1.5) * this.damageResist);
       if (this.damage + dmgAdd >= 100 || impactMs >= (14.5 * rigCrashBoost) / Math.sqrt(this.damageResist)) {
         this.damage = 100;

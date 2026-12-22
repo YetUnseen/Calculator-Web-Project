@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PLAYER_CARS } from '../../src/data/cars.js';
+import { CityRouteController } from '../../src/sim/route.js';
+import { STEP, NO_TRAFFIC, atSpeed, drive, makeCar, pedals } from './helpers.js';
+
+const CAR_IDS = PLAYER_CARS.map((car) => car.id);
+
+function stoppingDistance(car, grip) {
+  atSpeed(car, 100);
+  const start = car.s;
+  drive(car, 20, { brake: 1 }, { grip, until: () => car.speed <= 0.1 });
+  return car.s - start;
+}
+
+for (const id of CAR_IDS) {
+  test(`${id} drives as the garage says`, () => {
+    const car = makeCar(id);
+    const time = drive(car, 40, { throttle: 1 }, { until: () => car.speedKmh >= 100 });
+    assert.ok(Math.abs(time - car.specs.zeroTo100Sec) < 0.35, `0-100 in ${time.toFixed(1)}, garage ${car.specs.zeroTo100Sec}`);
+    drive(car, 150, { throttle: 1 });
+    assert.ok(car.speedKmh > car.specs.topSpeedKmh * 0.96 && car.speedKmh < car.specs.topSpeedKmh * 1.02, `${car.speedKmh} km/h`);
+  });
+
+  test(`${id} never spins under keyboard steering`, () => {
+    for (const grip of [1, 0.56]) {
+      for (const kmh of [60, 120, 200]) {
+        for (const input of [{ throttle: 1 }, { brake: 1 }, {}]) {
+          const car = atSpeed(makeCar(id), kmh);
+          for (const steer of [1, 0, -1, 1, 0]) {
+            drive(car, 0.9, { ...input, steer }, {
+              grip,
+              until: () => {
+                assert.ok(Math.abs(car.slipAngle) < 0.6, `slid ${car.slipAngle} rad at ${kmh} km/h`);
+                return false;
+              }
+            });
+          }
+        }
+      }
+    }
+  });
+}
+
+test('a driver tapping the keys can hold any car in its lane at full speed', () => {
+  for (const id of CAR_IDS) {
+    for (const grip of [1, 0.56]) {
+      const route = new CityRouteController();
+      const car = makeCar(id, { route });
+      const delay = [];
+      for (let i = 0; i < 60 * 120; i++) {
+        const error = 1.85 - car.d - car.speed * Math.sin(car.course) * 0.35;
+        delay.push(Math.abs(error) > 0.45 ? Math.sign(error) : 0);
+        const steer = delay.length > 7 ? delay.shift() : 0;
+        for (const { type } of car.step(STEP, pedals({ throttle: 1, steer }), NO_TRAFFIC, grip)) {
+          assert.notEqual(type, 'barrier', `${id} hit the barrier at grip ${grip}`);
+        }
+      }
+    }
+  }
+});
+
+test('bends have to be steered through', () => {
+  const car = makeCar('hyper_gt', { route: new CityRouteController() });
+  let barriers = 0;
+  drive(car, 200, { throttle: 1 }, { onEvent: ({ type }) => { if (type === 'barrier') barriers++; } });
+  assert.ok(barriers > 0);
+});
+
+test('rain and snow lengthen the stop, better brakes and tyres shorten it', () => {
+  const dry = stoppingDistance(makeCar(), 1);
+  const rain = stoppingDistance(makeCar(), 0.78);
+  const snow = stoppingDistance(makeCar(), 0.56);
+  const tuned = stoppingDistance(makeCar('starter_hatch', { upgrades: { brakes: 4, tires: 4 } }), 1);
+  assert.ok(dry > 28 && dry < 40, `${dry} m`);
+  assert.ok(rain > dry * 1.08 && snow > rain * 1.1, `${dry} ${rain} ${snow}`);
+  assert.ok(tuned < dry * 0.85, `${tuned} m`);
+});
+
+test('weight moves back under power, forward under braking and outward in a turn', () => {
+  const car = makeCar('sport_sedan');
+  drive(car, 1.2, { throttle: 1 });
+  assert.ok(car.chassis.squat > 2);
+  atSpeed(car, 100);
+  drive(car, 0.5, { brake: 1 });
+  assert.ok(car.chassis.squat < -7);
+  atSpeed(car, 100);
+  drive(car, 0.6, { steer: 1 });
+  const [frontLeft, frontRight] = car.chassis._loads;
+  assert.ok(frontLeft > frontRight * 1.3);
+});
+
+test('front-wheel drive loses more grip off the line than all-wheel drive', () => {
+  assert.ok(makeCar('starter_hatch').chassis.launchLimit(1) < makeCar('awd_wagon').chassis.launchLimit(1) * 0.7);
+});
+
+test('brakes hold the car, and it only reverses after a pause', () => {
+  const car = atSpeed(makeCar(), 30);
+  drive(car, 5, { brake: 1 }, { until: () => car.speed === 0 });
+  assert.equal(car.speed, 0);
+  drive(car, 0.1, { brake: 1 });
+  assert.equal(car.speed, 0);
+  drive(car, 4, { brake: 1 });
+  assert.equal(car.gear, -1);
+  assert.ok(car.speedKmh > 10 && car.speedKmh < 23, `${car.speedKmh}`);
+  drive(car, 3, { throttle: 1 });
+  assert.ok(car.speed > 3 && car.gear >= 1);
+});
+
+test('a parked car stays put', () => {
+  const car = makeCar();
+  drive(car, 5, {});
+  assert.equal(car.speed, 0);
+  assert.equal(car.s, 0);
+  assert.equal(car.d, 1.85);
+});
+
+test('lifting off in a low gear slows the car more than in a high one', () => {
+  const slowdown = (gear) => {
+    const car = makeCar('starter_hatch', { mode: 'SEMI' });
+    car.speed = 25;
+    car.gear = gear;
+    drive(car, 0.5, { throttle: 0.5 });
+    car.speed = 25;
+    drive(car, 1, {});
+    return 25 - car.speed;
+  };
+  assert.ok(slowdown(3) > slowdown(6) * 1.3, `${slowdown(3)} ${slowdown(6)}`);
+});

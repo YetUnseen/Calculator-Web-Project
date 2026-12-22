@@ -129,7 +129,8 @@ export class CameraRig {
     const extraHeight = Math.max(0, spec.height - 1.5);
     const back = (far ? 10.2 + extraLength * 0.80 : 7 + extraLength * 0.68) + view.camSurgeZ * 1.15;
     const height = far ? 3.55 + extraHeight * 1.12 : 2.55 + extraHeight * 1.05;
-    const swing = Math.sin(view.yawRel);
+    // Follows where the car is going, so a slide shows from the outside
+    const swing = Math.sin(view.course);
 
     const from = this.env.project(view.s - back, view.d * 0.97 - swing * back * 0.44, this._from, height);
     const to = this.env.project(view.s + 38, view.d * 0.95 + swing * 9.5, this._to, 1.15 + extraHeight * 0.45);

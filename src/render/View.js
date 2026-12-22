@@ -8,6 +8,7 @@ import { Mirrors } from './Mirrors.js';
 import { DrivingParticles } from './particles.js';
 import { PostFXPipeline } from './postfx.js';
 import { QualityManager, detectDevice } from './quality.js';
+import { SkidMarks } from './SkidMarks.js';
 import { TrafficView } from './TrafficView.js';
 
 /** Edge smoothing can only be chosen when the canvas is set up, before the graphics card is known. */
@@ -72,6 +73,7 @@ export class View {
       () => {
         this.reflector = new EnvironmentReflector(this.renderer, this.scene);
         this.mirrors = new Mirrors(this.renderer, this.scene, this.env);
+        this.skidMarks = new SkidMarks(this.env);
         this.particles = new DrivingParticles(this.scene, this.quality.profile);
         this.postFX = new PostFXPipeline(this.renderer, this.scene, this.camera, this.quality.profile);
         this._applyProfile(this.quality.profile);
@@ -169,6 +171,7 @@ export class View {
   restart() {
     this.env.reset();
     this.particles.reset();
+    this.skidMarks.reset();
     this.rig.shake = 0;
     this._snap = true;
   }
@@ -192,7 +195,7 @@ export class View {
     const { view } = player;
     const p = this.env.project(view.s, view.d, this._point, 0);
     car.group.position.set(p.x, p.y + view.heaveY, p.z);
-    car.group.rotation.set(p.pitch, -(p.yaw + view.yawRel + view.slipAngle * 0.32), 0);
+    car.group.rotation.set(p.pitch, -(p.yaw + view.yawRel), 0);
     car.setTilt(view.pitch, view.roll);
     car.rollWheels(view.speed * dt, view.frontWheelAngle);
     car.setBraking(player.braking);
@@ -233,11 +236,13 @@ export class View {
     this._snap = false;
 
     const wetRoad = weather.wetRoad || weather.precip === 'rain';
+    const isDry = !wetRoad && !weather.snowy;
+    this.skidMarks.update(player, isDry);
     const smoke = this._particleCar;
     smoke.pos = this.car.group.position;
     smoke.yaw = this.car.group.rotation.y;
     smoke.speedMs = view.speed;
-    smoke.lateralSlip = player.lateralSlip;
+    smoke.lateralSlip = isDry ? player.lateralSlip : 0; // cold, wet tyres do not smoke
     smoke.slipstream = player.slipstream;
     smoke.wetRoad = wetRoad;
     smoke.width = this.car.spec.width;

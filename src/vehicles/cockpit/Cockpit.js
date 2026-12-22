@@ -359,7 +359,7 @@ export class Cockpit {
   }
 
   dispose() {
-    this.group.removeFromParent();
+    if (this.group.parent) this.group.parent.remove(this.group);
     this.group.traverse((child) => {
       if (!child.isMesh) return;
       child.geometry.dispose();

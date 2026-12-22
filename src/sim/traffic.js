@@ -315,6 +315,7 @@ export class HighwayTraffic {
       roll: 0,
       steerAngle: 0,
       bumpLatVel: 0,
+      spin: 0,
       braking: false,
       collisionTimer: 0,
       hitCooldown: 0,
@@ -953,14 +954,15 @@ export class HighwayTraffic {
     return out;
   }
 
-  onPlayerCollision(npc, impactSpeedMs, pushLateral) {
+  onPlayerCollision(npc, pushAlong, pushAcross, turn) {
     npc.collisionTimer = 0.95;
     npc.hitCooldown = 0.5;
     npc.hornYielding = false;
     npc.hornUrgencyTimer = 0;
-    npc.v = Math.max(4, npc.v - Math.min(10, impactSpeedMs * 0.35));
+    npc.v = Math.max(0, npc.v + pushAlong);
     npc.accel = -3.0;
-    npc.bumpLatVel = clamp(pushLateral * 3.0, -1.8, 1.8);
+    npc.bumpLatVel = clamp(pushAcross, -3.2, 3.2);
+    npc.spin = clamp(turn, -1.4, 1.4);
     if (
       npc.laneState === 'SIGNALING' ||
       npc.laneState === 'CHANGING' ||
@@ -968,7 +970,7 @@ export class HighwayTraffic {
       npc.laneState === 'MERGING'
     ) {
       if (npc.laneState === 'CHANGING') {
-        const approxD = npc.d + pushLateral;
+        const approxD = npc.d + pushAcross * 0.18;
         let bestLane = npc.lane;
         let bestDist = Infinity;
         for (let l = 0; l < LANE_CENTERS.length; l++) {
@@ -1385,6 +1387,11 @@ export class HighwayTraffic {
         npc.decisionTimer -= dt;
         npc.yaw *= Math.max(0, 1 - 8 * dt);
         npc.steerAngle *= Math.max(0, 1 - 8 * dt);
+        if (npc.spin !== 0) {
+          npc.yaw += npc.spin * dt;
+          npc.spin = Math.abs(npc.spin) < 0.01 ? 0 : npc.spin * Math.max(0, 1 - 4 * dt);
+          npc.steerAngle = clamp(-npc.yaw * 1.2, -0.3, 0.3);
+        }
 
         if (Math.abs(npc.bumpLatVel) > 0.01) {
           const minClamp = roadBounds.minD + npc.width * 0.5;

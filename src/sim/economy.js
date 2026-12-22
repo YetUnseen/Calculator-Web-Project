@@ -1,3 +1,4 @@
+import { CHASSIS } from '../data/chassis.js';
 import { clamp } from '../core/math.js';
 import {
   makeDefaultCustom, makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
@@ -66,10 +67,6 @@ export class HighwayEconomy {
     return Math.floor(this.state.bank);
   }
 
-  getCrashStreak() {
-    return this.state.crashStreak;
-  }
-
   resetCrashStreak() {
     if (this.state.crashStreak !== 0) {
       this.state.crashStreak = 0;
@@ -136,13 +133,6 @@ export class HighwayEconomy {
     this.state.transmissionMode = mode;
     this.save();
     return true;
-  }
-
-  cycleTransmission() {
-    const idx = TRANSMISSION_MODES.indexOf(this.getTransmission());
-    const next = TRANSMISSION_MODES[(idx + 1) % TRANSMISSION_MODES.length];
-    this.setTransmission(next);
-    return next;
   }
 
   getGaugeStyle() {
@@ -214,6 +204,7 @@ export class HighwayEconomy {
     const turboSpoolMult = 1 + upg.turbo * 0.16;
     const rollStiffness = 1 + upg.aero * 0.14;
     const steerResponseMult = 1 + upg.weight * 0.05;
+    const massMult = 1 - upg.weight * 0.025;
     const highRpmBoost = 1 + upg.exhaust * 0.03;
     const exhaustLevel = upg.exhaust;
     const earningsMult = 1 + upg.ecu * 0.12;
@@ -244,6 +235,9 @@ export class HighwayEconomy {
       brakePower,
       brakeWeatherBonus,
       gripMult,
+      chassis: CHASSIS[carDef.id],
+      massMult,
+      aeroLevel: upg.aero,
       weatherGripMult,
       gearCount,
       shiftTimeMult,

@@ -338,7 +338,7 @@ export class Vehicle {
   }
 
   dispose() {
-    this.group.removeFromParent();
+    if (this.group.parent) this.group.parent.remove(this.group);
     this.material.dispose();
     this.glowMaterial.dispose();
     if (this.beams) this.beams.dispose();
