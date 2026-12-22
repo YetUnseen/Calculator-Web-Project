@@ -1,6 +1,9 @@
 import { Calculator } from './logic.js';
 import { GameLoader } from './GameLoader.js';
 
+// Set before the game is built, so its layout is right from the start
+if (window.matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch');
+
 const KEYS = { Enter: '=', Backspace: 'BACK', Escape: 'AC', Delete: 'AC', c: 'AC', C: 'AC' };
 const PASTE_LIMIT = 32;
 

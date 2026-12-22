@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b101b" />
   <title>Calculator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2327272a'/%3E%3Crect x='6' y='6' width='20' height='6' rx='2' fill='%23e4e4e7'/%3E%3Cpath d='M6 15h5v5H6zm7.500 0h5v5h-5zM6 22h5v4H6zm7.500 0h5v4h-5z' fill='%2371717a'/%3E%3Cpath d='M21 15h5v11h-5z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=2" />
+  <link rel="stylesheet" href="css/style.css?v=3" />
 </head>
 <body>
   <!-- The calculator. 190311 = opens the game -->
@@ -466,7 +466,8 @@
       <div class="pause-pane live-settings" id="pause-tab-settings" role="tabpanel" data-live-settings></div>
 
       <div class="pause-pane" id="pause-tab-controls" role="tabpanel">
-        <p class="controls-intro">Choose a key to change it. On a touch screen, the driving controls appear by themselves.</p>
+        <p class="controls-intro">Choose a key to change it. A touch screen gets its own driving controls.</p>
+        <p class="controls-intro">Gamepad: left stick steers, triggers brake and accelerate, bumpers shift, A is the clutch, B the horn, X the lights and Y the camera. The D-pad has cruise control, signals and hazards, or moves through menus.</p>
         <p class="key-note" id="key-note" role="status"></p>
         <div id="key-list" class="key-list"></div>
         <button type="button" class="hw-btn" id="btn-reset-keys">Reset All Keys</button>
@@ -592,6 +593,6 @@
     </div>
   </template>
 
-  <script src="dist/calculator.js?v=2"></script>
+  <script src="dist/calculator.js?v=3"></script>
 </body>
 </html>

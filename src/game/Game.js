@@ -1,5 +1,6 @@
 import { GameLoop } from '../core/loop.js';
 import { SECRET_TRUCK_ID } from '../data/cars.js';
+import { Gamepad } from '../input/Gamepad.js';
 import { Keyboard } from '../input/Keyboard.js';
 import { TouchControls } from '../input/TouchControls.js';
 import { keyName } from '../input/actions.js';
@@ -25,6 +26,8 @@ import { Feedback } from './Feedback.js';
 const AUTOSAVE_SECONDS = 5;
 /** After a crash the road stays alive this long, then everything rests until the player chooses. */
 const CRASH_SCENE_SECONDS = 6;
+/** The crash plays out before its screen covers it. */
+const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
 /** On touch screens the picture moves up by this share, so the car is not behind the controls. */
 const TOUCH_LIFT = 0.1;
@@ -64,6 +67,9 @@ export class Game {
     this._hintLeft = HINT_SECONDS;
     this._keySteer = 0;
     this._touchSteer = 0;
+    this._padSteer = 0;
+    this._padThrottle = 0;
+    this._padBrake = 0;
     this._holds = new Map();
   }
 
@@ -136,7 +142,9 @@ export class Game {
     this.hud.setActive(next === 'driving');
     const modals = { paused: this.pauseMenu, garage: this.garageMenu, crashed: this.crashMenu };
     for (const [state, modal] of Object.entries(modals)) if (state !== next) modal.close();
-    if (modals[next]) modals[next].open();
+    const resume = byId('btn-resume');
+    const waits = next === 'crashed' && this._crashedFor < CRASH_SCREEN_DELAY;
+    if (modals[next] && !waits) modals[next].open(next === 'paused' && resume.offsetParent ? resume : undefined);
 
     this._updateRunning();
     this._syncSettings();
@@ -182,6 +190,7 @@ export class Game {
     this.drive.step(dt);
     if (this.state !== 'crashed') return;
     this._crashedFor += dt;
+    if (this._crashedFor >= CRASH_SCREEN_DELAY) this.crashMenu.open();
     if (this._crashedFor >= CRASH_SCENE_SECONDS) this._updateRunning();
   }
 
@@ -308,6 +317,14 @@ export class Game {
 
     const handlers = { press: (id) => this._press(id), release: (id) => this._release(id) };
     this.keyboard = new Keyboard(economy.settings.bindings, handlers);
+    this.gamepad = new Gamepad({
+      inMenu: () => this.state !== 'driving',
+      drive: (steer, throttle, brake) => this._readPad(steer, throttle, brake),
+      press: (id) => this._press(id),
+      release: (id) => this._release(id),
+      menu: (id) => this._pressMenu(id)
+    });
+    this.feedback.gamepad = this.gamepad;
     this.touch = new TouchControls(byId('touch-controls'), {
       ...handlers,
       steer: (amount) => {
@@ -429,12 +446,45 @@ export class Game {
   _releaseControls() {
     this.keyboard.releaseAll();
     this.touch.releaseAll();
+    this.gamepad.releaseAll();
+    this._padSteer = 0;
+    this._padThrottle = 0;
+    this._padBrake = 0;
     this.drive.releaseControls();
     this.audio.setHorn(false);
   }
 
   _updateSteer() {
-    this.drive.input.steer = this._keySteer || this._touchSteer;
+    this.drive.input.steer = this._keySteer || this._touchSteer || this._padSteer;
+  }
+
+  _updatePedals() {
+    const held = (id) => (this._holds.get(id) > 0 ? 1 : 0);
+    this.drive.input.throttle = Math.max(held('throttle'), this._padThrottle);
+    this.drive.input.brake = Math.max(held('brake'), this._padBrake);
+  }
+
+  _readPad(steer, throttle, brake) {
+    this._padSteer = steer;
+    this._padThrottle = throttle;
+    this._padBrake = brake;
+    this._updateSteer();
+    this._updatePedals();
+  }
+
+  /** Gamepad buttons while a menu is open. */
+  _pressMenu(id) {
+    const menu = { paused: this.pauseMenu, garage: this.garageMenu, crashed: this.crashMenu }[this.state];
+    if (!menu) return;
+    if (id === 'accept') {
+      if (menu.element.contains(document.activeElement)) document.activeElement.click();
+    } else if (id === 'back' || id === 'pause') {
+      this._pressPause();
+    } else if (id === 'garage') {
+      this._press('garage');
+    } else {
+      menu.moveFocus(id);
+    }
   }
 
   /** @returns {boolean} whether the control did something */
@@ -507,7 +557,7 @@ export class Game {
     switch (id) {
       case 'throttle':
       case 'brake':
-        input[id] = 1;
+        this._updatePedals();
         break;
       case 'left':
       case 'right':
@@ -584,7 +634,7 @@ export class Game {
     switch (id) {
       case 'throttle':
       case 'brake':
-        input[id] = 0;
+        this._updatePedals();
         break;
       case 'left':
       case 'right':

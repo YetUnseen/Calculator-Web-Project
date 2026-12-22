@@ -6,37 +6,25 @@ const MODES = {
   short: { distance: 82, angle: Math.PI / 5.4, targetY: 0.1, targetZ: -24 }
 };
 
+/** A beam seen from above: narrow and bright at the lamp, wide and faint far ahead, soft all round. */
 function makeBeamTexture() {
-  const { canvas, ctx } = createCanvas(128, 128);
-
-  // Draw tapered volumetric beam cone: narrow & bright at bottom (uv.y=0, headlight), wide & soft at top (uv.y=1, far ahead)
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(52, 128);
-  ctx.lineTo(76, 128);
-  ctx.lineTo(126, 0);
-  ctx.lineTo(2, 0);
-  ctx.closePath();
-  ctx.clip();
-
-  const vGrad = ctx.createLinearGradient(0, 128, 0, 0);
-  vGrad.addColorStop(0.0, 'rgba(235, 248, 255, 0.92)');
-  vGrad.addColorStop(0.28, 'rgba(220, 244, 255, 0.56)');
-  vGrad.addColorStop(0.68, 'rgba(195, 232, 255, 0.18)');
-  vGrad.addColorStop(1.0, 'rgba(180, 224, 255, 0.0)');
-  ctx.fillStyle = vGrad;
-  ctx.fillRect(0, 0, 128, 128);
-
-  const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
-  hGrad.addColorStop(0.0, 'rgba(0, 0, 0, 1)');
-  hGrad.addColorStop(0.18, 'rgba(0, 0, 0, 0)');
-  hGrad.addColorStop(0.82, 'rgba(0, 0, 0, 0)');
-  hGrad.addColorStop(1.0, 'rgba(0, 0, 0, 1)');
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = hGrad;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.restore();
-
+  const size = 128;
+  const { canvas, ctx } = createCanvas(size, size);
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    const ahead = 1 - (y + 0.5) / size;
+    const halfWidth = 0.12 + 0.38 * ahead;
+    const strength = 0.92 * (1 - ahead) ** 2 * Math.min(1, ahead / 0.06);
+    for (let x = 0; x < size; x++) {
+      const aside = Math.min(1, Math.abs((x + 0.5) / size - 0.5) / halfWidth);
+      const at = (y * size + x) * 4;
+      image.data[at] = 215;
+      image.data[at + 1] = 240;
+      image.data[at + 2] = 255;
+      image.data[at + 3] = 255 * strength * (1 - aside * aside) ** 2;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
   return new THREE.CanvasTexture(canvas);
 }
 

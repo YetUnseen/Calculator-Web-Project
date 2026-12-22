@@ -24,6 +24,9 @@ function statBar(label, percent) {
   ]);
 }
 
+/** Which wheels the engine turns, as car makers write it. */
+const driveName = (rearDrive) => (rearDrive === 0 ? 'FWD' : rearDrive === 1 ? 'RWD' : 'AWD');
+
 /** The garage: buying and choosing cars, upgrades, paint and styling. */
 export class Garage {
   /**
@@ -135,7 +138,7 @@ export class Garage {
       create('p', { className: 'car-shop-desc', text: car.desc }),
       create('div', {
         className: 'car-stat-line',
-        text: `${formatSpeed(specs.topSpeedKmh, economy.settings.metric)} · 0-100: ${specs.zeroTo100Sec.toFixed(1)}s`
+        text: `${formatSpeed(specs.topSpeedKmh, economy.settings.metric)} · 0-100: ${specs.zeroTo100Sec.toFixed(1)}s · ${driveName(specs.chassis.rearDrive)}`
       }),
       create('div', { className: 'car-bars' }, [
         statBar('Top Speed', ((specs.topSpeedKmh - 170) / 285) * 100),

@@ -20,6 +20,8 @@ export class Feedback {
     this.onCrash = null;
     /** Called when cruise control or the speed limiter changes. */
     this.onAssist = null;
+    /** Set by the game once there is one. */
+    this.gamepad = null;
   }
 
   shift({ mode, dir }) {
@@ -50,6 +52,7 @@ export class Feedback {
   _hit(kind, intensity) {
     this.audio.playCollision(kind);
     this.view.rig.addShake(intensity * SHAKE[kind]);
+    this.gamepad.rumble(Math.min(1, 0.35 + intensity * 0.65), kind === 'crash' ? 550 : 180);
   }
 
   barrier({ intensity }) {

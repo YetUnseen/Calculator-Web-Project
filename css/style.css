@@ -3035,3 +3035,18 @@ input {
     transition-delay: 0s !important;
   }
 }
+
+/* Nothing of the game takes part in the page while it is behind the calculator */
+:root:not([data-state]) #game,
+[data-state='locked'] #game {
+  visibility: hidden;
+}
+
+.upgrade-lvl {
+  white-space: nowrap;
+}
+
+.upgrade-card .hw-btn,
+.car-shop-card .hw-btn {
+  margin-top: auto;
+}

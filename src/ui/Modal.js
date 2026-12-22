@@ -32,6 +32,41 @@ export class Modal {
     }
   }
 
+  /** Moves focus to the nearest control that way ('up', 'down', 'left' or 'right'), for gamepads. */
+  moveFocus(direction) {
+    const current = document.activeElement;
+    const items = this._focusable();
+    if (!items.includes(current)) {
+      if (items[0]) items[0].focus();
+      return;
+    }
+    if (current.type === 'range' && (direction === 'left' || direction === 'right')) {
+      if (direction === 'left') current.stepDown(); else current.stepUp();
+      current.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    const from = current.getBoundingClientRect();
+    const vertical = direction === 'up' || direction === 'down';
+    const sign = direction === 'down' || direction === 'right' ? 1 : -1;
+    let best = null;
+    let bestDistance = Infinity;
+    for (const item of items) {
+      const to = item.getBoundingClientRect();
+      const dx = (to.left + to.right - from.left - from.right) / 2;
+      const dy = (to.top + to.bottom - from.top - from.bottom) / 2;
+      const ahead = (vertical ? dy : dx) * sign;
+      if (ahead < 4) continue;
+      const distance = ahead + Math.abs(vertical ? dx : dy) * 2;
+      if (distance < bestDistance) {
+        best = item;
+        bestDistance = distance;
+      }
+    }
+    if (!best) return;
+    best.focus({ preventScroll: true });
+    best.scrollIntoView({ block: 'nearest' });
+  }
+
   /** @param {HTMLElement} [focus] what to focus; by default the first button */
   open(focus) {
     if (this.isOpen) return;
