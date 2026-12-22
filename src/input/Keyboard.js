@@ -1,0 +1,93 @@
+import { ACTIONS } from './actions.js';
+
+const ACTION_BY_ID = new Map(ACTIONS.map((action) => [action.id, action]));
+
+function isTyping(target) {
+  if (!target || !target.tagName) return false;
+  return target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && target.type !== 'range');
+}
+
+/** Turns key presses into actions, using the player's own key choices. */
+export class Keyboard {
+  /**
+   * @param {object} bindings action id to `KeyboardEvent.code`
+   * @param {object} handlers
+   * @param {(id: string) => boolean} handlers.press returns whether the key was used
+   * @param {(id: string) => void} handlers.release for held actions
+   */
+  constructor(bindings, { press, release }) {
+    this.press = press;
+    this.release = release;
+    /** Set to a function to receive the next key press instead of acting on it. */
+    this.capture = null;
+    /** Physical keys that are down, with the held action each one started. */
+    this._down = new Map();
+    this.setBindings(bindings);
+
+    window.addEventListener('keydown', (event) => this._onKeyDown(event));
+    window.addEventListener('keyup', (event) => this._onKeyUp(event));
+  }
+
+  setBindings(bindings) {
+    this.releaseAll();
+    this._actionByCode = new Map();
+    for (const { id, alternates = [] } of ACTIONS) {
+      for (const code of alternates) this._actionByCode.set(code, id);
+    }
+    for (const { id } of ACTIONS) this._actionByCode.set(bindings[id], id);
+    this._actionByCode.set('Escape', 'pause');
+  }
+
+  isHeld(id) {
+    for (const held of this._down.values()) if (held === id) return true;
+    return false;
+  }
+
+  /** Lets go of everything, for when the page stops hearing about key releases. */
+  releaseAll() {
+    const held = new Set(this._down.values());
+    this._down.clear();
+    for (const id of held) this.release(id);
+  }
+
+  _onKeyDown(event) {
+    if (this.capture) {
+      event.preventDefault();
+      const { capture } = this;
+      this.capture = null;
+      capture(event.code);
+      return;
+    }
+    // Leave browser shortcuts such as Ctrl+R alone
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTyping(event.target)) {
+      if (event.code === 'Escape') event.target.blur();
+      return;
+    }
+    // A key held since before a menu opened must not press the menu's buttons
+    if (event.repeat && (event.code === 'Space' || event.code === 'Enter')) event.preventDefault();
+
+    const id = this._actionByCode.get(event.code);
+    if (!id) return;
+    const action = ACTION_BY_ID.get(id);
+    if (action.held && this.isHeld(id)) {
+      this._down.set(event.code, id);
+      event.preventDefault();
+      return;
+    }
+    // A held control counts again from its repeats, so driving goes on after a pause without
+    // having to press the key again
+    if (event.repeat && !action.repeat && !action.held) return;
+    if (this.press(id)) {
+      event.preventDefault();
+      if (action.held) this._down.set(event.code, id);
+    }
+  }
+
+  _onKeyUp(event) {
+    const id = this._down.get(event.code);
+    if (!id) return;
+    this._down.delete(event.code);
+    if (!this.isHeld(id)) this.release(id);
+  }
+}
