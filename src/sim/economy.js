@@ -1,0 +1,432 @@
+import { CHASSIS } from '../data/chassis.js';
+import { clamp } from '../core/math.js';
+import {
+  makeDefaultCustom, makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
+  TRANSMISSION_MODES, GAUGE_STYLES
+} from '../save/saveData.js';
+import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, CUSTOM_VALIDATORS } from '../data/cars.js';
+
+export const CRASH_UNLOCK_TARGET = 3;
+
+function estimateZeroTo100(topSpeedKmh, accelPower, gripMult) {
+  const maxV = Math.max(40, topSpeedKmh / 3.6);
+  const launchG = Math.min(accelPower * 0.72, 9.81 * clamp(0.55 + 0.52 * gripMult, 0.45, 1.18));
+  const midU = clamp(15.5 / maxV, 0.08, 0.58);
+  const decayMid = 1 / (1 + 2.85 * Math.pow(midU, 1.35));
+  const avgAccel = Math.max(1.2, launchG * (0.56 + 0.48 * decayMid) - 0.36);
+  return Math.round((27.78 / avgAccel) * 10) / 10;
+}
+
+/** Money, cars, upgrades and the clean-driving streak. */
+export class HighwayEconomy {
+  /** @param {SaveFile} saveFile */
+  constructor(saveFile) {
+    this.saveFile = saveFile;
+    this.state = saveFile.load();
+    this._unsaved = false;
+    this.resetSession();
+  }
+
+  /** Writes the save now. */
+  save() {
+    this._unsaved = false;
+    this.saveFile.save(this.state);
+  }
+
+  /** Writes the save if driving has changed anything since the last time. */
+  saveIfChanged() {
+    if (this._unsaved) this.save();
+  }
+
+  get settings() {
+    return this.state.settings;
+  }
+
+  changeSetting(key, value) {
+    this.state.settings[key] = value;
+    this.save();
+  }
+
+  _earn(amount) {
+    this.state.bank += amount;
+    this.sessionEarned += amount;
+    this._unsaved = true;
+    return amount;
+  }
+
+  resetSession() {
+    this.sessionEarned = 0;
+    this.sessionFines = 0;
+    this.sessionFineCount = 0;
+    this.streakMult = 1.0;
+    this.cleanMeters = 0;
+    this.cleanPasses = 0;
+  }
+
+  getBank() {
+    return Math.floor(this.state.bank);
+  }
+
+  resetCrashStreak() {
+    if (this.state.crashStreak !== 0) {
+      this.state.crashStreak = 0;
+      this.save();
+    }
+  }
+
+  recordCrash() {
+    this.onCollision();
+    this.state.crashStreak = this.state.crashStreak + 1;
+    let unlockedCar = null;
+    if (this.state.crashStreak >= CRASH_UNLOCK_TARGET && !this.isOwned(SECRET_TRUCK_ID)) {
+      unlockedCar = this.getCarDef(SECRET_TRUCK_ID);
+      this._addCar(unlockedCar);
+    }
+    this.save();
+    return { crashStreak: this.state.crashStreak, unlockedCar };
+  }
+
+  _addCar(def) {
+    this.state.ownedCars.push(def.id);
+    this.state.carUpgrades[def.id] = makeDefaultUpgrades();
+    this.state.carPaints[def.id] = def.defaultColor;
+    this.state.carCustom[def.id] = makeDefaultCustom();
+  }
+
+  getCarDef(carId) {
+    return PLAYER_CARS.find((c) => c.id === carId) || PLAYER_CARS[0];
+  }
+
+  isOwned(carId) {
+    return this.state.ownedCars.includes(carId);
+  }
+
+  // Cars in the shop that are not owned yet have no entry, so they show as standard
+
+  getUpgrades(carId = this.state.activeCarId) {
+    return this.state.carUpgrades[carId] || makeDefaultUpgrades();
+  }
+
+  getPaint(carId = this.state.activeCarId) {
+    const paint = this.state.carPaints[carId];
+    return paint !== undefined ? paint : this.getCarDef(carId).defaultColor;
+  }
+
+  getCustomization(carId = this.state.activeCarId) {
+    return this.state.carCustom[carId] || makeDefaultCustom();
+  }
+
+  setCustomization(carId, field, value) {
+    const options = CUSTOM_VALIDATORS[field];
+    if (!this.isOwned(carId) || !options || !options.some((item) => item.id === value)) return false;
+    this.state.carCustom[carId][field] = value;
+    this.save();
+    return true;
+  }
+
+  getTransmission() {
+    return this.state.transmissionMode;
+  }
+
+  setTransmission(mode) {
+    if (!TRANSMISSION_MODES.includes(mode)) return false;
+    this.state.transmissionMode = mode;
+    this.save();
+    return true;
+  }
+
+  getGaugeStyle() {
+    return this.state.gaugeStyle;
+  }
+
+  setGaugeStyle(style) {
+    if (!GAUGE_STYLES.includes(style)) return false;
+    this.state.gaugeStyle = style;
+    this.save();
+    return true;
+  }
+
+  toggleGaugeStyle() {
+    const next = this.getGaugeStyle() === 'digital' ? 'analog' : 'digital';
+    this.setGaugeStyle(next);
+    return next;
+  }
+
+  getSeatConfig() {
+    return this.state.seatConfig;
+  }
+
+  setSeatConfig(changes) {
+    this.state.seatConfig = sanitizeSeatConfig({ ...this.state.seatConfig, ...changes });
+    this.save();
+  }
+
+  resetSeatConfig() {
+    this.state.seatConfig = { ...DEFAULT_SEAT_CONFIG };
+    this.save();
+  }
+
+  /**
+   * Compute merged vehicle physics specs for a car (defaults to active car).
+   */
+  getCarSpecs(carId = this.state.activeCarId) {
+    const carDef = this.getCarDef(carId);
+    const upg = this.getUpgrades(carDef.id);
+    const speedCap = carDef.maxCapKmh || 430;
+
+    const topSpeedKmh = Math.min(
+      speedCap,
+      Math.round(
+        carDef.baseTopSpeedKmh *
+          (1 + upg.engine * 0.045 + upg.turbo * 0.02 + upg.exhaust * 0.03)
+      )
+    );
+    const accelPower =
+      carDef.baseAccel *
+      (1 +
+        upg.engine * 0.035 +
+        upg.turbo * 0.028 +
+        upg.transmission * 0.015 +
+        upg.weight * 0.022 +
+        upg.ecu * 0.012);
+    const brakePower = carDef.baseBrake * (1 + upg.brakes * 0.08 + upg.weight * 0.04);
+    const brakeWeatherBonus = 1 + upg.brakes * 0.05;
+    const gripMult = carDef.baseGrip * (1 + upg.tires * 0.06 + upg.aero * 0.05);
+    const weatherGripMult = carDef.weatherGrip * (1 + upg.tires * 0.09);
+    const gearCount = upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
+    const shiftTimeMult = Math.max(0.35, 1 - upg.transmission * 0.15);
+    const damageResist = Math.max(0.22, (1 / carDef.durability) * (1 - upg.chassis * 0.11));
+    const baseTurbo = carDef.turboLevel;
+    const turboLevel =
+      baseTurbo <= 0 || carDef.engineTone === 'ev_dual'
+        ? 0
+        : clamp(baseTurbo + upg.engine * 0.06 + upg.turbo * 0.09, 0.4, 1.15);
+    const turboSpoolMult = 1 + upg.turbo * 0.16;
+    const rollStiffness = 1 + upg.aero * 0.14;
+    const steerResponseMult = 1 + upg.weight * 0.05;
+    const massMult = 1 - upg.weight * 0.025;
+    const highRpmBoost = 1 + upg.exhaust * 0.03;
+    const exhaustLevel = upg.exhaust;
+    const earningsMult = 1 + upg.ecu * 0.12;
+    const streakRateMult = 1 + upg.ecu * 0.15;
+    const hornType = carDef.hornType || (carDef.archetype === 'police' ? 'police' : 'standard');
+    const zeroTo100Sec = estimateZeroTo100(topSpeedKmh, accelPower, gripMult);
+
+    return {
+      carId: carDef.id,
+      name: carDef.name,
+      archetype: carDef.archetype,
+      color: this.getPaint(carDef.id),
+      custom: { ...this.getCustomization(carDef.id) },
+      engineTone: carDef.engineTone,
+      turboLevel,
+      turboSpoolMult,
+      rollStiffness,
+      steerResponseMult,
+      highRpmBoost,
+      exhaustLevel,
+      earningsMult,
+      streakRateMult,
+      hornType,
+      zeroTo100Sec,
+      topSpeedKmh,
+      maxSpeedMs: topSpeedKmh / 3.6,
+      accelPower,
+      brakePower,
+      brakeWeatherBonus,
+      gripMult,
+      chassis: CHASSIS[carDef.id],
+      massMult,
+      aeroLevel: upg.aero,
+      weatherGripMult,
+      gearCount,
+      shiftTimeMult,
+      damageResist,
+      carDef
+    };
+  }
+
+  getActiveCarSpecs() {
+    return this.getCarSpecs(this.state.activeCarId);
+  }
+
+  _getEarningsMultipliers() {
+    const upg = this.getUpgrades();
+    const ecuLvl = upg.ecu;
+    return {
+      earningsMult: 1 + ecuLvl * 0.12,
+      streakRateMult: 1 + ecuLvl * 0.15
+    };
+  }
+
+  _bumpStreak(baseDelta) {
+    const { streakRateMult } = this._getEarningsMultipliers();
+    this.streakMult = clamp(
+      Math.round((this.streakMult + baseDelta * streakRateMult) * 100) / 100,
+      1.0,
+      2.0
+    );
+  }
+
+  /**
+   * Award continuous distance earnings while driving (zero earnings on emergency shoulders).
+   */
+  awardDistance(deltaMeters, speedKmh, onShoulder, payMult) {
+    if (deltaMeters <= 0 || speedKmh < 10) return;
+    const km = deltaMeters / 1000;
+    this.state.totalDistanceKm += km;
+    this._unsaved = true;
+    if (onShoulder) return;
+    const { earningsMult } = this._getEarningsMultipliers();
+
+    this.cleanMeters += deltaMeters;
+
+    // Streak gradually rises every 500m of clean driving up to 2.0x
+    if (this.cleanMeters >= 500) {
+      const steps = Math.floor(this.cleanMeters / 500);
+      this.cleanMeters -= steps * 500;
+      this._bumpStreak(steps * 0.1);
+    }
+
+    const speedBonus = clamp(0.95 + Math.max(0, speedKmh - 50) / 150, 1.0, 2.25);
+    this._earn(km * 120 * speedBonus * payMult * this.streakMult * earningsMult);
+  }
+
+  /** Wears the streak down gradually, `amount` at a time. */
+  decayStreak(amount) {
+    this.cleanMeters = 0;
+    this.streakMult = Math.max(1, this.streakMult - amount);
+  }
+
+  awardThreadNeedle(payMult) {
+    const { earningsMult } = this._getEarningsMultipliers();
+    this.cleanPasses += 1;
+    const earned = Math.round(115 * payMult * this.streakMult * earningsMult);
+    this._bumpStreak(0.12);
+    return this._earn(earned);
+  }
+
+  spendCash(amount) {
+    const cost = Math.max(0, Math.round(amount));
+    if (cost <= 0) return true;
+    if (this.getBank() < cost) return false;
+    this.state.bank -= cost;
+    this.save();
+    return true;
+  }
+
+  /**
+   * Award discrete clean overtake bonus.
+   */
+  awardCleanPass(relSpeedKmh, isClose, payMult) {
+    const { earningsMult } = this._getEarningsMultipliers();
+
+    this.cleanPasses += 1;
+    const base = isClose ? 70 : 45;
+    const speedExtra = clamp((relSpeedKmh - 15) * 0.4, 0, 35);
+    const earned = Math.round((base + speedExtra) * payMult * this.streakMult * earningsMult);
+
+    this._bumpStreak(0.08);
+    return this._earn(earned);
+  }
+
+  awardSlipstreamBonus(payMult) {
+    const { earningsMult } = this._getEarningsMultipliers();
+    const earned = Math.round(65 * payMult * this.streakMult * earningsMult);
+    return this._earn(earned);
+  }
+
+  awardCityArrival() {
+    this.state.stats.citiesVisited += 1;
+    const { earningsMult } = this._getEarningsMultipliers();
+    const earned = Math.round(450 * this.streakMult * earningsMult);
+    return this._earn(earned);
+  }
+
+  awardCityComplete() {
+    const { earningsMult } = this._getEarningsMultipliers();
+    const earned = Math.round(950 * this.streakMult * earningsMult);
+    return this._earn(earned);
+  }
+
+  getCitiesVisited() {
+    return this.state.stats.citiesVisited;
+  }
+
+  onCollision() {
+    this.streakMult = 1.0;
+    this.cleanMeters = 0;
+  }
+
+  applyFine(amount) {
+    const ticket = Math.max(0, Math.round(amount));
+    const deducted = Math.min(Math.floor(this.state.bank), ticket);
+    this.state.bank = Math.max(0, this.state.bank - ticket);
+    this.sessionFines += ticket;
+    this.sessionFineCount += 1;
+    this.onCollision();
+    this.save();
+    return { ticket, deducted, bank: this.getBank() };
+  }
+
+  buyCar(carId) {
+    const def = PLAYER_CARS.find((c) => c.id === carId);
+    if (!def) return { ok: false, reason: 'Unknown vehicle' };
+    if (this.isOwned(carId)) {
+      this.selectCar(carId);
+      return { ok: true, owned: true };
+    }
+    if (def.secretUnlock) {
+      return { ok: false, reason: def.unlockHint || 'Secret unlock only' };
+    }
+    if (this.getBank() < def.price) {
+      return { ok: false, reason: 'Insufficient funds' };
+    }
+    this.state.bank -= def.price;
+    this._addCar(def);
+    this.state.activeCarId = carId;
+    this.save();
+    return { ok: true, purchased: true };
+  }
+
+  selectCar(carId) {
+    if (!this.isOwned(carId)) return false;
+    this.state.activeCarId = carId;
+    this.save();
+    return true;
+  }
+
+  getUpgradeCost(carId, upgradeKey) {
+    const def = UPGRADE_DEFS[upgradeKey];
+    if (!def) return null;
+    const upg = this.getUpgrades(carId);
+    const lvl = upg[upgradeKey];
+    if (lvl >= MAX_UPGRADE_LEVEL) return null;
+    return def.costs[lvl + 1];
+  }
+
+  buyUpgrade(carId, upgradeKey) {
+    if (!this.isOwned(carId)) return { ok: false, reason: 'Vehicle not owned' };
+    const def = UPGRADE_DEFS[upgradeKey];
+    if (!def) return { ok: false, reason: 'Unknown upgrade' };
+
+    const upg = this.getUpgrades(carId);
+    const currLvl = upg[upgradeKey];
+    if (currLvl >= MAX_UPGRADE_LEVEL) return { ok: false, reason: 'Already max level' };
+
+    const cost = def.costs[currLvl + 1];
+    if (this.getBank() < cost) return { ok: false, reason: 'Insufficient funds' };
+
+    this.state.bank -= cost;
+    upg[upgradeKey] = currLvl + 1;
+    this.save();
+    return { ok: true, level: upg[upgradeKey], cost };
+  }
+
+  setPaint(carId, hex) {
+    if (!this.isOwned(carId)) return false;
+    this.state.carPaints[carId] = hex;
+    this.save();
+    return true;
+  }
+}

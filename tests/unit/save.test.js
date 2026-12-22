@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SaveFile, STORAGE_KEY, createDefaultState, migrateSave } from '../../src/save/saveData.js';
+
+function memory(entries = {}) {
+  const data = new Map(Object.entries(entries));
+  return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+}
+
+test('a save comes back the way it was stored', () => {
+  const file = new SaveFile(memory());
+  const state = createDefaultState();
+  state.bank = 1234.5;
+  state.settings.muted = true;
+  state.settings.bindings.horn = 'KeyO';
+  file.save(state);
+  assert.deepEqual(file.load(), state);
+});
+
+test('a save from the original game keeps everything and gains the new settings', () => {
+  const old = {
+    bank: 9100, activeCarId: 'sport_sedan', ownedCars: ['starter_hatch', 'sport_sedan'],
+    carUpgrades: { sport_sedan: { engine: 3, brakes: 2 } }, carPaints: { sport_sedan: 0x2563eb },
+    transmissionMode: 'DCT', gaugeStyle: 'analog', seatConfig: { y: 0, z: 0, pitchDeg: 0, fov: 68 },
+    totalDistanceKm: 41.5, crashStreak: 2, stats: { citiesVisited: 6 }
+  };
+  const state = migrateSave(old);
+  assert.equal(state.bank, 9100);
+  assert.equal(state.activeCarId, 'sport_sedan');
+  assert.equal(state.carUpgrades.sport_sedan.engine, 3);
+  assert.equal(state.carUpgrades.sport_sedan.turbo, 0);
+  assert.equal(state.transmissionMode, 'SEMI');
+  assert.equal(state.gaugeStyle, 'analog');
+  assert.equal(state.seatConfig.fov, 74);
+  assert.equal(state.totalDistanceKm, 41.5);
+  assert.equal(state.stats.citiesVisited, 6);
+  assert.deepEqual(state.settings, createDefaultState().settings);
+});
+
+test('nonsense in a save is replaced, never trusted', () => {
+  const state = migrateSave({
+    bank: 'lots', activeCarId: 'tank', ownedCars: ['tank', 7], carUpgrades: { starter_hatch: { engine: 99 } },
+    settings: { camera: 12, quality: 'MAX', bindings: { horn: '<script>' } }
+  });
+  assert.equal(state.bank, 0);
+  assert.equal(state.activeCarId, 'starter_hatch');
+  assert.deepEqual(state.ownedCars, ['starter_hatch']);
+  assert.equal(state.carUpgrades.starter_hatch.engine, 4);
+  assert.equal(state.settings.camera, 3);
+  assert.equal(state.settings.quality, 'AUTO');
+  assert.equal(state.settings.bindings.horn, 'KeyH');
+  for (const broken of [null, 5, 'x', []]) assert.deepEqual(migrateSave(broken), createDefaultState());
+});
+
+test('an unreadable save is set aside, not lost', () => {
+  const storage = memory({ [STORAGE_KEY]: '{"bank": 50' });
+  assert.deepEqual(new SaveFile(storage).load(), createDefaultState());
+  assert.equal(storage.data.get(`${STORAGE_KEY}_unreadable`), '{"bank": 50');
+});
+
+test('blocked or full storage does not stop the game', () => {
+  const broken = { getItem() { throw new Error('no'); }, setItem() { throw new Error('full'); } };
+  assert.deepEqual(new SaveFile(broken).load(), createDefaultState());
+  assert.equal(new SaveFile(broken).save(createDefaultState()), false);
+  assert.equal(new SaveFile(null).save(createDefaultState()), false);
+});

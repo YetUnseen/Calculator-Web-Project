@@ -1,0 +1,113 @@
+import { hash01 } from '../core/math.js';
+
+const RADAR_FIRST_S = 1850;
+const RADAR_STEP = 2850;
+const RADAR_WARN_DIST = 380;
+export const RADAR_LIMITS_KMH = [110, 130, 100, 120, 90, 140];
+const RAMP_LIMIT_KMH = 80;
+
+const HAZARD_FIRST_S = 680;
+const HAZARD_STEP = 1120;
+const HAZARD_D = 8.72;
+const HAZARD_LENGTH = 4.65;
+const HAZARD_WIDTH = 1.86;
+
+/**
+ * Speed traps and broken-down cars beside the road. Positions are fixed for a given route, so
+ * they are worked out once and forgotten when the route changes (taking or leaving an exit).
+ */
+export class RoadFeatures {
+  constructor(route) {
+    this.route = route;
+    this.version = -1;
+    this.radars = new Map();
+    this.hazards = new Map();
+  }
+
+  _syncWithRoute() {
+    if (this.version === this.route.version) return;
+    this.version = this.route.version;
+    this.radars.clear();
+    this.hazards.clear();
+  }
+
+  _isBlocked(s) {
+    return !!(
+      this.route.isNearInterchange(s, 360, 480) ||
+      this.route.isInsideAnyVisit(s, 140, 140) ||
+      this.route.getHighwayTunnelAt(s)
+    );
+  }
+
+  getRadarBySlot(slot) {
+    this._syncWithRoute();
+    const k = Math.max(0, Math.floor(slot || 0));
+    let radar = this.radars.get(k);
+    if (!radar) {
+      const jitter = k === 0 ? 0 : Math.round((hash01(k * 17.3 + 5.1) - 0.5) * 600);
+      let radarS = RADAR_FIRST_S + k * RADAR_STEP + jitter;
+      for (let guard = 0; guard < 12 && this._isBlocked(radarS); guard++) radarS += 460;
+      radar = Object.freeze({ slot: k, radarS, limitKmh: RADAR_LIMITS_KMH[k % RADAR_LIMITS_KMH.length] });
+      this.radars.set(k, radar);
+    }
+    return radar;
+  }
+
+  _nextRadar(s) {
+    let slot = s <= RADAR_FIRST_S - 400 ? 0 : Math.max(0, Math.floor((s - RADAR_FIRST_S) / RADAR_STEP) - 1);
+    let radar = this.getRadarBySlot(slot);
+    while (radar.radarS < s) radar = this.getRadarBySlot(++slot);
+    return radar;
+  }
+
+  /** The next speed trap and the speed limit that applies at `s`. */
+  getRadarInfo(s, out = {}) {
+    const currS = s || 0;
+    const radar = this._nextRadar(currS);
+    const zoneInfo = this.route.getZoneInfo(currS);
+    out.slot = radar.slot;
+    out.radarS = radar.radarS;
+    out.distToRadar = radar.radarS - currS;
+    if (zoneInfo.zone === 'highway') {
+      out.limitKmh = radar.limitKmh;
+      out.nearby = out.distToRadar <= RADAR_WARN_DIST;
+    } else {
+      out.limitKmh = zoneInfo.zone === 'city' ? zoneInfo.city.speedLimitKmh : RAMP_LIMIT_KMH;
+      out.nearby = false;
+    }
+    return out;
+  }
+
+  getShoulderHazardBySlot(slot) {
+    this._syncWithRoute();
+    const k = Math.max(0, Math.floor(slot || 0));
+    let hazard = this.hazards.get(k);
+    if (!hazard) {
+      const jitter = Math.round((hash01(k * 29.7 + 3.4) - 0.5) * 260);
+      let hazardS = HAZARD_FIRST_S + k * HAZARD_STEP + jitter;
+      for (let guard = 0; guard < 12; guard++) {
+        const radar = this._nextRadar(Math.max(0, hazardS - 200));
+        if (Math.abs(hazardS - radar.radarS) >= 180 && !this._isBlocked(hazardS)) break;
+        hazardS += 380;
+      }
+      hazard = Object.freeze({ slot: k, hazardS, d: HAZARD_D, length: HAZARD_LENGTH, width: HAZARD_WIDTH });
+      this.hazards.set(k, hazard);
+    }
+    return hazard;
+  }
+
+  /** The next broken-down car at or just behind `s`. */
+  getShoulderHazardInfo(s, out = {}) {
+    const currS = s || 0;
+    let slot = currS <= HAZARD_FIRST_S - 260 ? 0 : Math.max(0, Math.floor((currS - HAZARD_FIRST_S) / HAZARD_STEP) - 1);
+    let hazard = this.getShoulderHazardBySlot(slot);
+    while (hazard.hazardS < currS - 12) hazard = this.getShoulderHazardBySlot(++slot);
+    out.slot = hazard.slot;
+    out.hazardS = hazard.hazardS;
+    out.distToHazard = hazard.hazardS - currS;
+    out.d = hazard.d;
+    out.length = hazard.length;
+    out.width = hazard.width;
+    return out;
+  }
+}
