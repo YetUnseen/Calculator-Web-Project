@@ -1,0 +1,167 @@
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { clamp, damp } from '../core/math';
+import type { HighwayPlayer } from '../sim/player';
+import type { Signal } from '../sim/types';
+import type { PlayerCar } from '../vehicles/PlayerCar';
+import type { World } from '../world/World';
+
+export const CAMERA_NAMES = ['Chase', 'Far Chase', 'Interior', 'Hood'];
+export const CAMERA_INTERIOR = 2;
+const CAMERA_FAR_CHASE = 1;
+const CAMERA_HOOD = 3;
+
+// On a tall phone screen a fixed vertical angle would leave a narrow slit, so the view is widened
+// until at least this much of the road shows from side to side
+const MIN_HORIZONTAL_FOV = 44;
+const MAX_VERTICAL_FOV = 84;
+
+export interface Seat {
+  y: number;
+  z: number;
+  pitchDeg: number;
+  fov: number;
+}
+
+/** Places the camera for each view: behind the car, in the driver's seat or over the bonnet. */
+export class CameraRig {
+  shake = 0;
+  /** How far the camera went since the last frame, not counting re-centring of the world. */
+  readonly moved = new Vector3();
+  readonly velocity = new Vector3();
+  private readonly position = new Vector3();
+  private readonly target = new Vector3();
+  private readonly from = new Vector3();
+  private readonly to = new Vector3();
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly last = new Vector3();
+  private fov = 52;
+  private glance = 0;
+  private time = 0;
+  private lean = 0;
+
+  constructor(readonly camera: PerspectiveCamera, private readonly world: World) {}
+
+  addShake(amount: number) {
+    this.shake = Math.max(this.shake, amount);
+  }
+
+  /** @param lift how far to move the picture up, as a share of the height, to leave room for controls at the bottom */
+  setFrame(width: number, height: number, lift: number) {
+    const { camera } = this;
+    camera.aspect = width / height;
+    if (lift > 0) camera.setViewOffset(width, height, 0, height * lift, width, height);
+    else camera.clearViewOffset();
+  }
+
+  /** @param snap jump into place instead of gliding, after changing view or restarting */
+  update(dt: number, mode: number, player: HighwayPlayer, car: PlayerCar, seat: Seat, signal: Signal, snap: boolean) {
+    const { shift } = this.world;
+    this.position.sub(shift);
+    this.target.sub(shift);
+    this.last.sub(shift);
+    this.time += dt;
+    const { view } = player;
+    const speedShare = clamp(view.speed / Math.max(40, player.maxSpeedMs), 0, 1);
+    let fov: number;
+    this.up.set(0, 1, 0);
+    if (mode === CAMERA_INTERIOR) {
+      fov = seat.fov * 0.86 + speedShare * 5;
+      this.sit(dt, player, car, seat, signal, snap);
+    } else if (mode === CAMERA_HOOD) {
+      fov = 58 + speedShare * 12;
+      this.rideOnBonnet(car);
+    } else {
+      fov = 48 + speedShare * 17;
+      this.follow(dt, player, car, mode === CAMERA_FAR_CHASE, snap);
+    }
+    this.fov += (fov - this.fov) * (snap ? 1 : damp(4.5, dt));
+
+    // Road noise, and the jolt of a collision
+    const rumble = speedShare * speedShare * (mode === CAMERA_INTERIOR ? 0.0012 : 0.0055);
+    const t = this.time;
+    const jx = Math.sin(t * 31) * 0.6 + Math.sin(t * 47.3) * 0.4, jy = Math.sin(t * 37.7) * 0.6 + Math.sin(t * 58.1) * 0.4;
+    const kick = this.shake * (mode === CAMERA_INTERIOR ? 0.25 : 1);
+    const { camera } = this;
+    camera.position.copy(this.position);
+    camera.position.x += jx * rumble + (Math.random() - 0.5) * kick;
+    camera.position.y += jy * rumble + (Math.random() - 0.5) * kick * 0.7;
+    camera.up.copy(this.up);
+    camera.lookAt(this.target);
+    this.shake = this.shake > 0.002 ? this.shake * Math.exp(-6.9 * dt) : 0;
+    this.applyFov(mode);
+    camera.updateMatrixWorld();
+
+    this.moved.subVectors(this.position, this.last);
+    if (snap || this.moved.length() > 40) this.moved.set(0, 0, 0);
+    this.last.copy(this.position);
+    if (dt > 0) this.velocity.copy(this.moved).divideScalar(dt);
+  }
+
+  private applyFov(mode: number) {
+    const { camera } = this;
+    let { fov } = this;
+    if (camera.aspect < 1) {
+      const needed = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(MIN_HORIZONTAL_FOV) / 2) / camera.aspect));
+      fov = clamp(needed + this.fov - 52, fov, MAX_VERTICAL_FOV);
+    }
+    camera.fov = fov;
+    camera.near = mode === CAMERA_INTERIOR ? 0.06 : 0.3;
+    camera.updateProjectionMatrix();
+  }
+
+  private sit(dt: number, { view }: HighwayPlayer, car: PlayerCar, seat: Seat, signal: Signal, snap: boolean) {
+    const { eye } = car.cockpit!;
+    const look = clamp(view.steer * 0.1 + (signal === 1 ? 0.09 : signal === -1 ? -0.09 : 0), -0.2, 0.2);
+    this.glance += (look - this.glance) * (snap ? 1 : damp(6, dt));
+    // The head is pushed about by the car's movements, and looks into bends
+    this.position.set(eye.x - view.roll * 0.22, eye.y + seat.y * 0.6 - view.pitch * 0.12, eye.z + seat.z + clamp(view.camSurgeZ * 0.16, -0.08, 0.08));
+    const pitch = MathUtils.degToRad(seat.pitchDeg - 5.5) + view.pitch * 0.3;
+    this.target.set(this.position.x + Math.sin(this.glance) * 10, this.position.y + Math.tan(pitch) * 10, this.position.z - Math.cos(this.glance) * 10);
+    this.position.applyMatrix4(car.body);
+    this.target.applyMatrix4(car.body);
+    this.up.setFromMatrixColumn(car.body, 1);
+  }
+
+  private rideOnBonnet(car: PlayerCar) {
+    const { lines } = car.model;
+    const t = lines.body.shape.cabin[0];
+    const truck = lines.body.length > lines.body.z1 - lines.body.z0 + 1;
+    this.position.set(0, lines.top(t) + (truck ? 0.6 : 0.2), lines.z(t) - (truck ? 0.1 : 0.12)).applyMatrix4(car.body);
+    this.target.set(0, lines.top(t) - 1.1, lines.z(t) - 30).applyMatrix4(car.body);
+    this.up.setFromMatrixColumn(car.body, 1);
+  }
+
+  private follow(dt: number, { view }: HighwayPlayer, car: PlayerCar, far: boolean, snap: boolean) {
+    const { shape } = car;
+    const long = Math.max(0, shape.length - 4.8), high = Math.max(0, shape.height - 1.5);
+    const back = (far ? 9.6 + long * 0.8 : 6.1 + long * 0.7) + view.camSurgeZ * 1.1;
+    const up = far ? 2.9 + high * 1.1 : 1.95 + high * 1.02;
+    // Follows where the car is going, so a slide shows from the outside
+    const swing = Math.sin(view.course);
+    const strand = this.world.network.current;
+    this.world.toScene(strand, view.s - back, view.d * 0.985 - swing * back * 0.42, up, this.from);
+    this.world.toScene(strand, view.s + 14, view.d * 0.985 + swing * 5, 0.95 + high * 0.5, this.to);
+    this.from.y += view.heaveY * 0.4;
+    if (snap) {
+      this.position.copy(this.from);
+      this.target.copy(this.to);
+    } else {
+      // Only the sideways and vertical part lags behind; along the road the camera keeps its distance
+      const f = strand.path.frame(view.s - back);
+      const ax = Math.sin(f.heading), az = -Math.cos(f.heading);
+      for (const [now, goal, rate] of [[this.position, this.from, 9], [this.target, this.to, 11]] as const) {
+        const k = damp(rate, dt);
+        const dx = goal.x - now.x, dy = goal.y - now.y, dz = goal.z - now.z;
+        const along = dx * ax + dz * az;
+        now.x += along * ax + (dx - along * ax) * k;
+        now.z += along * az + (dz - along * az) * k;
+        now.y += dy * k;
+      }
+    }
+    // Leans a little into bends
+    const lean = clamp(strand.path.bank(view.s) * 0.5 - view.steer * 0.012, -0.05, 0.05);
+    this.lean += (lean - this.lean) * (snap ? 1 : damp(3, dt));
+    const f = strand.path.frame(view.s);
+    this.up.set(Math.cos(f.heading) * this.lean, 1, Math.sin(f.heading) * this.lean).normalize();
+  }
+}

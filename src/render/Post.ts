@@ -179,8 +179,9 @@ export class Post {
       const pass = this.occlusion = new N8AOPostPass(scene, camera, width, height);
       Object.assign(pass.configuration, {
         aoRadius: 1.9, distanceFalloff: 0.7, intensity: 2.4, halfRes: tier.ambientOcclusion === 'half',
-        aoSamples: 16, denoiseSamples: 6, denoiseRadius: 10, gammaCorrection: false
+        aoSamples: 16, denoiseSamples: 6, denoiseRadius: 10, gammaCorrection: false, transparencyAware: false
       });
+      (pass as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
       composer.addPass(pass);
     }
     if (tier.motionBlur) {

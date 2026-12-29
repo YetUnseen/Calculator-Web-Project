@@ -1,0 +1,383 @@
+import { Color, Matrix4, Quaternion, Euler, Vector3, type Scene } from 'three';
+import { clamp, lerp, smoothstep } from '../core/math';
+import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
+import { Glares, GroundPatches } from '../render/Glow';
+import type { HighwayTraffic } from '../sim/traffic';
+import type { HazardInfo, Npc, RoadBounds } from '../sim/types';
+import { shared } from '../render/shared';
+import { CHUNK_LENGTH } from '../world/RoadChunk';
+import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
+import type { World } from '../world/World';
+import { addWheels, Fleet, type Lights } from './Fleet';
+import { bodyOf, type Body } from './shapes';
+
+const BEHIND = -140;
+const AHEAD = 620;
+/** Radius of a turn into a side street. */
+const TURN = 11;
+const ONCOMING_AHEAD = 950;
+const ONCOMING_COUNT = 20;
+/** Metres per second in each lane of the other direction, from the median outwards. */
+const ONCOMING_SPEEDS = [35, 30.5, 25.5];
+const PAINTS = [0xf4f6f7, 0xdfe3e6, 0x17191c, 0x2b3036, 0x8d969d, 0x5b646b, 0x9f1d1d, 0x1d3f86, 0x274b3c, 0x7a5a3a, 0xc8b48a];
+const ONCOMING_TYPES: ArchetypeId[] = [
+  'sedan', 'sedan', 'hatchback', 'hatchback', 'suv', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'sport_suv', 'gt_v8'
+];
+
+/** A car that is only there to be seen. */
+interface Extra {
+  strand: Strand;
+  type: ArchetypeId;
+  s: number;
+  d: number;
+  v: number;
+  yaw: number;
+  /** 1 with us, -1 against us. */
+  way: 1 | -1;
+  paint: Color;
+  seed: number;
+  roll: number;
+  /** Its lane. */
+  lane: number;
+  /** Metres driven since it began to turn off. */
+  away: number;
+}
+
+interface Shown {
+  npc: Npc;
+  roll: number;
+  brake: number;
+  seed: number;
+  frame: number;
+  paint: Color;
+}
+
+const ground = new Matrix4();
+const body = new Matrix4();
+const tilt = new Matrix4();
+const patch = new Matrix4();
+const point = new Vector3();
+const turn = new Quaternion();
+const euler = new Euler(0, 0, 0, 'YXZ');
+const size = new Vector3();
+const HUB = new Color(0xb9c0c6);
+const lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
+
+/** Everything the lamps and the body of a car do to the road and the air around it. */
+export class CarGlow {
+  readonly shade = new GroundPatches(96, 'shade');
+  readonly light = new GroundPatches(72, 'light');
+  readonly glares = new Glares(360);
+
+  constructor(scene: Scene) {
+    scene.add(this.shade.mesh, this.light.mesh, this.glares.mesh);
+  }
+
+  begin() {
+    this.shade.begin();
+    this.light.begin();
+    this.glares.begin();
+  }
+
+  end() {
+    this.shade.end();
+    this.light.end();
+    this.glares.end();
+  }
+
+  /** @param dark 0 to 1: how much of the light comes from above */
+  underneath(at: Matrix4, { width, length }: Body, dark: number) {
+    patch.compose(point.set(0, 0.012, 0), turn.identity(), size.set(width * 0.66, 1, length * 0.55));
+    this.shade.add(patch.premultiply(at), 0.004, 0.005, 0.007, dark);
+  }
+
+  beams(at: Matrix4, shape: Body, power: number) {
+    const long = 15, wide = 6.4;
+    patch.compose(point.set(0, 0.03, shape.z0 - long * 0.96), turn.identity(), size.set(wide, 1, long));
+    this.light.add(patch.premultiply(at), power, power * 0.92, power * 0.78, 1);
+  }
+
+  /** Halos of the lamps that point at the camera. */
+  lamps(at: Matrix4, shape: Body, state: Lights, eye: Vector3, night: number) {
+    const e = at.elements;
+    const dx = eye.x - e[12], dy = eye.y - e[13], dz = eye.z - e[14];
+    const dist = Math.hypot(dx, dy, dz) || 1;
+    // The body's z axis points backwards
+    const behind = (dx * e[8] + dy * e[9] + dz * e[10]) / dist;
+    const lampX = shape.width * 0.37;
+    if (behind < -0.15 && state.on > 0.02) {
+      const facing = Math.pow(-behind, 3);
+      const k = state.on * facing * (0.35 + night * 1.9);
+      const y = shape.shape.headAt * shape.height;
+      for (const side of [-1, 1]) {
+        point.set(side * lampX, y, shape.z0 - 0.04).applyMatrix4(at);
+        this.glares.add(point, 0.62, k * 1.3, k * 1.22, k * 1.05);
+      }
+    }
+    const rearZ = shape.length / 2 + 0.05;
+    if (behind > 0.1) {
+      const truck = shape.length > shape.z1 - shape.z0 + 1;
+      const y = truck ? 0.9 : shape.shape.tailAt * shape.height;
+      const k = behind * (state.brake * (0.55 + night * 0.7) + state.on * night * 0.2);
+      if (k > 0.02) {
+        for (const side of [-1, 1]) {
+          point.set(side * lampX, y, rearZ).applyMatrix4(at);
+          this.glares.add(point, 0.42 + state.brake * 0.1, k * 1.6, k * 0.05, k * 0.03);
+        }
+      }
+    }
+    for (const side of [-1, 1]) {
+      const lit = side < 0 ? state.left : state.right;
+      if (lit <= 0) continue;
+      const rear = behind > 0;
+      point.set(side * shape.width * 0.45, (rear ? shape.shape.tailAt : shape.shape.headAt) * shape.height * (shape.height > 2.6 ? 0.8 : 1), rear ? rearZ : shape.z0 - 0.04).applyMatrix4(at);
+      const k = lit * Math.abs(behind) * (0.5 + night * 0.6);
+      this.glares.add(point, 0.4, k * 1.3, k * 0.52, k * 0.04);
+    }
+  }
+
+  /** The red and blue sweep of a police car. */
+  beacon(at: Matrix4, shape: Body, time: number, night: number) {
+    for (const side of [-1, 1]) {
+      const c = (time * 1.55 + (side > 0 ? 0.5 : 0)) % 1;
+      if (c > 0.42 || (c * 9) % 1 < 0.35) continue;
+      const red = side < 0;
+      point.set(side * 0.36, shape.height + 0.14, 0.1).applyMatrix4(at);
+      this.glares.add(point, 1.1, red ? 2.6 : 0.12, red ? 0.1 : 0.4, red ? 0.06 : 3);
+      const k = 0.05 + night * 0.3;
+      patch.compose(point.set(side * 3.4, 0.05, 0), turn.identity(), size.set(5.5, 1, 6));
+      this.light.add(patch.premultiply(at), red ? k : 0.01, 0.01, red ? 0.01 : k * 1.4, 0);
+    }
+  }
+}
+
+/** Draws the simulated traffic, and cars that are just for show: the other direction, and those going another way. */
+export class TrafficView {
+  /** Cars near the player, as they were last drawn, for effects that need to know. */
+  readonly near: { matrix: Matrix4; body: Body; speed: number; ahead: number }[] = [];
+  private readonly shown = new Map<number, Shown>();
+  private readonly oncoming: Extra[] = [];
+  private readonly ghosts: Extra[] = [];
+  private readonly hazard = {} as HazardInfo;
+  private readonly bounds = {} as RoadBounds;
+  private strand: Strand | null = null;
+  private frame = 0;
+  private nearCount = 0;
+  private readonly laneTail = [0, 0, 0];
+
+  constructor(private readonly world: World, private readonly fleet: Fleet, private readonly glow: CarGlow, private readonly traffic: HighwayTraffic) {}
+
+  reset() {
+    this.shown.clear();
+    this.oncoming.length = 0;
+    this.ghosts.length = 0;
+    this.strand = null;
+  }
+
+  /** The kinds of car that can turn up, so that they can be made before the drive starts. */
+  static readonly types: ArchetypeId[] = [
+    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
+  ];
+
+  /** @param headlights how strongly other drivers' lamps shine in this weather */
+  update(dt: number, alpha: number, playerS: number, headlights: number, night: number, eye: Vector3) {
+    const { current } = this.world.network;
+    if (this.strand !== current) this.changeRoad(current, playerS);
+    this.frame++;
+    this.nearCount = 0;
+    this.drawTraffic(dt, alpha, playerS, headlights, night, eye);
+    this.driveGhosts(dt, playerS, headlights, night, eye);
+    this.driveOncoming(dt, playerS, headlights, night, eye);
+    this.drawHazard(playerS, headlights, night, eye);
+    this.near.length = this.nearCount;
+  }
+
+  /** The player took an exit: whoever stayed on the highway carries on there. */
+  private changeRoad(current: Strand, playerS: number) {
+    const before = this.strand;
+    this.strand = current;
+    if (!before || current.parent !== before) return;
+    const { vehicles } = this.traffic;
+    for (let i = vehicles.length - 1; i >= 0; i--) {
+      const npc = vehicles[i];
+      if (npc.d > 6.4 && npc.exitingState !== 'NONE') continue;
+      this.toGhost(npc, before);
+      this.traffic.removeNPCAt(i);
+      this.shown.delete(npc.id);
+    }
+    void playerS;
+  }
+
+  private toGhost(npc: Npc, strand: Strand) {
+    const entry = this.shown.get(npc.id);
+    this.ghosts.push({
+      strand, type: npc.typeKey, s: npc.s, d: npc.d, v: npc.v, yaw: npc.yaw, way: 1, paint: entry?.paint ?? new Color(npc.paint),
+      seed: entry?.seed ?? 0.4, roll: entry?.roll ?? 0, lane: 0, away: 0
+    });
+  }
+
+  private drawTraffic(dt: number, alpha: number, playerS: number, headlights: number, night: number, eye: Vector3) {
+    const { vehicles, simTime } = this.traffic;
+    const strand = this.strand as Strand;
+    const blinkOn = Math.floor(simTime * 2.7) % 2 === 0;
+    for (const npc of vehicles) {
+      const s = lerp(npc.prevS, npc.s, alpha);
+      let entry = this.shown.get(npc.id);
+      if (!entry) {
+        entry = { npc, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: new Color(npc.paint) };
+        this.shown.set(npc.id, entry);
+      }
+      entry.frame = this.frame;
+      if (s - playerS < BEHIND || s - playerS > AHEAD) continue;
+
+      const braking = npc.braking || npc.glareFlashTimer > 0.58;
+      entry.brake = clamp(entry.brake + (braking ? dt * 14 : -dt * 8), 0, 1);
+      const hazards = npc.hazardFlashTimer > 0 || (npc.laneState === 'KEEP'
+        && (npc.collisionTimer > 0 || npc.accel < -4.5 || npc.glareFlashTimer > 0));
+      let lit = blinkOn;
+      if (npc.glareFlashTimer > 0) lit = Math.floor(simTime * 5.2) % 2 === 0;
+      else if (npc.hazardFlashTimer > 0) lit = Math.floor(simTime * 4.2) % 2 === 0;
+      const signal = hazards ? 2 : npc.blinkerDir;
+      const thanks = npc.courtesyFlashTimer > 0 && Math.floor(simTime * 8) % 2 === 0;
+      lights.brake = entry.brake;
+      lights.on = thanks ? Math.max(headlights, 0.95) : headlights;
+      lights.left = lit && (signal === -1 || signal === 2) ? 1 : 0;
+      lights.right = lit && (signal === 1 || signal === 2) ? 1 : 0;
+      lights.beacon = npc.code3Active ? 1 : 0;
+
+      entry.roll += (npc.v * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
+      this.world.carMatrix(strand, s, lerp(npc.prevD, npc.d, alpha), lerp(npc.prevYaw, npc.yaw, alpha), ground);
+      this.draw(npc.typeKey, entry.paint, entry.seed, entry.roll, npc.steerAngle, npc.v, clamp(npc.accel * 0.009, -0.032, 0.026), npc.roll, night, eye, s - playerS);
+    }
+    for (const [id, entry] of this.shown) {
+      if (entry.frame === this.frame) continue;
+      this.shown.delete(id);
+      const { npc } = entry;
+      if (npc.exitedExitS === null || npc.d < 7) continue;
+      const ramp = this.world.network.strands.find(({ visit }) => visit && Math.abs(visit.exitS - (npc.exitedExitS as number)) < 5);
+      if (ramp && ramp !== strand) {
+        this.shown.set(id, entry);
+        this.toGhost(npc, ramp);
+        this.shown.delete(id);
+      }
+    }
+  }
+
+  private driveGhosts(dt: number, playerS: number, headlights: number, night: number, eye: Vector3) {
+    const { ghosts, world } = this;
+    for (let i = ghosts.length - 1; i >= 0; i--) {
+      const car = ghosts[i];
+      car.s += car.v * dt;
+      if (car.s > car.strand.to - 30 || car.s < playerS - 420 || !world.network.strands.includes(car.strand)) {
+        ghosts.splice(i, 1);
+        continue;
+      }
+      const b = car.strand.route.getRoadBounds(car.s, this.bounds);
+      const d = clamp(car.d, b.shoulderLeftD + 1.4, Math.max(b.shoulderLeftD + 1.4, b.shoulderRightD - 1.4));
+      const step = (d - car.d) * Math.min(1, dt * 1.4);
+      car.d += step;
+      car.yaw = dt > 0 ? lerp(car.yaw, Math.atan2(step / dt, Math.max(car.v, 4)), Math.min(1, dt * 4)) : car.yaw;
+      this.drawExtra(car, dt, headlights, night, eye, playerS);
+    }
+  }
+
+  private driveOncoming(dt: number, playerS: number, headlights: number, night: number, eye: Vector3) {
+    const { oncoming, world } = this;
+    const strand = this.strand as Strand;
+    const fresh = oncoming.length === 0;
+    this.laneTail.fill(playerS + (fresh ? -60 : ONCOMING_AHEAD - 260));
+    for (const car of oncoming) if (car.strand === strand) this.laneTail[car.lane] = Math.max(this.laneTail[car.lane], car.s);
+    while (oncoming.length < ONCOMING_COUNT) {
+      const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
+      const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
+      const s = this.laneTail[lane] + 38 + Math.random() ** 2 * 190;
+      this.laneTail[lane] = s;
+      oncoming.push({
+        strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
+        paint: new Color(type === 'taxi' ? 0xf5b400 : PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
+      });
+    }
+    for (let i = oncoming.length - 1; i >= 0; i--) {
+      const car = oncoming[i];
+      const zone = car.strand.route.getZoneInfo(car.s).zone;
+      const town = zone === 'city' || zone === 'ramp_out';
+      const corner = this.lastCorner(car.strand);
+      if (car.s < corner + TURN + 60 || car.away > 0) {
+        this.turnOff(car, corner, dt);
+      } else car.s -= car.v * (town ? 0.52 : 1) * dt;
+      const gone = car.s < playerS + BEHIND || car.d < -75 || !world.network.strands.includes(car.strand);
+      if (gone) {
+        oncoming.splice(i, 1);
+        continue;
+      }
+      if (car.s > playerS + ONCOMING_AHEAD || car.s > car.strand.to - 20) continue;
+      this.drawExtra(car, dt, headlights, night, eye, playerS);
+    }
+  }
+
+  /** Where the other direction leaves a town, by the first street that crosses ours: beyond it there is only the ramp. */
+  private lastCorner({ visit }: Strand) {
+    if (!visit) return -Infinity;
+    return Math.ceil((visit.rampInEndS + 14) / CHUNK_LENGTH - 0.5) * CHUNK_LENGTH + CHUNK_LENGTH / 2;
+  }
+
+  private turnOff(car: Extra, corner: number, dt: number) {
+    const before = corner + TURN - car.s;
+    if (car.away === 0) car.s -= Math.min(car.v * 0.52, 8 + Math.max(0, -before) * 0.18) * dt;
+    if (car.away === 0 && before < 0) return;
+    const start = OPPOSING_LANES[car.lane];
+    car.away += 8 * dt;
+    const angle = Math.min(Math.PI / 2, car.away / TURN);
+    car.s = corner + TURN * (1 - Math.sin(angle));
+    car.d = start - TURN * (1 - Math.cos(angle)) - Math.max(0, car.away - (TURN * Math.PI) / 2);
+    car.yaw = Math.PI + angle;
+  }
+
+  private drawExtra(car: Extra, dt: number, headlights: number, night: number, eye: Vector3, playerS: number) {
+    car.roll += (car.v * dt) / ARCHETYPES[car.type].wheelRadius;
+    lights.brake = lights.left = lights.right = lights.beacon = 0;
+    lights.on = headlights;
+    this.world.carMatrix(car.strand, car.s, car.d, car.yaw, ground);
+    this.draw(car.type, car.paint, car.seed, car.roll, 0, car.v, 0, 0, night, eye, car.s - playerS);
+  }
+
+  /** A broken-down car on the hard shoulder. */
+  private drawHazard(playerS: number, headlights: number, night: number, eye: Vector3) {
+    const strand = this.strand as Strand;
+    const hazard = strand.features.getShoulderHazardInfo(playerS, this.hazard);
+    if (hazard.distToHazard > AHEAD) return;
+    const lit = Math.floor(this.traffic.simTime * 2.7) % 2 === 0;
+    lights.brake = lights.beacon = 0;
+    lights.on = headlights * 0.6;
+    lights.left = lights.right = lit ? 1 : 0;
+    const type: ArchetypeId = (['sedan', 'wagon', 'hatchback', 'suv'] as const)[hazard.slot % 4];
+    this.world.carMatrix(strand, hazard.hazardS, hazard.d, 0.03, ground);
+    this.draw(type, HAZARD_PAINTS[hazard.slot % 3], 0.3, 0, 0.12, 0, 0, 0.018, night, eye, hazard.distToHazard);
+  }
+
+  private draw(
+    id: ArchetypeId, paint: Color, seed: number, roll: number, steer: number, speed: number, pitch: number, lean: number, night: number,
+    eye: Vector3, ahead: number
+  ) {
+    const { fleet, glow } = this;
+    const shape = bodyOf(id);
+    tilt.compose(point.set(0, Math.sin(this.traffic.simTime * (5 + seed * 3) + seed * 9) * 0.0035 * smoothstep(5, 25, speed), 0), turn.setFromEuler(euler.set(pitch, 0, lean)), size.set(1, 1, 1));
+    body.multiplyMatrices(ground, tilt);
+    fleet.get(id).add(body, paint, lights, seed);
+    addWheels(fleet.wheels, id, ground, roll, steer, smoothstep(4, 14, speed), HUB);
+    if (ahead < 260) glow.underneath(ground, shape, 0.8);
+    if (lights.on > 0.4 && ahead < 420) glow.beams(ground, shape, lights.on * (0.012 + night * 0.075));
+    glow.lamps(body, shape, lights, eye, night);
+    if (lights.beacon > 0) glow.beacon(body, shape, shared.uTime.value, night);
+    if (Math.abs(ahead) < 70) {
+      const slot = this.near[this.nearCount] ??= { matrix: new Matrix4(), body: shape, speed: 0, ahead: 0 };
+      this.nearCount++;
+      slot.matrix.copy(body);
+      slot.body = shape;
+      slot.speed = speed;
+      slot.ahead = ahead;
+    }
+  }
+}
+
+const HAZARD_PAINTS = [new Color(0x7c8790), new Color(0x7a1f1f), new Color(0xd9dcd8)];

@@ -24,6 +24,12 @@ export const shared = {
   uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new Vector4()) },
   uLampCount: { value: 0 },
   uLampColor: { value: new Color(1, 0.72, 0.42) },
+  /** The player's headlights: where they are (and how strong), and the way they point. */
+  uBeam: { value: new Vector4(0, 0, 0, 0) },
+  uBeamAhead: { value: new Vector3(0, 0, -1) },
+  uBeamRight: { value: new Vector3(1, 0, 0) },
+  /** 0 dipped, 1 full beam. */
+  uBeamHigh: { value: 0 },
   /** The picture from the frame before, with distances in alpha, for reflections in wet roads. */
   uLastFrame: { value: null as Texture | null },
   uLastMatrix: { value: new Matrix4() },
@@ -78,6 +84,22 @@ const LAMP_LOOP = (diffuse: number) => /* glsl */`
     RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
   }
   reflectedLight.directDiffuse=mix(keepDiffuse,reflectedLight.directDiffuse,${diffuse.toFixed(2)});
+  if(uBeam.w>0.){
+    vec3 v=vWorld-uBeam.xyz; float z=dot(v,uBeamAhead);
+    if(z>.4&&z<230.){
+      float x=dot(v,uBeamRight)/z, y=dot(v,cross(uBeamRight,uBeamAhead))/z;
+      // Dipped beams have a sharp upper edge that rises towards the verge
+      float edge=-.012+max(x,0.)*.1; float under=smoothstep(edge+.02,edge-.012,y);
+      float dipped=under*exp(-x*x*5.5)*(exp(y*7.)*1.15+2.4*exp(-x*x*34.-pow((y-edge+.03)/.034,2.)));
+      float full=exp(-x*x*9.)*exp(-pow((y-.004)/.11,2.))*1.7+2.6*exp(-x*x*70.-pow(y/.045,2.));
+      float k=mix(dipped,dipped*.8+full,uBeamHigh);
+      vec3 l=-normalize(v); float d2=dot(v,v);
+      directLight.direction=normalize((viewMatrix*vec4(l,0.)).xyz);
+      directLight.color=vec3(1.,.95,.86)*(uBeam.w*k*900./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z));
+      directLight.visible=true;
+      RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+    }
+  }
 }
 #endif
 `;
@@ -103,7 +125,7 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
         uniform float uTime, uNight, uWet, uSnow;
-        uniform vec3 uOrigin, uLampColor;
+        uniform vec3 uOrigin, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
         uniform vec4 uLamps[${MAX_LAMPS}];
         uniform int uLampCount;
         ${SKY_GLSL}${FOG_GLSL}
