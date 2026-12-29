@@ -188,8 +188,10 @@ export class Game {
     const modal = modals[next];
     const resume = byId('btn-resume');
     const waits = next === 'crashed' && this.crashedFor < CRASH_SCREEN_DELAY;
-    if (modal && !waits) modal.open(next === 'paused' && resume.offsetParent ? resume : undefined);
+    const first = next === 'garage' ? document.querySelector<HTMLElement>('.car-row.shown') : next === 'paused' ? resume : null;
+    if (modal && !waits) modal.open(first?.offsetParent ? first : undefined);
 
+    this.placeMirror();
     this.updateRunning();
     this.syncSettings();
   }
@@ -327,7 +329,8 @@ export class Game {
 
   private get showsHudMirror() {
     const { camera, mirror } = this.economy.settings;
-    return mirror && camera !== CAMERA_INTERIOR;
+    // The frame around it belongs to the display, which is away while a menu is open
+    return mirror && camera !== CAMERA_INTERIOR && (this.state === 'driving' || this.state === 'locked');
   }
 
   private placeMirror() {

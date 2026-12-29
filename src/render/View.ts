@@ -316,7 +316,7 @@ export class View {
     // Tyre smoke
     const slip = Math.max(Math.abs(player.lateralSlip) - 0.55, (player.chassis.wheelspin - 0.35) * 1.4, player.crashed ? 0.8 : 0, (player.chassis.lockup - 0.3) * 1.5);
     if (dry && slip > 0 && Math.abs(view.speed) > 1.5) {
-      this.smokeDue += dt * (30 + 50 * Math.min(1, slip));
+      this.smokeDue += dt * (18 + 34 * Math.min(1, slip));
       while (this.smokeDue > 1) {
         this.smokeDue--;
         const side = Math.random() < 0.5 ? -1 : 1;

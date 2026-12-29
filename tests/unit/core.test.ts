@@ -6,7 +6,7 @@ import { ACTIONS } from '../../src/input/actions';
 import { shapeStick } from '../../src/input/Gamepad';
 import { parseYouTubeInput } from '../../src/radio/youtubeLink';
 
-function countSteps(fps, seconds) {
+function countSteps(fps: number, seconds: number) {
   let steps = 0;
   const loop = new GameLoop({ step: () => steps++, frame: () => {} });
   loop.running = true;
@@ -40,7 +40,7 @@ test('a resting stick is centred and a full one is full', () => {
   assert.ok(shapeStick(0.5) > 0.2 && shapeStick(0.5) < 0.5);
 });
 
-function type(keys) {
+function type(keys: string) {
   const calculator = new Calculator();
   let opened = false;
   for (const key of keys.split(' ')) opened = calculator.press(key) || opened;
@@ -63,8 +63,8 @@ test('only the passcode opens the game', () => {
 });
 
 test('radio links are recognised, and nothing but YouTube is', () => {
-  assert.equal(parseYouTubeInput('https://youtu.be/dQw4w9WgXcQ').videoId, 'dQw4w9WgXcQ');
-  assert.equal(parseYouTubeInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ').videoId, 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeInput('https://youtu.be/dQw4w9WgXcQ')?.videoId, 'dQw4w9WgXcQ');
+  assert.equal(parseYouTubeInput('https://www.youtube.com/watch?v=dQw4w9WgXcQ')?.videoId, 'dQw4w9WgXcQ');
   assert.equal(parseYouTubeInput('https://example.com/watch?v=dQw4w9WgXcQ'), null);
   assert.equal(parseYouTubeInput(''), null);
 });

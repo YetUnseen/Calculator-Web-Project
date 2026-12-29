@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const AT_ONCE = 3;
+/** Pages open at once. Tests draw without a graphics card, which keeps a whole processor busy per page. */
+const AT_ONCE = Number(process.env.AT_ONCE) || 2;
+const PATIENCE = 90000;
 
 const server = createServer(async (request, response) => {
   const path = normalize(new URL(request.url, 'http://x').pathname);
@@ -92,6 +94,7 @@ check('loses, restarts, and restarts from every state', async (page) => {
   await skip(page, 5, { throttle: 1 });
   for (let round = 1; round <= 3; round++) {
     await crash(page);
+    await page.locator('#btn-crash-restart').waitFor();
     const wonTruck = await page.locator('#btn-crash-drive-truck').isVisible();
     assert.equal(wonTruck, round === 3);
     await page.locator('#btn-crash-restart').click();
@@ -120,13 +123,15 @@ check('buys a car, upgrades it and drives every car', async (page) => {
   await unlock(page);
   await game(page, 'g => { g.economy.state.bank = 1e7; }');
   await page.keyboard.press('g');
-  const ids = await page.locator('#garage-cars-grid [data-key], .car-shop-grid [data-key]')
+  const ids = await page.locator('#garage-cars-grid [data-key]')
     .evaluateAll((items) => [...new Set(items.map((item) => item.dataset.key))]);
   assert.ok(ids.length >= 17, `${ids.length} cars`);
   for (const id of ids) {
-    const button = page.locator(`[data-key="${id}"]`).first();
-    if (await button.isDisabled()) continue;
-    await button.click();
+    await page.locator(`#garage-cars-grid [data-key="${id}"]`).click();
+    if (await game(page, 'g => g.economy.state.activeCarId') === id) continue;
+    // A car that is not owned is only shown until it is bought
+    assert.equal(await game(page, `g => g.economy.isOwned('${id}')`), false);
+    await page.locator('#btn-garage-take').click();
     assert.equal(await game(page, 'g => g.economy.state.activeCarId'), id);
   }
   await page.locator('[data-shop-tab]').nth(1).click();
@@ -162,7 +167,7 @@ check('drives through a city and back', async (page) => {
     drive.input.throttle = 0.5;
     for (let i = 0; i < 60 * 240; i++) {
       traffic.vehicles.length = 0;
-      const { route } = g.view.env;
+      const { route } = g.view;
       const b = route.getRoadBounds(player.s, {});
       if (drive.zone.zone === 'highway') player.d = route.findNextExit(player.s - 25).exitS - player.s < 60 ? 8 : 1.85;
       else player.d = (b.minD + b.maxD) / 2;
@@ -304,9 +309,9 @@ async function runNext() {
   const next = chosen.shift();
   if (!next) return;
   const { name, run, options: { allow, ...contextOptions } } = next;
-  const context = await browser.newContext({ viewport: { width: 800, height: 450 }, ...contextOptions });
+  const context = await browser.newContext({ viewport: { width: 640, height: 400 }, ...contextOptions });
   const page = await context.newPage();
-  page.setDefaultTimeout(25000);
+  page.setDefaultTimeout(PATIENCE);
   const complaints = [];
   page.on('pageerror', (error) => complaints.push(error.stack));
   page.on('console', (message) => {

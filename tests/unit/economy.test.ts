@@ -61,6 +61,6 @@ test('the secret truck is only won by crashing three times in a row', () => {
   const economy = make(1e6);
   assert.equal(economy.buyCar(SECRET_TRUCK_ID).ok, false);
   for (let i = 0; i < 2; i++) assert.equal(economy.recordCrash().unlockedCar, null);
-  assert.equal(economy.recordCrash().unlockedCar.id, SECRET_TRUCK_ID);
+  assert.equal(economy.recordCrash().unlockedCar?.id, SECRET_TRUCK_ID);
   assert.equal(economy.recordCrash().unlockedCar, null);
 });

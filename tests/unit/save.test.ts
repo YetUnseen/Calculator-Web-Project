@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SaveFile, STORAGE_KEY, createDefaultState, migrateSave } from '../../src/save/saveData';
 
-function memory(entries = {}) {
+function memory(entries: Record<string, string> = {}) {
   const data = new Map(Object.entries(entries));
-  return { data, getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  return Object.assign({
+    getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value)
+  } as Storage, { data });
 }
 
 test('a save comes back the way it was stored', () => {
@@ -59,7 +61,7 @@ test('an unreadable save is set aside, not lost', () => {
 });
 
 test('blocked or full storage does not stop the game', () => {
-  const broken = { getItem() { throw new Error('no'); }, setItem() { throw new Error('full'); } };
+  const broken = { getItem() { throw new Error('no'); }, setItem() { throw new Error('full'); } } as unknown as Storage;
   assert.deepEqual(new SaveFile(broken).load(), createDefaultState());
   assert.equal(new SaveFile(broken).save(createDefaultState()), false);
   assert.equal(new SaveFile(null).save(createDefaultState()), false);

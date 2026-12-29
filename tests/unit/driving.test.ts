@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAYER_CARS } from '../../src/data/cars';
 import { CityRouteController } from '../../src/sim/route';
-import { STEP, NO_TRAFFIC, atSpeed, drive, makeCar, pedals } from './helpers';
+import { STEP, NO_TRAFFIC, atSpeed, drive, makeCar, pedals, type TestCar } from './helpers';
 
 const CAR_IDS = PLAYER_CARS.map((car) => car.id);
 
-function stoppingDistance(car, grip) {
+function stoppingDistance(car: TestCar, grip: number) {
   atSpeed(car, 100);
   const start = car.s;
   drive(car, 20, { brake: 1 }, { grip, until: () => car.speed <= 0.1 });
@@ -116,7 +116,7 @@ test('a parked car stays put', () => {
 });
 
 test('lifting off in a low gear slows the car more than in a high one', () => {
-  const slowdown = (gear) => {
+  const slowdown = (gear: number) => {
     const car = makeCar('starter_hatch', { mode: 'SEMI' });
     car.speed = 25;
     car.gear = gear;

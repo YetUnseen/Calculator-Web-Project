@@ -10,7 +10,7 @@ const CAPACITY = 700;
 export type ParticleKind = 'smoke' | 'spray' | 'flame' | 'spark';
 /** Seconds it lives, size at birth and death, drag, lift, opacity. */
 const KINDS: Record<ParticleKind, { life: number; from: number; to: number; drag: number; lift: number; alpha: number; code: number }> = {
-  smoke: { life: 1.5, from: 0.3, to: 2.4, drag: 1.7, lift: 0.7, alpha: 0.34, code: 0 },
+  smoke: { life: 1.5, from: 0.3, to: 2.4, drag: 1.7, lift: 0.7, alpha: 0.2, code: 0 },
   spray: { life: 0.75, from: 0.2, to: 1.7, drag: 1.9, lift: 0.4, alpha: 0.06, code: 1 },
   flame: { life: 0.13, from: 0.1, to: 0.34, drag: 3, lift: 0.4, alpha: 1, code: 2 },
   spark: { life: 0.5, from: 0.035, to: 0.01, drag: 0.6, lift: -7, alpha: 1, code: 3 }
@@ -36,7 +36,7 @@ export class Particles {
       vertexShader: /* glsl */`
         attribute vec4 aPlace, aLook; varying vec2 vUv; varying vec4 vLook; varying vec3 vWorld;
         void main(){ vUv=position.xy; vLook=aLook; float a=aLook.z*6.283+aLook.x*(aLook.z-.5)*2.; vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*aPlace.w;
-          vec4 v=viewMatrix*vec4(aPlace.xyz,1.); v.xy+=q; vWorld=aPlace.xyz; gl_Position=projectionMatrix*v; }`,
+          vec4 v=viewMatrix*vec4(aPlace.xyz,1.); v.xy+=q; vWorld=aPlace.xyz; if(aLook.w<1.5) vLook.y*=smoothstep(1.5,7.,-v.z); gl_Position=projectionMatrix*v; }`,
       fragmentShader: /* glsl */`
         varying vec2 vUv; varying vec4 vLook; varying vec3 vWorld; uniform float uNight; ${SKY_GLSL}${FOG_GLSL}
         float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -45,7 +45,7 @@ export class Particles {
           float r=length(vUv); if(r>1.) discard; float kind=vLook.w, alpha=vLook.y;
           if(kind<1.5){
             float puff=n(vUv*2.3+vLook.z*40.)*.6+n(vUv*5.+vLook.z*90.)*.4; float a=alpha*smoothstep(1.,.15,r+(.5-puff)*.75);
-            vec3 c=(uHorizon*.55+uZenith*.6)*(kind<.5?.8:1.05); c+=uHalo*.35*(.5+.5*vUv.y); c=aerial(c,vWorld); gl_FragColor=vec4(c*a,a);
+            vec3 c=(uHorizon*.55+uZenith*.6)*(kind<.5?.8:1.05); c+=uHalo*.35*(.5+.5*vUv.y); if(kind<.5) c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.3)*(.8+.35*vUv.y*puff); c=aerial(c,vWorld); gl_FragColor=vec4(c*a,a);
           } else if(kind<2.5){ float g=exp(-r*r*4.); vec3 c=mix(vec3(6.,1.3,.15),vec3(3.,5.,14.),smoothstep(.6,0.,vLook.x)*g); gl_FragColor=vec4(c*g*alpha*2.2,0.); }
           else { float g=exp(-r*r*3.); gl_FragColor=vec4(vec3(14.,5.5,1.2)*g*alpha,0.); } ${SAFE_GLSL}
         }`,

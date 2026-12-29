@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAYER_CARS } from '../../src/data/cars';
 import { SaveFile } from '../../src/save/saveData';
-import { Drive } from '../../src/sim/Drive';
+import { Drive, type DriveListener } from '../../src/sim/Drive';
 import { HighwayEconomy } from '../../src/sim/economy';
 import { RoadFeatures } from '../../src/sim/roadFeatures';
 import { CityRouteController } from '../../src/sim/route';
 import { WEATHER_PRESETS } from '../../src/data/weather';
 import { STEP } from './helpers';
 
-function makeDrive(listener, carId) {
+function makeDrive(listener?: DriveListener, carId?: string) {
   const economy = new HighwayEconomy(new SaveFile(null));
   if (carId) {
     economy.state.ownedCars.push(carId);
@@ -22,7 +22,7 @@ function makeDrive(listener, carId) {
   return drive;
 }
 
-function randomSource(seed) {
+function randomSource(seed: number) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
@@ -40,7 +40,7 @@ test('random driving in full traffic stays sound, and every crash can be restart
       }
       if (i % 900 === 0) drive.setWeather(WEATHER_PRESETS[Math.floor(random() * WEATHER_PRESETS.length)]);
       drive.step(STEP);
-      for (const field of ['s', 'd', 'speed', 'yawRel', 'yawRate', 'pitch', 'roll', 'heaveY', 'rpm', 'damage']) {
+      for (const field of ['s', 'd', 'speed', 'yawRel', 'yawRate', 'pitch', 'roll', 'heaveY', 'rpm', 'damage'] as const) {
         assert.ok(Number.isFinite(player[field]), `${id} ${field} at step ${i}`);
       }
       assert.ok(player.d > -14 && player.d < 25, `${id} left the road at ${player.d}`);

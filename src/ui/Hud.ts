@@ -100,7 +100,8 @@ export class Hud {
     this.touchRight.toggle('on', dash.rightLit);
     this.touchLights.toggle('on', dash.beamMode === 'long');
 
-    this.assistBar.show(dash.assistText !== '');
+    // In the car it shows between the dials
+    this.assistBar.show(dash.assistText !== '' && !(inside && !document.documentElement.classList.contains('touch')));
     if (dash.assistText) {
       this.assistMode.text(dash.assistText);
       this.assistMode.toggle('limiter', dash.assistMode === 'limit');

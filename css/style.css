@@ -442,8 +442,8 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; border: 0; bo
 
 /* --- Touch ------------------------------------------------------------------------------ */
 
-.touch { display: none; }
-html.touch .touch { display: block; }
+.pads { display: none; }
+html.touch .pads { display: block; }
 html.touch kbd, html.touch .hint { display: none; }
 .touch-side { position: absolute; bottom: var(--safe-b); display: grid; gap: 8px; }
 .touch-left { left: var(--safe-l); }
@@ -499,7 +499,10 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .garage-panel { width: 300px; }
   .garage::before { width: 316px; }
   .garage-car { left: 336px; column-gap: 20px; grid-template-columns: 1fr minmax(190px, 220px); }
-  .garage-head { gap: 20px; }
+  .garage-head { gap: 18px; }
+  .garage-head h2 { font-size: 26px; }
+  .garage-head .tabs { gap: 14px; }
+  .garage-head .tabs button { font-size: 15px; }
   .specs { gap: 3px; }
   .specs dd { font-size: 16px; }
 }
