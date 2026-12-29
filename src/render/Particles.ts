@@ -2,7 +2,7 @@ import {
   BufferAttribute, CustomBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor,
   OneMinusSrcAlphaFactor, ShaderMaterial, type Vector3
 } from 'three';
-import { FOG_GLSL, SKY_GLSL } from './glsl';
+import { FOG_GLSL, SAFE_GLSL, SKY_GLSL } from './glsl';
 import { shared } from './shared';
 
 const CAPACITY = 700;
@@ -11,7 +11,7 @@ export type ParticleKind = 'smoke' | 'spray' | 'flame' | 'spark';
 /** Seconds it lives, size at birth and death, drag, lift, opacity. */
 const KINDS: Record<ParticleKind, { life: number; from: number; to: number; drag: number; lift: number; alpha: number; code: number }> = {
   smoke: { life: 1.5, from: 0.3, to: 2.4, drag: 1.7, lift: 0.7, alpha: 0.34, code: 0 },
-  spray: { life: 0.75, from: 0.25, to: 2.1, drag: 1.9, lift: 0.5, alpha: 0.13, code: 1 },
+  spray: { life: 0.75, from: 0.2, to: 1.7, drag: 1.9, lift: 0.4, alpha: 0.06, code: 1 },
   flame: { life: 0.13, from: 0.1, to: 0.34, drag: 3, lift: 0.4, alpha: 1, code: 2 },
   spark: { life: 0.5, from: 0.035, to: 0.01, drag: 0.6, lift: -7, alpha: 1, code: 3 }
 };
@@ -47,7 +47,7 @@ export class Particles {
             float puff=n(vUv*2.3+vLook.z*40.)*.6+n(vUv*5.+vLook.z*90.)*.4; float a=alpha*smoothstep(1.,.15,r+(.5-puff)*.75);
             vec3 c=(uHorizon*.55+uZenith*.6)*(kind<.5?.8:1.05); c+=uHalo*.35*(.5+.5*vUv.y); c=aerial(c,vWorld); gl_FragColor=vec4(c*a,a);
           } else if(kind<2.5){ float g=exp(-r*r*4.); vec3 c=mix(vec3(6.,1.3,.15),vec3(3.,5.,14.),smoothstep(.6,0.,vLook.x)*g); gl_FragColor=vec4(c*g*alpha*2.2,0.); }
-          else { float g=exp(-r*r*3.); gl_FragColor=vec4(vec3(14.,5.5,1.2)*g*alpha,0.); }
+          else { float g=exp(-r*r*3.); gl_FragColor=vec4(vec3(14.,5.5,1.2)*g*alpha,0.); } ${SAFE_GLSL}
         }`,
       transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor
     }));
@@ -81,7 +81,9 @@ export class Particles {
       p.y = Math.max(-1e4, p.y + p.vy * dt - shift.y);
       p.z += p.vz * dt - shift.z;
       const t = p.age / life;
-      this.place.setXYZW(n, p.x, p.y, p.z, (from + (to - from) * Math.sqrt(t)) * p.size);
+      const size = (from + (to - from) * Math.sqrt(t)) * p.size;
+      // Clouds roll over the ground, not through it
+      this.place.setXYZW(n, p.x, code < 2 ? p.y + size * 0.62 : p.y, p.z, size);
       this.look.setXYZW(n, t, alpha * (1 - t) * Math.min(1, t * 9 + (code > 1 ? 1 : 0)), p.seed, code);
       n++;
     }

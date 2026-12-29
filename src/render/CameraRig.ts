@@ -115,8 +115,8 @@ export class CameraRig {
     this.glance += (look - this.glance) * (snap ? 1 : damp(6, dt));
     // The head is pushed about by the car's movements, and looks into bends
     this.position.set(eye.x - view.roll * 0.22, eye.y + seat.y * 0.6 - view.pitch * 0.12, eye.z + seat.z + clamp(view.camSurgeZ * 0.16, -0.08, 0.08));
-    const pitch = MathUtils.degToRad(seat.pitchDeg - 5.5) + view.pitch * 0.3;
-    this.target.set(this.position.x + Math.sin(this.glance) * 10, this.position.y + Math.tan(pitch) * 10, this.position.z - Math.cos(this.glance) * 10);
+    const pitch = MathUtils.degToRad(seat.pitchDeg - 7) + view.pitch * 0.3;
+    this.target.set(this.position.x + Math.sin(this.glance + 0.05) * 10, this.position.y + Math.tan(pitch) * 10, this.position.z - Math.cos(this.glance) * 10);
     this.position.applyMatrix4(car.body);
     this.target.applyMatrix4(car.body);
     this.up.setFromMatrixColumn(car.body, 1);
@@ -135,7 +135,7 @@ export class CameraRig {
     const { shape } = car;
     const long = Math.max(0, shape.length - 4.8), high = Math.max(0, shape.height - 1.5);
     const back = (far ? 9.6 + long * 0.8 : 6.1 + long * 0.7) + view.camSurgeZ * 1.1;
-    const up = far ? 2.9 + high * 1.1 : 1.95 + high * 1.02;
+    const up = far ? 2.9 + high * 1.9 : 1.95 + high * 1.55;
     // Follows where the car is going, so a slide shows from the outside
     const swing = Math.sin(view.course);
     const strand = this.world.network.current;

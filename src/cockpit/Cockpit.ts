@@ -1,5 +1,6 @@
 import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Texture } from 'three';
 import { clamp, damp } from '../core/math';
+import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
 import { Builder, type Finish } from '../render/Builder';
 import type { Drive } from '../sim/Drive';
@@ -24,12 +25,39 @@ function wiperSpeed(mode: string, precip: Weather['precip']) {
 
 type Accent = 'carbon' | 'wood' | 'metal';
 
+/** Leather and headlining of each car's cabin. */
+interface Trim {
+  leather: number;
+  lining: number;
+  stitch: number;
+}
+const TAN = 0x7a4a2a, RED = 0x64100f, SAND = 0x8c8071, SLATE = 0x3a434c, CREAM = 0xb3a893, BLACK = 0x17181a;
+const TRIMS: Partial<Record<ArchetypeId, Trim>> = {
+  player_gt: { leather: TAN, lining: 0x55504a, stitch: 0xc79a6b },
+  wagon: { leather: SAND, lining: 0x8a857b, stitch: 0xd9cfbd },
+  coupe: { leather: RED, lining: 0x1c1d20, stitch: 0xc7332b },
+  jdm_coupe: { leather: BLACK, lining: 0x1c1d20, stitch: 0xc7332b },
+  muscle: { leather: TAN, lining: 0x232427, stitch: 0xe2b27e },
+  gt_v8: { leather: RED, lining: 0x1b1c1f, stitch: 0xd0413a },
+  sport_suv: { leather: CREAM, lining: 0x6f6a61, stitch: 0x8f8574 },
+  sport_pickup: { leather: SLATE, lining: 0x5a5d60, stitch: 0xb9c2ca },
+  supercar: { leather: TAN, lining: 0x1b1c1f, stitch: 0xe0a868 },
+  ev_hyper: { leather: CREAM, lining: 0x8f8a80, stitch: 0xffffff },
+  hypercar: { leather: 0x1b3a66, lining: 0x16171a, stitch: 0x6fa8ff },
+  prototype: { leather: BLACK, lining: 0x141517, stitch: 0x4aa8ff },
+  drift_coupe: { leather: BLACK, lining: 0x1c1d20, stitch: 0xb45cff },
+  gt3: { leather: BLACK, lining: 0x141517, stitch: 0xffc400 },
+  big_rig: { leather: TAN, lining: 0x8a8172, stitch: 0xe0bd8c }
+};
+const PLAIN: Trim = { leather: 0x2b2d30, lining: 0x86837c, stitch: 0x9b9184 };
+
 /** The view from the driver's seat. Built to fit inside the car's own body. */
 export class Cockpit {
   readonly group = new Group();
   /** Where the driver's eyes are. */
   readonly eye = new Vector3();
   readonly windscreen: Windscreen;
+  private readonly trim: Trim;
   private readonly uniforms = cabinUniforms();
   private readonly cluster = new Cluster();
   private readonly map: MapScreen;
@@ -44,16 +72,17 @@ export class Cockpit {
   private wiping = false;
   private wiperAngle = 0;
 
-  constructor(private readonly lines: Lines, carName: string, mirrors: { rear: Texture; left: Texture; right: Texture }) {
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors: { rear: Texture; left: Texture; right: Texture }) {
     this.map = new MapScreen(carName);
     const { body } = lines;
     const { shape } = body;
+    this.trim = TRIMS[archetype] ?? PLAIN;
     const [cowl, brow, crown] = shape.cabin;
     const truck = body.z1 - body.z0 < body.length - 1;
     const material = cabinMaterial(this.uniforms);
     const accent: Accent = truck ? 'wood' : shape.sport ? 'carbon' : 'metal';
 
-    const seatZ = truck ? lines.z(brow) + 0.42 : lines.z(brow) + 0.2;
+    const seatZ = truck ? lines.z(brow) + 0.42 : lines.z(brow) + 0.12;
     const belt = lines.belt((cowl + brow) / 2);
     const roof = lines.top(Math.min(brow + 0.08, crown)) - 0.045;
     const driverX = -body.width * (truck ? 0.24 : 0.195);
@@ -116,9 +145,9 @@ export class Cockpit {
       accent === 'metal' ? { color: 0x9aa2a8, rough: 0.32, metal: 0.9, grain: STUFF.brushed } : { color: 0x202225, rough: 0.2, grain: accent === 'wood' ? STUFF.wood : STUFF.carbon });
     b.use({ color: 0xffffff, rough: 0.5, glow: -1.6 });
     sheet(b, 2, xs, (i, j) => { const x = station(j) * 0.99; return [x, y - 0.1605 - i * 0.004 - 0.02 * (x / half) ** 4, z - 0.028 + 0.05 * (x / half) ** 4]; });
-    surface(rounded([[z - 0.03, y - 0.162], [z + 0.006, y - 0.19, 0.03], [z - 0.02, y - 0.33, 0.06], [z - 0.16, y - 0.42, 0.03], [z - 0.3, y - 0.75]]), { color: 0x141517, rough: 0.86, grain: STUFF.leather });
+    surface(rounded([[z - 0.03, y - 0.162], [z + 0.006, y - 0.19, 0.03], [z - 0.02, y - 0.33, 0.06], [z - 0.16, y - 0.42, 0.03], [z - 0.3, y - 0.75]]), { color: this.trim.leather, rough: 0.72, grain: STUFF.leather });
     // Stitches along the padded edge
-    b.use({ color: accent === 'carbon' ? 0xb3261c : 0x6d6358, rough: 0.8 });
+    b.use({ color: this.trim.stitch, rough: 0.8 });
     for (let x = -half + 0.05; x < half - 0.05; x += 0.0125) {
       if (Math.abs(x - driverX) < 0.26) continue;
       b.at(x, y + 0.0025 - 0.02 * (x / half) ** 4, z - 0.087, () => b.box(0.0075, 0.0016, 0.0022));
@@ -178,7 +207,7 @@ export class Cockpit {
       b.use({ color: 0x17181a, rough: 0.5, grain: STUFF.leather }).at(0, 0.122, 0, () => b.lathe([[0.006, -0.03], [0.021, -0.02], [0.027, 0.002], [0.023, 0.02], [0, 0.027]], 20));
     }, 0.12);
     for (const dz of [0.43, 0.5]) b.use({ color: 0x9da5ab, rough: 0.3, metal: 1 }).at(dz < 0.45 ? -0.04 : 0.04, top(0.4) + 0.006, z + dz - 0.02, () => b.lathe([[0.037, 0], [0.037, 0.004], [0.033, 0.004], [0.032, -0.03], [0, -0.03]], 24));
-    b.use({ color: 0x18191b, rough: 0.75, grain: STUFF.leather }).at(0, top(1) + 0.035, z + 0.73, () => b.box(0.19, 0.07, 0.34, 0.028));
+    b.use({ color: this.trim.leather, rough: 0.7, grain: STUFF.leather }).at(0, top(1) + 0.035, z + 0.73, () => b.box(0.19, 0.07, 0.34, 0.028));
   }
 
   private buildDoors(b: Builder, deck: { y: number; z: number; front: number }, seatZ: number, accent: Accent) {
@@ -199,7 +228,7 @@ export class Cockpit {
       profile(accent === 'metal' ? { color: 0x9aa2a8, rough: 0.32, metal: 0.9, grain: STUFF.brushed } : { color: 0x202225, rough: 0.2, grain: accent === 'wood' ? STUFF.wood : STUFF.carbon },
         rounded([[0.09, -0.07], [0.094, -0.074, 0.004], [0.094, -0.118, 0.004], [0.088, -0.122]]));
       profile({ color: 0xffffff, glow: -1.2 }, [[0.0885, -0.122], [0.0885, -0.1255]]);
-      profile({ color: 0x151618, rough: 0.86, grain: STUFF.leather }, rounded([[0.088, -0.126], [0.09, -0.2, 0.02], [0.17, -0.215, 0.02], [0.17, -0.275, 0.02], [0.08, -0.31, 0.03], [0.075, -0.62]]));
+      profile({ color: this.trim.leather, rough: 0.72, grain: STUFF.leather }, rounded([[0.088, -0.126], [0.09, -0.2, 0.02], [0.17, -0.215, 0.02], [0.17, -0.275, 0.02], [0.08, -0.31, 0.03], [0.075, -0.62]]));
       // Handle and window switches
       const z = deck.z + 0.34, t = lines.t(z), x = lines.half(t);
       b.use({ color: 0xa8b0b6, rough: 0.25, metal: 1 }).at(side * (x - 0.1), lines.belt(t) - 0.155, z - 0.1, () => b.box(0.014, 0.02, 0.1, 0.006));
@@ -213,7 +242,7 @@ export class Cockpit {
     const { shape } = lines.body;
     const [cowl, brow, crown] = shape.cabin;
     const end = Math.min(crown, 0.97, lines.t(seatZ + 1.1));
-    const cloth: Finish = { color: 0x24262a, rough: 0.95, grain: STUFF.suede };
+    const cloth: Finish = { color: this.trim.lining, rough: 0.95, grain: STUFF.suede };
     // Pillars beside the windscreen that run on along the edge of the roof
     for (const side of [1, -1]) {
       const path: P3[] = [];
@@ -235,7 +264,7 @@ export class Cockpit {
         tube(b, [0, 0.35, 0.7, 1].map((u): P3 => [side * (lines.half(c) - 0.05 - (lines.half(c) - lines.roofHalf(c) - 0.03) * u), lines.belt(c) - 0.05 + (lines.rail(c) - lines.belt(c) + 0.03) * u, lines.z(c) + 0.03]), 0.03, 0.055, 12);
       }
     }
-    b.use({ color: 0x2b2d31, rough: 0.95, grain: STUFF.suede });
+    b.use(cloth);
     sheet(b, 10, 15, (i, j) => {
       const u = (j / 14) * 2 - 1, t = brow - 0.012 + ((end - brow + 0.012) * i) / 9;
       return [u * lines.roofHalf(t), lines.top(t) - 0.035 - 0.05 * u * u - (i === 0 ? 0.03 : 0), lines.z(t) + (i === 0 ? 0.0 : 0.02) + 0.05 * u * u];
@@ -243,7 +272,7 @@ export class Cockpit {
     // Sun visors
     for (const side of [1, -1]) {
       const t = brow + 0.022;
-      b.use({ color: 0x26282c, rough: 0.92, grain: STUFF.suede }).at(side * lines.roofHalf(t) * 0.52, lines.top(t) - 0.075, lines.z(t) + 0.05, () => b.box(lines.roofHalf(t) * 0.72, 0.016, 0.13, 0.007), -0.12);
+      b.use(cloth).at(side * lines.roofHalf(t) * 0.52, lines.top(t) - 0.075, lines.z(t) + 0.05, () => b.box(lines.roofHalf(t) * 0.72, 0.016, 0.13, 0.007), -0.12);
     }
   }
 
@@ -267,7 +296,7 @@ export class Cockpit {
       const thick = 0.0155 * grip;
       return [x + (x / l) * Math.cos(c) * thick, y + (y / l) * Math.cos(c) * thick, Math.sin(c) * thick * 1.12];
     });
-    if (accent === 'carbon') b.use({ color: 0xc02318, rough: 0.7 }).at(0, r, 0, () => b.box(0.014, 0.034, 0.0365, 0.004));
+    if (accent === 'carbon') b.use({ color: this.trim.stitch, rough: 0.7 }).at(0, r, 0, () => b.box(0.014, 0.034, 0.0365, 0.004));
     // Spokes and the cushion in the middle
     const metal: Finish = accent === 'carbon' ? { color: 0x1c1e21, rough: 0.35, metal: 0.4 } : { color: 0x9ba3a9, rough: 0.3, metal: 1, grain: STUFF.brushed };
     for (const side of [1, -1]) {
@@ -286,15 +315,15 @@ export class Cockpit {
     this.wheel.add(rim);
     for (const side of [-1, 1]) {
       const p = new Builder();
-      p.use({ color: accent === 'carbon' ? 0x202225 : 0xa8b0b6, rough: 0.25, metal: accent === 'carbon' ? 0 : 1, grain: accent === 'carbon' ? STUFF.carbon : STUFF.brushed });
-      p.at(side * 0.036, 0.014, 0, () => p.box(0.066, 0.1, 0.005, 0.002), 0, 0, side * -0.12);
+      p.use({ color: 0x24272b, rough: 0.22, metal: 0.3 });
+      p.at(side * 0.036, 0.014, 0, () => p.box(0.062, 0.078, 0.005, 0.002), 0, 0, side * -0.12);
       const paddle = new Mesh(p.build(), material);
       paddle.position.set(side * 0.07, 0.004, -0.036);
       this.wheel.add(paddle);
       this.paddles.push(paddle);
     }
     const mount = new Group();
-    mount.position.set(driverX, deck.y - 0.075, deck.z + (truck ? 0.2 : 0.185));
+    mount.position.set(driverX, deck.y - 0.05, deck.z + (truck ? 0.2 : 0.185));
     mount.rotation.x = truck ? -0.62 : -0.36;
     mount.add(this.wheel);
     // The column, and the stalks behind the wheel
@@ -317,8 +346,8 @@ export class Cockpit {
       const glass = screenMesh(mirrors.rear, 0.246, 0.058, true);
       glass.position.z = 0.0136;
       const group = new Group();
-      group.position.set(0, y, z);
-      group.rotation.set(0.06, -0.3, 0, 'YXZ');
+      group.position.set(-0.05, y, z);
+      group.rotation.set(0.06, -0.34, 0, 'YXZ');
       group.add(housing, glass);
       this.group.add(group);
     }

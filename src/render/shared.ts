@@ -90,14 +90,18 @@ const LAMP_LOOP = (diffuse: number) => /* glsl */`
       float x=dot(v,uBeamRight)/z, y=dot(v,cross(uBeamRight,uBeamAhead))/z;
       // Dipped beams have a sharp upper edge that rises towards the verge
       float edge=-.012+max(x,0.)*.1; float under=smoothstep(edge+.02,edge-.012,y);
-      float dipped=under*exp(-x*x*5.5)*(exp(y*7.)*1.15+2.4*exp(-x*x*34.-pow((y-edge+.03)/.034,2.)));
-      float full=exp(-x*x*9.)*exp(-pow((y-.004)/.11,2.))*1.7+2.6*exp(-x*x*70.-pow(y/.045,2.));
-      float k=mix(dipped,dipped*.8+full,uBeamHigh);
+      float a=(y-edge+.03)/.034, c=(y-.004)/.11, e=y/.045;
+      float dipped=under*exp(-x*x*5.5)*(exp(y*3.5)*1.1+2.4*exp(-x*x*34.-a*a));
+      float full=exp(-x*x*9.)*exp(-c*c)*1.7+2.6*exp(-x*x*70.-e*e);
+      float k=mix(dipped*2.6,dipped*2.+full*1.7,uBeamHigh);
       vec3 l=-normalize(v); float d2=dot(v,v);
       directLight.direction=normalize((viewMatrix*vec4(l,0.)).xyz);
       directLight.color=vec3(1.,.95,.86)*(uBeam.w*k*900./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z));
       directLight.visible=true;
       RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+      // Rough ground sends much of a low light back towards the car, unlike a smooth matt surface
+      float faces=dot(geometryNormal,directLight.direction);
+      reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(material.diffuseColor)*clamp(faces*12.,0.,1.)*(1.-clamp(faces,0.,1.))*(.6-.1*uWet);
     }
   }
 }
@@ -137,7 +141,9 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${patch.physical ?? ''}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${patch.lit ?? ''}`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.final ?? ''}`)
-      .replace('#include <fog_fragment>', fog ? 'gl_FragColor.rgb=aerial(gl_FragColor.rgb,vWorld);' : '');
+      .replace('#include <fog_fragment>', `${fog ? 'gl_FragColor.rgb=aerial(gl_FragColor.rgb,vWorld);' : ''}
+        // One broken pixel would spread over the whole picture with the glow
+        if(any(isnan(gl_FragColor))||any(isinf(gl_FragColor))) gl_FragColor=vec4(0.,0.,0.,1.);`);
     if (lamps) {
       fragment = fragment.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\n${LAMP_LOOP(lampDiffuse)}`);
     }

@@ -1,0 +1,398 @@
+import {
+  Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D
+} from 'three';
+import type { MapView } from '../cockpit/screens';
+import { smoothstep } from '../core/math';
+import { WEATHER_PRESETS, type Weather } from '../data/weather';
+import type { Drive } from '../sim/Drive';
+import { RoadFeatures } from '../sim/roadFeatures';
+import { CityRouteController } from '../sim/route';
+import type { CarSpecs } from '../sim/types';
+import type { Dashboard } from '../ui/Dashboard';
+import { Fleet } from '../vehicles/Fleet';
+import { PlayerCar } from '../vehicles/PlayerCar';
+import { CarGlow, TrafficView } from '../vehicles/TrafficView';
+import { World } from '../world/World';
+import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
+import { Mirrors, type ScreenRect } from './Mirrors';
+import { Particles } from './Particles';
+import { Post } from './Post';
+import { Precipitation } from './Precipitation';
+import { guessTier, Quality, type TierName } from './quality';
+import { shared } from './shared';
+import { SkidMarks } from './SkidMarks';
+import { bakeTextures } from './textures';
+
+const RADAR_FLASH_SECONDS = 0.32;
+const START_S = 0;
+
+export interface DrawOptions {
+  cameraMode: number;
+  seat: Seat;
+}
+
+/** Draws the drive: owns the 3D scene and everything in it. */
+export class View {
+  readonly renderer: WebGLRenderer;
+  readonly quality: Quality;
+  readonly route = new CityRouteController();
+  readonly features = new RoadFeatures(this.route);
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(52, 1, 0.3, 9000);
+  /** What the browser took away and may give back: nothing can be drawn meanwhile. */
+  lost = false;
+  weather: Weather = WEATHER_PRESETS[0];
+  world: World;
+  rig: CameraRig;
+  car: PlayerCar | null = null;
+  post: Post;
+  private fleet: Fleet;
+  private glow: CarGlow;
+  private mirrors: Mirrors;
+  private particles: Particles;
+  private skids: SkidMarks;
+  private rain: Precipitation;
+  private traffic: TrafficView | null = null;
+  private drive: Drive;
+  private weatherIndex = 0;
+  private snap = true;
+  private width = 0;
+  private height = 0;
+  private lift = 0;
+  private mirrorRect: ScreenRect | null = null;
+  private flash = { time: 0, at: new Vector3() };
+  private sprayDue = 0;
+  private smokeDue = 0;
+  private blur = 0;
+
+  /** @throws if the browser has no working WebGL */
+  constructor(readonly canvas: HTMLCanvasElement, qualityMode: string) {
+    const renderer = this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
+    renderer.toneMapping = NoToneMapping;
+    renderer.outputColorSpace = SRGBColorSpace;
+    this.quality = new Quality(qualityMode, guessTier(renderer.getContext() as WebGL2RenderingContext));
+
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.lost = true;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.lost = false;
+      // Whatever was drawn once and kept has to be drawn again
+      for (const step of bakeTextures(renderer, this.quality.tier.surfaceSize)) void step;
+      this.setWeather(this.weatherIndex);
+      this.post.cut();
+    });
+  }
+
+  /** The work of building the scene, in pieces, so a loading bar can move in between. */
+  * build(): Generator<void> {
+    const { renderer, scene, quality } = this;
+    const { tier } = quality;
+    yield* bakeTextures(renderer, tier.surfaceSize);
+    this.world = new World(renderer, scene, this.route, tier);
+    yield;
+    this.world.setWeather(0, this.weather, true);
+    yield;
+    yield* this.world.prepare(START_S);
+    this.fleet = new Fleet(scene, 26, tier.surfaceSize >= 512 ? 1024 : 512);
+    for (const type of TrafficView.types) {
+      this.fleet.get(type);
+      yield;
+    }
+    this.glow = new CarGlow(scene);
+    this.rig = new CameraRig(this.camera, this.world);
+    this.mirrors = new Mirrors(renderer, scene);
+    this.particles = new Particles();
+    this.skids = new SkidMarks(this.world);
+    this.rain = new Precipitation(tier.rain);
+    scene.add(this.particles.mesh, this.skids.mesh, this.rain.mesh);
+    this.post = new Post(renderer, scene, this.camera);
+    this.applyTier();
+    quality.onChange = () => {
+      this.world.setTier(quality.tier);
+      this.applyTier();
+    };
+    yield;
+  }
+
+  private applyTier() {
+    const { tier } = this.quality;
+    const { renderer } = this;
+    renderer.setPixelRatio(this.pixelRatio());
+    if (this.width) renderer.setSize(this.width, this.height, false);
+    this.post.rebuild(tier, this.width || 1, this.height || 1);
+    this.post.setLook(this.world.look);
+    this.rain.resize(tier.rain);
+  }
+
+  private pixelRatio() {
+    const { pixelRatio } = this.quality.tier;
+    return pixelRatio < 1 ? pixelRatio : Math.min(window.devicePixelRatio || 1, pixelRatio);
+  }
+
+  /** Shows a drive. The road it uses must be this view's `route` and `features`. */
+  setDrive(drive: Drive) {
+    this.drive = drive;
+    this.traffic = new TrafficView(this.world, this.fleet, this.glow, drive.traffic);
+  }
+
+  /**
+   * Prepares the shaders in advance, so the first seconds of driving do not stutter.
+   * Yields between parts: all at once would block the page.
+   */
+  * warmUp(): Generator<void> {
+    const users = new Map<unknown, Object3D>();
+    this.scene.traverse((object) => {
+      const { material } = object as { material?: unknown };
+      if (material) users.set(material, object);
+    });
+    // Programs differ by what they draw into, so prepare them for a picture like the real one
+    const target = new WebGLRenderTarget(4, 4, { type: HalfFloatType });
+    for (const object of new Set(users.values())) {
+      this.renderer.setRenderTarget(target);
+      this.renderer.compile(object, this.camera, this.scene);
+      this.renderer.setRenderTarget(null);
+      yield;
+    }
+    target.dispose();
+  }
+
+  /** Sizes in CSS pixels. See CameraRig.setFrame() for `lift`. */
+  resize(width: number, height: number, lift: number) {
+    this.width = width;
+    this.height = height;
+    this.lift = lift;
+    this.renderer.setPixelRatio(this.pixelRatio());
+    this.renderer.setSize(width, height, false);
+    this.post.setSize(width, height);
+    this.rig.setFrame(width, height, this.lift);
+    this.post.cut();
+  }
+
+  /** Where on screen the HUD mirror goes, in CSS pixels with y from the bottom, or null for none. */
+  setHudMirror(rect: ScreenRect | null) {
+    if (rect && !this.mirrorRect) this.mirrors.refresh();
+    this.mirrorRect = rect;
+  }
+
+  setCar(specs: CarSpecs) {
+    this.car?.dispose();
+    this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures);
+    this.car.setWeather(this.weather);
+    this.snap = true;
+  }
+
+  setPaint(hex: number) {
+    this.car?.setPaint(hex);
+  }
+
+  setWeather(index: number) {
+    this.weatherIndex = index;
+    this.weather = WEATHER_PRESETS[index];
+    this.world.setWeather(index, this.weather);
+    this.post.setLook(this.world.look);
+    this.mirrors.setExposure(this.world.look.exposure);
+    this.rain.set(this.weather.precip);
+    this.car?.setWeather(this.weather);
+  }
+
+  /** The camera jumps to its place on the next frame instead of gliding there. */
+  snapCamera() {
+    this.snap = true;
+  }
+
+  /** Back to the start of the road. Building it again may take a moment. */
+  restart() {
+    this.world.reset();
+    for (const step of this.world.prepare(this.drive.player.s)) void step;
+    this.traffic?.reset();
+    this.particles.clear();
+    this.skids.reset();
+    this.rig.shake = 0;
+    this.flash.time = 0;
+    this.snap = true;
+  }
+
+  emitBackfire(intensity: number) {
+    const { car, particles } = this;
+    if (!car) return;
+    BACK.setFromMatrixColumn(car.body, 2);
+    const v = this.drive.player.view.speed;
+    for (const tip of car.exhausts()) {
+      const count = Math.ceil(5 + intensity * 7);
+      for (let i = 0; i < count; i++) {
+        const out = 2.5 + Math.random() * 5.5;
+        // The flame keeps most of the speed of the car
+        particles.add('flame', tip.x, tip.y, tip.z, BACK.x * (out - v) + rand(0.6), rand(0.5), BACK.z * (out - v) + rand(0.6), 0.7 + intensity * 0.7);
+      }
+    }
+  }
+
+  /** The flash of a speed camera beside the road. */
+  triggerRadarFlash(slot: number) {
+    const { radarS } = this.features.getRadarBySlot(slot);
+    const strand = this.world.network.current;
+    this.world.toScene(strand, radarS, strand.row(radarS).right + 1.5, 4.2, this.flash.at);
+    this.flash.time = RADAR_FLASH_SECONDS;
+  }
+
+  /** The roads near the car, turned so that its way points up. */
+  private map = (): MapView => {
+    const { network } = this.world;
+    const { view } = this.drive.player;
+    const { path } = network.current;
+    const here = path.frame(view.s);
+    const c = Math.cos(here.heading), s = Math.sin(here.heading);
+    path.point(view.s, view.d, 0, P);
+    const { x: px, z: pz } = P;
+    return {
+      roads: network.strands.map((strand) => {
+        const points: number[] = [];
+        const from = Math.max(strand.from, view.s - 260), to = Math.min(strand.to, view.s + 700);
+        for (let at = from; at < to; at += 20) {
+          strand.path.point(at, 0, 0, P);
+          const dx = P.x - px, dz = P.z - pz;
+          points.push(dx * c + dz * s, dx * s - dz * c);
+        }
+        return { points, main: strand === network.current };
+      })
+    };
+  };
+
+  private effects(dt: number, dry: boolean, wet: boolean, inside: boolean) {
+    const { car, drive, particles, traffic } = this;
+    const { player } = drive;
+    const { view } = player;
+    const { shape } = car!;
+    this.skids.update(player, dry);
+    if (dt <= 0) return;
+    BACK.setFromMatrixColumn(car!.body, 2);
+    SIDE.setFromMatrixColumn(car!.body, 0);
+    const axle = shape.axles[shape.axles.length - 1].z + shape.wheelRadius * 0.7;
+    // Tyre smoke
+    const slip = Math.max(Math.abs(player.lateralSlip) - 0.55, (player.chassis.wheelspin - 0.35) * 1.4, player.crashed ? 0.8 : 0, (player.chassis.lockup - 0.3) * 1.5);
+    if (dry && slip > 0 && Math.abs(view.speed) > 1.5) {
+      this.smokeDue += dt * (30 + 50 * Math.min(1, slip));
+      while (this.smokeDue > 1) {
+        this.smokeDue--;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        P.set(side * shape.track, 0.14, axle).applyMatrix4(car!.ground);
+        const v = view.speed * 0.45;
+        particles.add('smoke', P.x + rand(0.15), P.y, P.z + rand(0.15), -BACK.x * v + rand(1.4), 0.5 + Math.random(), -BACK.z * v + rand(1.4), 0.7 + Math.min(1, slip) * 0.6);
+      }
+    }
+    if (!wet) return;
+    // Spray from the wheels of every car nearby
+    this.sprayDue += dt * 60;
+    if (this.sprayDue < 1) return;
+    this.sprayDue %= 1;
+    const spray = (at: Matrix4, body: typeof shape, speed: number, wheels: number) => {
+      if (speed < 12 || Math.random() > Math.min(1, speed / 45)) return;
+      BACK.setFromMatrixColumn(at, 2);
+      for (let i = 0; i < wheels; i++) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        P.set(side * body.track * (0.85 + Math.random() * 0.3), 0.2, body.axles[body.axles.length - 1].z + body.wheelRadius).applyMatrix4(at);
+        const v = speed * (0.55 + Math.random() * 0.25);
+        particles.add('spray', P.x, P.y, P.z, -BACK.x * v + rand(1.6), 1 + Math.random() * 1.6, -BACK.z * v + rand(1.6), (0.5 + speed / 50) * (body.width / 1.9));
+      }
+    };
+    if (!inside) spray(car!.ground, shape, view.speed, 2);
+    for (const near of traffic!.near) spray(near.matrix, near.body, near.speed, 1);
+  }
+
+  /** The player's headlights light everything ahead of the car. */
+  private aimBeams(strength: number) {
+    const { car, drive } = this;
+    const { uBeam, uBeamAhead, uBeamRight, uBeamHigh } = shared;
+    const { shape } = car!;
+    const on = drive.beamMode === 'off' ? 0 : 1;
+    P.set(0, shape.shape.headAt * shape.height, shape.z0).applyMatrix4(car!.body);
+    uBeam.value.set(P.x, P.y, P.z, on * strength);
+    uBeamAhead.value.setFromMatrixColumn(car!.body, 2).negate();
+    uBeamRight.value.setFromMatrixColumn(car!.body, 0);
+    uBeamHigh.value = drive.beamMode === 'long' ? 1 : 0;
+  }
+
+  /**
+   * Draws one frame.
+   * @param dt seconds since the last frame, 0 while paused
+   * @param alpha how far to blend from the previous simulation step to the current one
+   */
+  draw(dt: number, alpha: number, dashboard: Dashboard, { cameraMode, seat }: DrawOptions) {
+    const { drive, world, car, traffic, renderer, fleet, glow, camera } = this;
+    if (this.lost || !car || !traffic || !this.width) return;
+    const { player, weather } = drive;
+    player.updateView(alpha);
+    const { view } = player;
+    world.update(dt, view.s, camera.position);
+    const strand = world.network.current;
+    const { value: tunnel } = shared.uTunnel;
+    const night = Math.max(shared.uNight.value, tunnel * 0.8);
+    const inside = cameraMode === CAMERA_INTERIOR;
+    const wet = weather.wetRoad && tunnel < 0.5;
+    const tier = this.quality.tier;
+
+    fleet.begin();
+    glow.begin();
+    world.carMatrix(strand, view.s, view.d, view.yawRel, car.ground);
+    const { lights } = car;
+    lights.brake = player.braking ? 1 : 0;
+    const blink = drive.blinkOn ? 1 : 0;
+    lights.left = drive.signal === -1 || drive.signal === 2 ? blink : 0;
+    lights.right = drive.signal === 1 || drive.signal === 2 ? blink : 0;
+    car.setBeams(drive.beamMode, weather.headlightStrength, night);
+    car.place(dt, {
+      pitch: view.pitch, roll: view.roll + strand.path.bank(view.s) * 0.72, heave: view.heaveY, steer: view.frontWheelAngle, speed: view.speed
+    });
+    car.cabin.visible = inside;
+    if (car.cockpit) car.cockpit.group.visible = inside;
+    car.shine(glow, camera.position, night, inside);
+    this.aimBeams(Math.max(weather.headlightStrength * 0.35, night));
+    traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
+    if (this.flash.time > 0) {
+      this.flash.at.sub(world.shift);
+      const k = this.flash.time / RADAR_FLASH_SECONDS;
+      glow.glares.add(this.flash.at, 5, 26 * k, 27 * k, 30 * k);
+      this.flash.time -= dt;
+    }
+    glow.end();
+    fleet.end();
+
+    this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
+    if (this.snap) this.post.cut();
+    this.snap = false;
+    if (inside) {
+      TO_CAR.copy(car.body).invert();
+      car.cockpit?.update(dt, drive, dashboard, P.copy(shared.uSunDir.value).transformDirection(TO_CAR), this.map);
+    }
+    this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
+    this.particles.update(dt, world.shift);
+    this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);
+
+    shared.uReflect.value = 0;
+    if (inside || this.mirrorRect) this.mirrors.update(car, inside, tier.mirrorEvery);
+    shared.uReflect.value = tier.roadReflections && weather.wetRoad ? 1 : 0;
+
+    this.post.setSharpBoxes(1 + traffic.near.length, (i, toLocal, half) => {
+      const matrix = i ? traffic.near[i - 1].matrix : car.body;
+      const { width, height, z0, z1 } = i ? traffic.near[i - 1].body : car.shape;
+      toLocal.makeTranslation(0, height / 2, (z0 + z1) / 2).premultiply(matrix).invert();
+      half.set(width / 2 + 0.3, height / 2 + 0.12, (z1 - z0) / 2 + 0.12);
+    });
+    const speed = Math.abs(view.speed) / Math.max(40, player.maxSpeedMs);
+    this.blur += (smoothstep(0.12, 0.8, speed) * 0.85 - this.blur) * 0.1;
+    this.post.render(dt, this.blur, world.shift);
+    if (this.mirrorRect && !inside) this.mirrors.drawOnScreen(this.mirrorRect);
+    renderer.setViewport(0, 0, this.width, this.height);
+  }
+}
+
+const rand = (size: number) => (Math.random() - 0.5) * size;
+const BACK = new Vector3();
+const SIDE = new Vector3();
+const P = new Vector3();
+const TO_CAR = new Matrix4();
+export type { TierName };

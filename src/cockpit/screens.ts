@@ -227,10 +227,10 @@ export class Cluster extends Screen {
     this.text(dash.gear, 236, 316, 112, dash.redline ? RED : WHITE, 'center', 700);
     const note = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : 'Gear';
     this.text(note, 236, 350, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
-    this.text(dash.bankText, 908, 262, 42, WHITE, 'right');
-    this.text(dash.distanceText, 908, 304, 32, GREY, 'right');
-    if (dash.streakText) this.text(`Streak ${dash.streakText}`, 908, 344, 30, AMBER, 'right');
-    else if (dash.condition < 100) this.text(`Condition ${dash.condition}%`, 908, 344, 30, dash.condition < 35 ? RED : AMBER, 'right');
+    this.text(dash.bankText, 890, 306, 42, WHITE, 'right');
+    this.text(dash.distanceText, 890, 344, 32, GREY, 'right');
+    if (dash.streakText) this.text(`Streak ${dash.streakText}`, 890, 382, 30, AMBER, 'right');
+    else if (dash.condition < 100) this.text(`Condition ${dash.condition}%`, 890, 382, 30, dash.condition < 35 ? RED : AMBER, 'right');
     if (dash.boost > 0.04) {
       g.fillStyle = '#171c21';
       g.fillRect(412, 362, 200, 7);
@@ -305,16 +305,28 @@ export class MapScreen extends Screen {
       do g.font = `${weight} ${s}px ${FACE}`; while (g.measureText(text).width > 252 && --s > 16);
       this.text(text, x, y, s, color, 'left', weight);
     };
-    fit(nav.zoneName, 62, 42, ink, 700);
-    fit(nav.prompt || 'Follow the road', 104, 30, soft);
-    if (nav.advisory) fit(nav.advisory, 142, 28, '#d9780f');
-    if (nav.inCity) fit(`City pay ${nav.cityMult.toFixed(2)}x`, 180, 30, '#1f9d58', 700);
-    fit(dash.weatherName, 262, 30, ink);
-    fit(dash.wiperMode === 'AUTO' ? 'Wipers automatic' : `Wipers ${dash.wiperMode.toLowerCase()}`, 296, 25, soft);
+    fit(nav.road, 56, 40, ink, 700);
+    if (nav.exit) {
+      g.fillStyle = '#157a4a';
+      g.beginPath();
+      g.roundRect(x, 82, 250, 112, 12);
+      g.fill();
+      this.text(`Exit ${nav.exit}`, x + 16, 124, 34, '#fff', 'left', 700);
+      this.text(nav.distance, x + 234, 124, 32, '#fff', 'right', 600);
+      let size = 36;
+      do g.font = `600 ${size}px ${FACE}`; while (g.measureText(nav.next).width > 218 && --size > 18);
+      this.text(nav.next, x + 16, 172, size, '#fff', 'left');
+    } else {
+      fit(nav.next, 112, 34, soft);
+      if (nav.inCity) fit(`City pay ${nav.cityMult.toFixed(2)}x`, 160, 36, '#1f9d58', 700);
+    }
+    if (nav.caution) fit(nav.caution, 236, 34, '#d9780f');
+    fit(dash.weatherName, 292, 32, ink);
+    fit(dash.wiperMode === 'AUTO' ? 'Wipers automatic' : `Wipers ${dash.wiperMode.toLowerCase()}`, 328, 28, soft);
     g.fillStyle = night ? '#27323a' : '#d5dbd8';
-    g.fillRect(x, 330, 250, 2);
-    fit(dash.radioTitle ? (dash.radioPlaying ? 'Now playing' : 'Paused') : 'Radio off', 372, 25, soft);
-    fit(dash.radioTitle || this.carName, 410, 32, ink);
+    g.fillRect(x, 352, 250, 2);
+    fit(dash.radioTitle ? (dash.radioPlaying ? 'Now playing' : 'Paused') : 'Radio off', 396, 28, soft);
+    fit(dash.radioTitle || this.carName, 438, 36, ink);
     this.texture.needsUpdate = true;
   }
 }

@@ -55,3 +55,7 @@ vec3 aerial(vec3 color, vec3 world){
   return mix(color,skyBase(normalize(d)),clamp(amount,0.,1.)*(1.-uTunnel*.85));
 }
 `;
+
+/** Put at the end of a shader: one broken pixel would spread over the whole picture with the glow. */
+export const SAFE_GLSL = /* glsl */`
+if(any(isnan(gl_FragColor))||any(isinf(gl_FragColor))) gl_FragColor=vec4(0.,0.,0.,0.);`;

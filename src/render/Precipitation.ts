@@ -1,5 +1,5 @@
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector3 } from 'three';
-import { FOG_GLSL, SKY_GLSL } from './glsl';
+import { FOG_GLSL, SAFE_GLSL, SKY_GLSL } from './glsl';
 import { shared } from './shared';
 
 const BOX = new Vector3(44, 26, 44);
@@ -44,9 +44,9 @@ export class Precipitation {
         varying vec2 vUv; varying float vFade; varying vec3 vWorld; uniform float uIsSnow, uTunnel2, uNight; uniform vec4 uBeam; uniform vec3 uBeamAhead; ${SKY_GLSL}${FOG_GLSL}
         void main(){
           float shape=uIsSnow>.5?smoothstep(1.,.35,length(vUv)):(1.-abs(vUv.x))*smoothstep(1.,.4,abs(vUv.y));
-          vec3 v=vWorld-uBeam.xyz; float z=dot(v,uBeamAhead); float lit=uBeam.w*step(0.,z)*exp(-dot(v,v)/max(z*z,.1)*2.)*9./(4.+z*.6);
+          vec3 v=vWorld-uBeam.xyz; float z=dot(v,uBeamAhead); float lit=uBeam.w*step(0.,z)*exp(-dot(v,v)/max(z*z,.1)*2.)*9./(4.+max(z,0.)*.6);
           vec3 c=(uHorizon+uZenith)*(uIsSnow>.5?1.1:.85)+vec3(1.,.95,.85)*lit; float a=shape*vFade*(1.-uTunnel)*(uIsSnow>.5?.85:.3);
-          if(a<.004) discard; gl_FragColor=vec4(c,a);
+          if(a<.004) discard; gl_FragColor=vec4(c,a); ${SAFE_GLSL}
         }`.replace(', uTunnel2', ''),
       transparent: true, depthWrite: false
     }));

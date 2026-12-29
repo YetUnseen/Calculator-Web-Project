@@ -129,7 +129,7 @@ export class RoadNetwork {
   private seenVisit: Visit | null = null;
   private readonly ramps = new Map<number, Strand>();
 
-  constructor(private readonly route: CityRouteController, private readonly viewDistance: number) {
+  constructor(private readonly route: CityRouteController, public viewDistance: number) {
     this.reset();
   }
 

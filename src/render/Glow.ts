@@ -2,7 +2,7 @@ import {
   AdditiveBlending, BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, NormalBlending,
   ShaderMaterial, Vector3
 } from 'three';
-import { FOG_GLSL, SKY_GLSL } from './glsl';
+import { FOG_GLSL, SAFE_GLSL, SKY_GLSL } from './glsl';
 import { shared } from './shared';
 
 const instanced = (count: number, size: number) => {
@@ -39,9 +39,9 @@ export class Glares {
         varying vec2 vUv; varying vec3 vC;
         void main(){
           float r=length(vUv); if(r>1.) discard;
-          float a=atan(vUv.y,vUv.x); float rays=.75+.25*pow(abs(cos(a*3.+.4)),8.);
+          float a=atan(vUv.y,vUv.x+1e-5); float rays=.75+.25*pow(abs(cos(a*3.+.4)),8.);
           float g=exp(-r*r*26.)+.16*exp(-r*r*5.5)*rays+.05*(1.-r); g*=smoothstep(1.,.6,r);
-          gl_FragColor=vec4(vC*g,1.);
+          gl_FragColor=vec4(vC*g,1.); ${SAFE_GLSL}
         }`,
       blending: AdditiveBlending, transparent: true, depthWrite: false
     });
@@ -109,11 +109,11 @@ export class GroundPatches {
         void main(){
           float g;
           if(vC.a>.5){ // the two beams of a car, brightest a little ahead of it
-            float t=vUv.y*.5+.5; float w=mix(.2,.86,sqrt(t)); float x=vUv.x/w;
-            g=exp(-x*x*2.2)*smoothstep(0.,.12,t)*pow(1.-t,1.6)*2.2;
-            float split=exp(-pow((abs(vUv.x)-.2)/.16,2.))*smoothstep(.35,.0,t); g*=mix(1.,split+.35,smoothstep(.35,.0,t));
+            float t=vUv.y*.5+.5; float w=mix(.2,.86,sqrt(max(t,0.))); float x=vUv.x/w;
+            g=exp(-x*x*2.2)*smoothstep(0.,.12,t)*pow(max(1.-t,0.),1.6)*2.2;
+            float o=(abs(vUv.x)-.2)/.16; float split=exp(-o*o)*smoothstep(.35,.0,t); g*=mix(1.,split+.35,smoothstep(.35,.0,t));
           } else { vec2 q=vUv; float r=dot(q,q); g=exp(-r*3.4)*smoothstep(1.,.55,r); }
-          float d=length(vWorld-cameraPosition); gl_FragColor=vec4(vC.rgb*g*exp(-d*uAir.z*.7),1.);
+          float d=length(vWorld-cameraPosition); gl_FragColor=vec4(vC.rgb*g*exp(-d*uAir.z*.7),1.); ${SAFE_GLSL}
         }` : /* glsl */`
         varying vec2 vUv; varying vec4 vC; varying vec3 vWorld;
         void main(){

@@ -101,7 +101,7 @@ export function roadMaterial() {
       float side=kind>.5?-1.:1.; float lane=kind>.5?d+18.:d;
       float across=(fract(lane/3.7+(kind>.5?.5:0.))-.5)*3.7;
       float inLanes=smoothstep(7.6,7.,abs(kind>.5?lane*1.3:d));
-      float tracks=exp(-pow((abs(across)-.82)/.3,2.))*inLanes;
+      float rut=(abs(across)-.82)/.3; float tracks=exp(-rut*rut)*inLanes;
       float oil=exp(-across*across/.18)*inLanes*(.4+.6*m2.w);
       c*=1.-tracks*.2*(.5+m2.g)-oil*.22;
       // Joints between strips of paving, patches and cracks
@@ -165,7 +165,7 @@ export function roadMaterial() {
       if(uReflect>0.&&(gRough<.5)){
         vec3 v=normalize(vWorld-cameraPosition); vec3 n=normalize(transformNormalByInverseViewMatrix(normal,viewMatrix));
         vec3 dir=reflect(v,normalize(mix(vec3(0.,1.,0.),n,.55)));
-        float fres=.02+.98*pow(1.-max(dot(-v,n),0.),5.);
+        float fres=.02+.98*pow(clamp(1.-dot(-v,n),0.,1.),5.);
         vec4 hit=mirrored(vWorld,normalize(dir));
         float mirrorish=smoothstep(.5,.05,gRough);
         reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,hit.rgb*fres*1.05,hit.a*uReflect*(.45+.55*mirrorish));

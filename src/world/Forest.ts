@@ -166,13 +166,14 @@ export class Forest {
   private readonly fade = { value: 120 };
   private readonly filledAt = new Vector3(1e9, 0, 0);
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
-  private readonly grass: InstancedMesh | null = null;
+  private grass: InstancedMesh | null = null;
+  private readonly sheet: Texture;
   private readonly strips = new Map<string, Float32Array>();
   private tick = 0;
   private dirty = false;
 
-  constructor(renderer: WebGLRenderer, private readonly land: Land, private readonly tier: Tier) {
-    const sheet = paintFoliage(tier.surfaceSize >= 512 ? 512 : 256);
+  constructor(renderer: WebGLRenderer, private readonly land: Land, private tier: Tier) {
+    const sheet = this.sheet = paintFoliage(tier.surfaceSize >= 512 ? 512 : 256);
     this.models = growPlants();
     this.models.forEach(({ name }, i) => this.byName.set(name, [...(this.byName.get(name) ?? []), i]));
     this.fade.value = 60 + 80 * tier.trees;
@@ -206,14 +207,34 @@ export class Forest {
     this.pictures.count = 0;
     this.group.add(this.pictures);
 
-    if (tier.grass > 0) {
-      const mesh = this.grass = new InstancedMesh(tuft(), grassMaterial(sheet), tier.grass);
-      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(tier.grass * 3).fill(1), 3);
-      mesh.frustumCulled = false;
-      mesh.receiveShadow = true;
-      mesh.count = 0;
-      this.group.add(mesh);
+    this.sow();
+  }
+
+  private sow() {
+    const { tier, grass } = this;
+    if (grass) {
+      grass.removeFromParent();
+      grass.geometry.dispose();
+      grass.dispose();
+      this.grass = null;
     }
+    this.strips.clear();
+    if (tier.grass === 0) return;
+    const mesh = this.grass = new InstancedMesh(tuft(), grassMaterial(this.sheet), tier.grass);
+    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(tier.grass * 3).fill(1), 3);
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.count = 0;
+    this.group.add(mesh);
+  }
+
+  setTier(tier: Tier) {
+    const denser = tier.trees !== this.tier.trees;
+    this.tier = tier;
+    this.fade.value = 60 + 80 * tier.trees;
+    this.sow();
+    if (denser) this.cells.clear();
+    this.filledAt.x = 1e9;
   }
 
   /** Photographs every plant from the side. */

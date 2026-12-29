@@ -42,7 +42,7 @@ export class World {
   private readonly materials: ChunkMaterials & CityMaterials;
   private readonly lamps: Lamp[] = [];
 
-  constructor(renderer: WebGLRenderer, private readonly scene: Scene, route: CityRouteController, private readonly tier: Tier) {
+  constructor(renderer: WebGLRenderer, private readonly scene: Scene, route: CityRouteController, private tier: Tier) {
     this.network = new RoadNetwork(route, tier.viewDistance);
     this.terrain = new Terrain(this.land, tier.terrainDetail);
     this.forest = new Forest(renderer, this.land, tier);
@@ -53,9 +53,19 @@ export class World {
     this.applyTier();
   }
 
+  /** Changes how much is drawn while the world stands. Clouds and the ground keep the detail they started with. */
+  setTier(tier: Tier) {
+    this.tier = tier;
+    this.network.viewDistance = tier.viewDistance;
+    this.forest.setTier(tier);
+    this.applyTier();
+  }
+
   private applyTier() {
     const { shadowSize, shadowDistance } = this.tier;
     this.sun.castShadow = shadowSize > 0;
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
     this.sun.shadow.mapSize.set(shadowSize || 1, shadowSize || 1);
     this.sun.shadow.camera.far = shadowDistance;
     this.sun.shadow.bias = -0.00025;

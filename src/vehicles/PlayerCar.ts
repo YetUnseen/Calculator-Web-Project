@@ -55,7 +55,7 @@ export class PlayerCar {
     this.cabin.matrixAutoUpdate = false;
     scene.add(this.model.mesh, this.wheels.mesh, this.cabin);
     if (mirrors) {
-      this.cockpit = new Cockpit(this.model.lines, specs.name, mirrors);
+      this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors);
       this.cabin.add(this.cockpit.group);
     }
   }
@@ -90,8 +90,8 @@ export class PlayerCar {
     if (!tailOnly) glow.lamps(this.body, this.shape, this.lights, eye, night);
     if (this.glow) {
       const { r, g, b } = this.glow;
-      const k = 0.35 + night * 0.5;
-      patch.compose(spot.set(0, 0.02, 0), turn.identity(), size.set(this.shape.width * 1.25, 1, this.shape.length * 0.82));
+      const k = 0.1 + night * 0.16;
+      patch.compose(spot.set(0, 0.02, 0), turn.identity(), size.set(this.shape.width * 1.5, 1, this.shape.length * 0.9));
       glow.light.add(patch.premultiply(this.ground), r * k, g * k, b * k, 0);
     }
   }

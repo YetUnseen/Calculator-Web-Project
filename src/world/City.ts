@@ -175,6 +175,28 @@ export interface CityMaterials {
 
 const unitBox = new BoxGeometry(1, 1, 1);
 
+const NEON_WORDS = ['BAR', 'CAFE', 'HOTEL', 'DINER', 'RAMEN', 'PIZZA', 'CINEMA', 'MOTEL', 'JAZZ', 'ARCADE', 'BOWLING', 'THEATRE', 'KARAOKE'];
+/** Letters as lines on a grid of 3 by 5 points, x and y of each corner. */
+const NEON_LETTERS: Record<string, string[]> = {
+  A: ['001420', '0222'], B: ['0004142312', '0212212000'], C: ['24040020'], D: ['00041423211000'],
+  E: ['24040020', '0212'], F: ['240400', '0212'], G: ['240400202212'], H: ['0004', '2024', '0222'], I: ['1014'], J: ['2421100001'],
+  K: ['0004', '240220'], L: ['040020'], M: ['0004122420'], N: ['00042024'], O: ['0004242000'], P: ['0004242202'], R: ['0004242202', '0220'],
+  T: ['0424', '1014'], W: ['0400122024'], Z: ['04240020']
+};
+
+/** One letter of bent glass tube, on both faces of a sign. */
+function neonLetter(b: Builder, letter: string, y: number, high: number) {
+  const strokes = NEON_LETTERS[letter] ?? [];
+  for (const face of [-1, 1]) {
+    for (const stroke of strokes) {
+      const at = (i: number): [number, number, number] => [
+        (Number(stroke[i]) / 2 - 0.5) * high * 0.68 * face, y + (Number(stroke[i + 1]) / 4 - 0.5) * high, 0.2 * face
+      ];
+      for (let i = 2; i + 1 < stroke.length; i += 2) b.bar(at(i - 2), at(i), 0.045, 5);
+    }
+  }
+}
+
 /** Buildings, street furniture and signs along one stretch of a town. */
 export class CityBlock {
   readonly group = new Group();
@@ -350,14 +372,10 @@ export class CityBlock {
             b.at(k * 0.5, 0, 0, () => b.box(0.1, tall + 0.14, 0.4));
             b.at(0, (k * tall) / 2, 0, () => b.box(1.1, 0.1, 0.4));
           }
-          const bars = Math.floor(tall / 1.15);
-          for (let k = 0; k < bars; k++) {
-            b.at(0, -tall / 2 + 0.75 + k * 1.15, 0, () => {
-              const wide = 0.28 + random() * 0.4;
-              b.at(0, 0.18, 0, () => b.box(wide, 0.12, 0.38));
-              b.at((random() - 0.5) * 0.3, -0.15, 0, () => b.box(0.12, 0.5, 0.38));
-            });
-          }
+          const words = NEON_WORDS.filter((word) => word.length * 1.05 < tall);
+          const word = words[Math.floor(random() * words.length)] ?? 'BAR';
+          const step = tall / word.length;
+          for (let k = 0; k < word.length; k++) neonLetter(b, word[k], tall / 2 - (k + 0.5) * step, Math.min(0.8, step * 0.72));
         });
       }
     }, 0, turn);

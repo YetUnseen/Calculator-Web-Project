@@ -32,7 +32,7 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
     const y = lines.belt(t) + (car ? 0.075 : 0.2), z = lines.z(t), x = lines.half(t);
     const s = car ? 1 : 1.7;
     for (const side of [1, -1]) {
-      b.use(PLASTIC).at(side * (x - 0.02), y - 0.045 * s, z, () => b.box(0.17 * s, 0.028, 0.06, 0.01), 0, 0, side * 0.24);
+      b.use(PLASTIC).at(side * (x + 0.01), y - 0.047 * s, z - 0.012, () => b.box(0.11 * s, 0.022, 0.042, 0.009), 0, 0, side * 0.24);
       b.at(side * (x + 0.115 * s), y + 0.01, z, () => {
         b.use(shape.sport && !fine ? GLOSS : PAINT).box(0.2 * s, 0.125 * s, 0.1, 0.038);
         b.use({ color: 0xaab7c4, rough: 0.04, metal: 1 }).at(0, 0.004, 0.0505, () => b.box(0.165 * s, 0.095 * s, 0.004));

@@ -77,11 +77,11 @@ export const LOOKS: readonly Look[] = [
   },
   {
     // Night rain
-    sunHeight: 50, sunTurn: 30, sunColor: [0.5, 0.65, 1], sunPower: 0.08, sunDisc: 0, halo: [0, 0, 0],
-    zenith: [0.006, 0.009, 0.018], horizon: [0.034, 0.041, 0.058], glow: [0.032, 0.027, 0.027], glowAmount: 0.4, skyFall: 2.4,
+    sunHeight: 50, sunTurn: 30, sunColor: [0.5, 0.65, 1], sunPower: 0.16, sunDisc: 0, halo: [0, 0, 0],
+    zenith: [0.014, 0.02, 0.036], horizon: [0.058, 0.068, 0.092], glow: [0.032, 0.027, 0.027], glowAmount: 0.4, skyFall: 2.4,
     ground: [0.022, 0.022, 0.026], ambient: 1.8,
     sight: 900, mist: 1.4,
-    cloudCover: 0.94, cloudDensity: 1.4, cloudLight: [0.022, 0.026, 0.038], cloudShade: [0.007, 0.009, 0.015], stars: 0,
+    cloudCover: 0.94, cloudDensity: 1.4, cloudLight: [0.045, 0.052, 0.072], cloudShade: [0.016, 0.02, 0.032], stars: 0,
     exposure: 1.6, saturation: 1.05, contrast: 1.06, bloom: 1.0
   },
   {

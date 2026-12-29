@@ -1,56 +1,58 @@
+import type { UpcomingExit, ZoneInfo } from '../sim/types';
 import { toDisplaySpeed } from './format';
 
-import type { UpcomingExit, ZoneInfo } from '../sim/types';
-
 export interface NavInfo {
-  zoneName: string;
-  prompt: string;
-  state: string;
-  advisory: string;
+  /** The road or town the car is in. */
+  road: string;
+  /** What comes next, and how far away it is. */
+  next: string;
+  distance: string;
+  /** Number of the next exit, or nothing. */
+  exit: string;
+  caution: string;
+  state: '' | 'exit' | 'city' | 'ramp';
   inCity: boolean;
   cityMult: number;
 }
 
-/**
- * What the route display says at this point of the road.
- * @param {object} zone from CityRouteController.getZoneInfo()
- * @param {object} exit from CityRouteController.getUpcomingExitInfo()
- * @param {object} out receives zoneName, prompt, state, advisory, inCity and cityMult
- */
+/** Metres in steps that are easy to read at speed. */
+export function roughDistance(meters: number) {
+  const m = Math.max(0, meters);
+  if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
+  return `${m >= 200 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10} m`;
+}
+
+/** What the route display says at this point of the road. */
 export function describeRoute(zone: ZoneInfo, exit: UpcomingExit, curvature: number, metric: boolean, out: NavInfo) {
   out.inCity = zone.zone === 'city';
   out.cityMult = zone.city ? zone.city.cashMult : 1;
-  out.zoneName = zone.inTunnel ? 'I-101 TUNNEL' : 'INTERSTATE 101';
-  out.prompt = '';
+  out.road = zone.inTunnel ? 'Interstate 101 tunnel' : 'Interstate 101';
+  out.distance = '';
+  out.exit = '';
   out.state = '';
-  out.advisory = Math.abs(curvature) > 0.0024 ? 'CURVE AHEAD' : '';
+  out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : '';
 
   if (zone.zone === 'city') {
-    const { city } = zone;
-    out.zoneName = `${city.name.toUpperCase()} · ${city.cashMult.toFixed(2)}x`;
-    out.prompt = `CITY BOULEVARD · LIMIT ${toDisplaySpeed(city.speedLimitKmh, metric)}`;
-    out.state = 'city-active';
+    out.road = zone.city.name;
+    out.next = 'Follow the boulevard back to the highway';
+    out.state = 'city';
     return;
   }
   if (zone.zone === 'ramp_in' || zone.zone === 'ramp_out') {
-    const { city } = zone;
     const arriving = zone.zone === 'ramp_in';
-    out.zoneName = arriving ? 'OFF-RAMP TURN' : 'ON-RAMP MERGE';
-    out.prompt = arriving ? `ENTERING ${city.name.toUpperCase()}` : 'INTERSTATE 101 ↗ MERGE AHEAD';
-    out.state = 'ramp-turn';
-    out.advisory = `RAMP CURVE ${toDisplaySpeed(80, metric)}`;
+    out.road = arriving ? 'Exit ramp' : 'Entrance ramp';
+    out.next = arriving ? `Into ${zone.city.name}` : 'Merge onto Interstate 101';
+    out.state = 'ramp';
+    out.caution = `Curve ${toDisplaySpeed(80, metric)}`;
     return;
   }
 
-  const name = `EXIT ${exit.slot + 1}`;
-  if (exit.inMergeWindow && !exit.inExitLaneWindow) {
-    out.prompt = `MERGE ZONE · WATCH RIGHT · ${name} NEXT`;
-    return;
-  }
-  const distance = Math.max(0, Math.round(exit.distToExit));
-  out.prompt = `${name} · ${exit.city.name.toUpperCase()} · ${distance}m`;
+  out.exit = String(exit.slot + 1);
+  out.next = exit.city.name;
+  out.distance = roughDistance(exit.distToExit);
+  if (exit.inMergeWindow && !exit.inExitLaneWindow) out.caution = 'Merging traffic';
   if (exit.inExitLaneWindow) {
-    out.prompt += ' ↗ KEEP RIGHT';
-    out.state = 'exit-open';
+    out.distance = 'Keep right';
+    out.state = 'exit';
   }
 }

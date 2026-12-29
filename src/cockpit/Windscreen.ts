@@ -1,5 +1,6 @@
 import { DoubleSide, Mesh, ShaderMaterial, Vector4 } from 'three';
 import { Builder } from '../render/Builder';
+import { SAFE_GLSL } from '../render/glsl';
 import { shared } from '../render/shared';
 import type { Lines } from '../vehicles/bodyGeometry';
 import { sheet } from './sheet';
@@ -68,7 +69,7 @@ export class Windscreen {
           float rim=dot(a.xy,a.xy); vec3 color=seen*(1.05-.55*rim)+uHorizon*.12*smoothstep(.35,.0,length(a.xy-vec2(-.25,.4)));
           color=mix(color,(uHorizon+uZenith)*.55,uIsSnow*.75); float alpha=max(a.z*.92,film);
           if(film>a.z) color=(uHorizon+uZenith)*.3;
-          if(alpha<.01) discard; gl_FragColor=vec4(color,alpha);
+          if(alpha<.01) discard; gl_FragColor=vec4(color,alpha); ${SAFE_GLSL}
         }`,
       transparent: true, depthWrite: false, side: DoubleSide
     });
@@ -77,7 +78,7 @@ export class Windscreen {
   }
 
   setWeather(precip: 'none' | 'rain' | 'snow') {
-    this.amount.value = precip === 'none' ? 0 : precip === 'rain' ? 0.62 : 0.4;
+    this.amount.value = precip === 'none' ? 0 : precip === 'rain' ? 0.42 : 0.34;
     this.snow.value = precip === 'snow' ? 1 : 0;
     this.mesh.visible = precip !== 'none';
   }
