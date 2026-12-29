@@ -1,0 +1,123 @@
+import {
+  Color, Matrix4, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms
+} from 'three';
+import { FOG_GLSL, SKY_GLSL } from './glsl';
+
+export const MAX_LAMPS = 10;
+
+/** Uniforms that every material in the world shares. */
+export const shared = {
+  uTime: { value: 0 },
+  uSunDir: { value: new Vector3(0, 1, 0) },
+  uZenith: { value: new Color() },
+  uHorizon: { value: new Color() },
+  uGlow: { value: new Color() },
+  uHalo: { value: new Color() },
+  uAir: { value: new Vector4(0, 3, 0.0002, 0.3) },
+  uTunnel: { value: 0 },
+  /** What to add to a position to get one that stays put when the world is re-centred, wrapped to 1024 m. */
+  uOrigin: { value: new Vector3() },
+  uNight: { value: 0 },
+  uWet: { value: 0 },
+  uSnow: { value: 0 },
+  uWind: { value: 1 },
+  uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new Vector4()) },
+  uLampCount: { value: 0 },
+  uLampColor: { value: new Color(1, 0.72, 0.42) },
+  /** The picture from the frame before, with distances in alpha, for reflections in wet roads. */
+  uLastFrame: { value: null as Texture | null },
+  uLastMatrix: { value: new Matrix4() },
+  uReflect: { value: 0 }
+} satisfies Record<string, IUniform>;
+
+export interface Patch {
+  /** Names the variant: materials with the same key share one compiled program. */
+  key: string;
+  uniforms?: Record<string, IUniform>;
+  vertexPars?: string;
+  /** Runs before normals are worked out; may change `objectNormal`. */
+  vertexNormal?: string;
+  /** Runs with `transformed`, the position about to be drawn. */
+  vertex?: string;
+  fragmentPars?: string;
+  /** Runs once `diffuseColor` is known. */
+  color?: string;
+  /** Runs once `roughnessFactor` and `metalnessFactor` are known. */
+  surface?: string;
+  /** Runs once `normal` (in view space) is known. */
+  normal?: string;
+  /** May add to `totalEmissiveRadiance`. */
+  emissive?: string;
+  /** Runs after all light has been added to `reflectedLight`. */
+  lit?: string;
+  /** Runs last, on `gl_FragColor`, before the haze. */
+  final?: string;
+  /** Whether the nearest street lamps light it. */
+  lamps?: boolean;
+  /** How the street lamps' light reaches it: a factor for the diffuse part. */
+  lampDiffuse?: number;
+  fog?: boolean;
+}
+
+const LAMP_LOOP = (diffuse: number) => /* glsl */`
+#ifdef RE_Direct
+{
+  vec3 keepDiffuse=reflectedLight.directDiffuse;
+  for(int i=0;i<${MAX_LAMPS};i++){
+    if(i>=uLampCount) break;
+    vec4 L=uLamps[i]; vec3 v=L.xyz-vWorld; float d2=dot(v,v);
+    if(d2>4900.) continue;
+    float d=sqrt(d2); vec3 l=v/d;
+    float cone=smoothstep(.1,.7,l.y);
+    if(cone<=0.) continue;
+    directLight.direction=normalize((viewMatrix*vec4(l,0.)).xyz);
+    directLight.color=uLampColor*(L.w*cone*smoothstep(4900.,1600.,d2)*110./(d2+18.));
+    directLight.visible=true;
+    RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+  }
+  reflectedLight.directDiffuse=mix(keepDiffuse,reflectedLight.directDiffuse,${diffuse.toFixed(2)});
+}
+#endif
+`;
+
+/** Gives a built-in material the world's haze and lamps, plus whatever `patch` adds. */
+export function lit<T extends Material>(material: T, patch: Patch): T {
+  const { lamps = true, fog = true, lampDiffuse = 1 } = patch;
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    Object.assign(shader.uniforms, shared, patch.uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform float uTime, uWind;\nuniform vec3 uOrigin;\n${patch.vertexPars ?? ''}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${patch.vertexNormal ?? ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${patch.vertex ?? ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 w=vec4(transformed,1.);
+          #ifdef USE_INSTANCING
+            w=instanceMatrix*w;
+          #endif
+          vWorld=(modelMatrix*w).xyz;
+        }`);
+    let fragment = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWorld;
+        uniform float uTime, uNight, uWet, uSnow;
+        uniform vec3 uOrigin, uLampColor;
+        uniform vec4 uLamps[${MAX_LAMPS}];
+        uniform int uLampCount;
+        ${SKY_GLSL}${FOG_GLSL}
+        ${patch.fragmentPars ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${patch.color ?? ''}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${patch.surface ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${patch.normal ?? ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${patch.emissive ?? ''}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${patch.lit ?? ''}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.final ?? ''}`)
+      .replace('#include <fog_fragment>', fog ? 'gl_FragColor.rgb=aerial(gl_FragColor.rgb,vWorld);' : '');
+    if (lamps) {
+      fragment = fragment.replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>\n${LAMP_LOOP(lampDiffuse)}`);
+    }
+    shader.fragmentShader = fragment;
+  };
+  material.customProgramCacheKey = () => patch.key;
+  return material;
+}

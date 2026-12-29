@@ -1,0 +1,226 @@
+import { Group, Matrix4, Vector3, type Scene, type WebGLRenderer } from 'three';
+import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import type { Weather } from '../data/weather';
+import { MAX_LAMPS, shared } from '../render/shared';
+import { Sky } from '../render/Sky';
+import type { Tier } from '../render/quality';
+import type { CityRouteController } from '../sim/route';
+import { LOOKS, type Look } from './looks';
+import { Forest } from './Forest';
+import { Land } from './Land';
+import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
+import { RoadNetwork, type Strand } from './RoadNetwork';
+import { Terrain } from './Terrain';
+import { Water } from './Water';
+import { propMaterial, roadMaterial } from './materials';
+
+const REBASE_DISTANCE = 2048;
+const ORIGIN_GRID = 1024;
+const BEHIND = 420;
+
+/** Everything outside the cars: road, land, sea, sky, towns and the light on them. */
+export class World {
+  readonly group = new Group();
+  /** Where the middle of the scene lies in the world. It moves along, to keep numbers small. */
+  readonly origin = new Vector3();
+  /** How far the last `update` moved the scene. */
+  readonly shift = new Vector3();
+  readonly network: RoadNetwork;
+  readonly land = new Land();
+  readonly terrain: Terrain;
+  readonly forest: Forest;
+  readonly sky: Sky;
+  readonly sun = new SunLight(0xffffff, 3);
+  look: Look = LOOKS[0];
+  private readonly water = new Water();
+  private readonly chunks = new Map<string, RoadChunk>();
+  private readonly materials: ChunkMaterials;
+  private readonly lamps: Lamp[] = [];
+
+  constructor(renderer: WebGLRenderer, private readonly scene: Scene, route: CityRouteController, private readonly tier: Tier) {
+    this.network = new RoadNetwork(route, tier.viewDistance);
+    this.terrain = new Terrain(this.land, tier.terrainDetail);
+    this.forest = new Forest(renderer, this.land, tier);
+    this.sky = new Sky(renderer, tier.cloudWidth, tier.cloudSteps);
+    this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial() };
+    this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
+    scene.add(this.sky.dome, this.sun, this.group);
+    this.applyTier();
+  }
+
+  private applyTier() {
+    const { shadowSize, shadowDistance } = this.tier;
+    this.sun.castShadow = shadowSize > 0;
+    this.sun.shadow.mapSize.set(shadowSize || 1, shadowSize || 1);
+    this.sun.shadow.camera.far = shadowDistance;
+    this.sun.shadow.bias = -0.00025;
+    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.radius = 1.6;
+  }
+
+  setWeather(index: number, weather: Weather, instantly = false) {
+    const look = this.look = LOOKS[index];
+    this.sky.setLook(look, instantly);
+    this.scene.environment = this.sky.environment;
+    this.scene.environmentIntensity = look.ambient;
+    this.sun.position.copy(shared.uSunDir.value).multiplyScalar(100);
+    this.sun.color.setRGB(...look.sunColor);
+    this.sun.intensity = look.sunPower;
+    shared.uNight.value = weather.isNight ? 1 : 0;
+    shared.uWet.value = weather.wetRoad ? 1 : 0;
+    shared.uSnow.value = weather.snowy ? 1 : 0;
+    shared.uWind.value = weather.precip === 'rain' ? 1.8 : 1;
+    this.scene.updateMatrixWorld();
+  }
+
+  /** Starts over at the beginning of the road. */
+  reset() {
+    for (const chunk of this.chunks.values()) chunk.dispose();
+    this.chunks.clear();
+    this.land.reset();
+    this.terrain.reset();
+    this.forest.reset();
+    this.network.reset();
+    this.origin.set(0, 0, 0);
+    this.group.position.set(0, 0, 0);
+  }
+
+  /** Makes everything near the start at once. Yields between parts, so the page stays alive. */
+  * prepare(playerS: number) {
+    this.network.update(playerS);
+    this.updateLand(playerS);
+    yield;
+    const at = this.network.current.path.point(playerS, 0, 3, new Vector3());
+    while (this.terrain.update(at.x, at.y, at.z, 14) > 0) yield;
+    while (this.updateChunks(playerS, 3)) yield;
+    while (this.forest.update(at, this.network.current, playerS, 24)) yield;
+  }
+
+  private updateLand(playerS: number) {
+    const { land, network } = this;
+    land.update(network.strands, network.current, playerS);
+    if (land.changes.length === 0) return;
+    this.terrain.markStale(land.changes);
+    this.forest.markStale(land.changes);
+    land.changes = [];
+  }
+
+  private updateChunks(playerS: number, budget: number) {
+    const { chunks, network } = this;
+    const wanted: { key: string; strand: Strand; from: number; to: number; dist: number }[] = [];
+    const keep = new Set<string>();
+    network.strands.forEach((strand) => {
+      const start = Math.max(strand.from, playerS - BEHIND);
+      const index0 = Math.floor(start / CHUNK_LENGTH);
+      for (let k = index0; k * CHUNK_LENGTH < strand.to; k++) {
+        const from = Math.max(k * CHUNK_LENGTH, strand.from);
+        // Roads that have not begun are drawn by the one they split from
+        const to = (k + 1) * CHUNK_LENGTH;
+        const key = `${this.nameOf(strand)}/${k}`;
+        keep.add(key);
+        if (!chunks.has(key)) wanted.push({ key, strand, from, to, dist: Math.abs((from + to) / 2 - playerS) });
+      }
+    });
+    // Behind a fork the chunks still belong to the road the car came from
+    for (const [key, chunk] of chunks) {
+      if (keep.has(key)) continue;
+      const parentPart = chunk.strand === network.current.parent && chunk.from < network.current.from + CHUNK_LENGTH && chunk.to > playerS - BEHIND;
+      if (parentPart) continue;
+      chunk.dispose();
+      chunks.delete(key);
+    }
+    wanted.sort((a, b) => a.dist - b.dist);
+    for (const { key, strand, from, to } of wanted.slice(0, budget)) {
+      const chunk = new RoadChunk(strand, from, to, this.materials);
+      chunks.set(key, chunk);
+      this.group.add(chunk.group);
+    }
+    return Math.max(0, wanted.length - budget);
+  }
+
+  private readonly names = new WeakMap<Strand, number>();
+  private nameCount = 0;
+  private nameOf(strand: Strand) {
+    let name = this.names.get(strand);
+    if (name === undefined) this.names.set(strand, name = this.nameCount++);
+    return name;
+  }
+
+  /** @param eye where the camera is in the scene */
+  update(dt: number, playerS: number, eye: Vector3) {
+    const { network, origin, shift } = this;
+    network.update(playerS);
+    this.updateLand(playerS);
+
+    const at = network.current.path.point(playerS, 0, 0, new Vector3());
+    shift.set(0, 0, 0);
+    if (Math.hypot(at.x - origin.x, at.z - origin.z) > REBASE_DISTANCE) {
+      shift.copy(origin);
+      origin.set(Math.round(at.x / ORIGIN_GRID) * ORIGIN_GRID, 0, Math.round(at.z / ORIGIN_GRID) * ORIGIN_GRID);
+      shift.sub(origin).negate();
+      this.group.position.copy(origin).negate();
+    }
+    this.terrain.update(at.x, at.y + 2, at.z, 2);
+    this.updateChunks(playerS, 1);
+    this.forest.update(at, network.current, playerS, 1);
+
+    this.water.mesh.position.set(at.x, this.water.mesh.position.y, at.z);
+    shared.uTime.value = (shared.uTime.value + dt) % 3600;
+    this.placeLamps(eye);
+
+    const zone = network.current.route.getZoneInfo(playerS);
+    const inTunnel = zone.inTunnel ? 1 : 0;
+    shared.uTunnel.value += (inTunnel - shared.uTunnel.value) * Math.min(1, dt * 4);
+    this.scene.environmentIntensity = this.look.ambient * (1 - shared.uTunnel.value * 0.9);
+    const nextExit = network.current.route.findNextExit(playerS - 200).exitS - playerS;
+    this.sky.update(dt, shared.uNight.value * (zone.city ? 1.2 : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
+  }
+
+  /** Gives the shaders the street lamps nearest to the camera. */
+  private placeLamps(eye: Vector3) {
+    const { origin, lamps } = this;
+    const night = shared.uNight.value > 0 || shared.uTunnel.value > 0.02;
+    lamps.length = 0;
+    if (night) {
+      for (const chunk of this.chunks.values()) {
+        for (const lamp of chunk.lamps) {
+          const dist = Math.hypot(lamp.x - origin.x - eye.x, lamp.z - origin.z - eye.z);
+          if (dist < 130) lamps.push(lamp);
+        }
+      }
+      const far = (lamp: Lamp) => Math.hypot(lamp.x - origin.x - eye.x, lamp.z - origin.z - eye.z);
+      lamps.sort((a, b) => far(a) - far(b));
+    }
+    const count = Math.min(lamps.length, this.tier.lamps, MAX_LAMPS);
+    for (let i = 0; i < count; i++) {
+      const lamp = lamps[i];
+      shared.uLamps.value[i].set(lamp.x - origin.x, lamp.y, lamp.z - origin.z, lamp.power);
+    }
+    shared.uLampCount.value = count;
+  }
+
+  /** Turns a place on a road into one in the scene. */
+  toScene(strand: Strand, s: number, d: number, up: number, out: Vector3) {
+    strand.path.point(s, d, up, out);
+    return out.sub(this.origin);
+  }
+
+  /** The car's place and direction on a road, as a matrix. Forward is -z. */
+  carMatrix(strand: Strand, s: number, d: number, yaw: number, out: Matrix4) {
+    const f = strand.path.frame(s);
+    const right = [Math.cos(f.heading), -Math.tan(f.bank), Math.sin(f.heading)];
+    const ahead = [Math.sin(f.heading), f.slope, -Math.cos(f.heading)];
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    X.set(right[0] * c - ahead[0] * sn, right[1] * c - ahead[1] * sn, right[2] * c - ahead[2] * sn).normalize();
+    Z.set(-right[0] * sn - ahead[0] * c, -right[1] * sn - ahead[1] * c, -right[2] * sn - ahead[2] * c).normalize();
+    Y.crossVectors(Z, X).normalize();
+    Z.crossVectors(X, Y);
+    out.makeBasis(X, Y, Z);
+    this.toScene(strand, s, d, 0, X);
+    return out.setPosition(X);
+  }
+}
+
+const X = new Vector3();
+const Y = new Vector3();
+const Z = new Vector3();

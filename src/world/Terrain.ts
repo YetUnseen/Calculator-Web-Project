@@ -1,0 +1,352 @@
+import {
+  BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, type IUniform
+} from 'three';
+import { clamp, smoothstep } from '../core/math';
+import { lit } from '../render/shared';
+import { surfaces } from '../render/textures';
+import { SEA_LEVEL, type Ground, type Land } from './Land';
+import { fbm, noise } from './noise';
+
+const CELLS = 32;
+const SIDE = CELLS + 1;
+const ROOT_SIZE = 4096;
+const SMALLEST = 128;
+
+type RGB = [number, number, number];
+
+/** Ground colours for each biome: two kinds of growth, bare soil, and rock. Linear light. */
+const PALETTES: { a: RGB; b: RGB; soil: RGB; rock: RGB }[] = [
+  { a: [0.07, 0.115, 0.028], b: [0.135, 0.158, 0.045], soil: [0.15, 0.115, 0.065], rock: [0.23, 0.215, 0.19] },
+  { a: [0.19, 0.165, 0.07], b: [0.105, 0.125, 0.04], soil: [0.28, 0.22, 0.14], rock: [0.3, 0.25, 0.19] },
+  { a: [0.38, 0.19, 0.095], b: [0.27, 0.19, 0.095], soil: [0.42, 0.21, 0.1], rock: [0.4, 0.15, 0.068] },
+  { a: [0.055, 0.092, 0.03], b: [0.1, 0.115, 0.045], soil: [0.12, 0.095, 0.065], rock: [0.185, 0.185, 0.19] }
+];
+
+const mix3 = (out: RGB, a: RGB, b: RGB, t: number) => {
+  out[0] = a[0] + (b[0] - a[0]) * t;
+  out[1] = a[1] + (b[1] - a[1]) * t;
+  out[2] = a[2] + (b[2] - a[2]) * t;
+};
+
+export const GROUND_PARS = /* glsl */`
+uniform sampler2D tGround, tRock, tMacro, tConcrete;
+vec2 octNormal(vec4 t){ return t.xy*2.-1.; }
+`;
+
+export const groundUniforms = (): Record<string, IUniform> => ({
+  tGround: { value: surfaces.ground },
+  tRock: { value: surfaces.rock },
+  tMacro: { value: surfaces.macro },
+  tConcrete: { value: surfaces.concrete }
+});
+
+/** The look of open ground: grass or sand on the level, rock where it is steep, and snow. */
+export function groundMaterial(key = 'ground') {
+  return lit(new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), {
+    key,
+    uniforms: groundUniforms(),
+    vertexPars: 'attribute vec4 aGround; varying vec4 vGround; varying vec3 vUp;',
+    vertex: 'vGround=aGround; vUp=normal;',
+    fragmentPars: `varying vec4 vGround; varying vec3 vUp; ${GROUND_PARS} vec2 gBump; float gRough;`,
+    color: /* glsl */`
+    {
+      vec3 P=vWorld+uOrigin; vec2 p=P.xz; float dist=length(vWorld-cameraPosition);
+      vec3 up=normalize(vUp);
+      vec4 m=texture2D(tMacro,p/128.), m2=texture2D(tMacro,p/512.+.37);
+      vec4 g=texture2D(tGround,p/4.), g2=texture2D(tGround,p/32.+.21);
+      float fine=smoothstep(90.,8.,dist);
+      float tone=mix(g2.b,g.b,.35+.5*fine)*1.5;
+      vec3 c=diffuseColor.rgb*(.55+tone*.75)*(.72+.56*m.r)*(.8+.4*m2.g);
+      c=mix(c,c*vec3(1.25,1.12,.76),smoothstep(.5,.75,m.g)*.45);
+      gBump=octNormal(g)*(.35+.65*fine)*.9+octNormal(g2)*.35; gRough=1.;
+
+      float steep=1.-up.y;
+      vec2 across=abs(up.x)>abs(up.z)?vec2(P.z,P.y):vec2(P.x,P.y);
+      vec4 r=texture2D(tRock,across/16.), r2=texture2D(tRock,across/64.+.4);
+      float rocky=smoothstep(.16,.34,steep*(.7+.75*m.b)+vGround.x*.5+(r.a-.5)*.12);
+      vec3 rock=vGround.w>0.?vec3(.42,.17,.08):vec3(.215,.2,.18);
+      rock=mix(vec3(.2,.195,.185),vec3(.42,.165,.075),clamp(vGround.w,0.,1.));
+      float strata=sin(P.y*.55+m.r*5.)*.5+.5;
+      rock*=mix(1.,.72+.5*strata,vGround.w);
+      rock*=(.35+r.b*.85)*(.6+r2.b*.8);
+      c=mix(c,rock,rocky); gBump=mix(gBump,octNormal(r)*1.3+octNormal(r2)*.8,rocky); gRough=mix(gRough,.9,rocky);
+
+      // Towns are paved
+      vec4 k=texture2D(tConcrete,p/8.);
+      vec2 slab=abs(fract(p/4.)-.5); float joint=smoothstep(.49,.5,max(slab.x,slab.y))*fine;
+      vec3 paving=vec3(.27,.262,.25)*(.5+k.b*.8)*(.75+.4*m.g)*(1.-.4*joint);
+      c=mix(c,paving,vGround.z); gBump=mix(gBump,octNormal(k)*.4,vGround.z); gRough=mix(gRough,.88,vGround.z);
+
+      float cap=max(vGround.y,uSnow*1.2);
+      float snow=smoothstep(.35,.6,cap+(m.r-.5)*.5-steep*1.5+(g.a-.5)*.25*(1.-uSnow));
+      c=mix(c,vec3(.8,.84,.9)*(.86+.14*m.g),snow); gBump*=1.-.75*snow; gRough=mix(gRough,.75,snow);
+      c*=1.-.38*uWet; gRough=mix(gRough,.62,uWet*(1.-snow));
+      diffuseColor.rgb=c;
+    }`,
+    surface: 'roughnessFactor=gRough;',
+    normal: /* glsl */`
+    {
+      vec3 up=normalize(vUp);
+      vec3 t=normalize(cross(up,vec3(0.,0.,1.))+vec3(1e-4,0.,0.)); vec3 b=cross(t,up);
+      normal=normalize((viewMatrix*vec4(normalize(up+(t*gBump.x+b*gBump.y)),0.)).xyz);
+    }`,
+    lampDiffuse: 0.8
+  });
+}
+
+interface Node {
+  key: string;
+  size: number;
+  x: number;
+  z: number;
+  mesh: Mesh | null;
+  minY: number;
+  maxY: number;
+  stale: boolean;
+  usedAt: number;
+}
+
+function sharedIndex() {
+  const index: number[] = [];
+  const at = (x: number, z: number) => z * SIDE + x;
+  for (let z = 0; z < CELLS; z++) {
+    for (let x = 0; x < CELLS; x++) {
+      const a = at(x, z), b = at(x + 1, z), c = at(x, z + 1), d = at(x + 1, z + 1);
+      if ((x + z) % 2) index.push(a, c, b, b, c, d);
+      else index.push(a, c, d, a, d, b);
+    }
+  }
+  // Skirts hide the cracks between patches of different detail
+  const rim = SIDE * SIDE;
+  const edge = (from: (i: number) => number, start: number, flip: boolean) => {
+    for (let i = 0; i < CELLS; i++) {
+      const a = from(i), b = from(i + 1), c = start + i, d = start + i + 1;
+      if (flip) index.push(a, b, c, b, d, c);
+      else index.push(a, c, b, b, c, d);
+    }
+  };
+  edge((i) => at(i, 0), rim, true);
+  edge((i) => at(i, CELLS), rim + SIDE, false);
+  edge((i) => at(0, i), rim + SIDE * 2, false);
+  edge((i) => at(CELLS, i), rim + SIDE * 3, true);
+  return new BufferAttribute(new Uint16Array(index), 1);
+}
+
+const heights = new Float64Array((SIDE + 2) * (SIDE + 2));
+const tint: RGB = [0, 0, 0];
+const tint2: RGB = [0, 0, 0];
+
+/** The colour of bare or grassy ground somewhere. Returns a shared list. */
+export function groundTint(x: number, z: number, biome: Ground['biome'], offRoad: number): RGB {
+  const wide = fbm(x * 0.006, z * 0.006, 4, 21) * 0.9 + 0.5;
+  const patch = smoothstep(0.35, 0.75, fbm(x * 0.017, z * 0.017, 3, 27) + 0.42);
+  const verge = smoothstep(14, 2, offRoad);
+  let r = 0, g = 0, b = 0;
+  for (let k = 0; k < 4; k++) {
+    if (biome[k] === 0) continue;
+    const palette = PALETTES[k];
+    mix3(tint2, palette.a, palette.b, clamp(wide, 0, 1));
+    mix3(tint2, tint2, palette.soil, clamp(patch * (k === 2 ? 0.7 : 0.16) + verge * 0.2, 0, 1));
+    r += tint2[0] * biome[k];
+    g += tint2[1] * biome[k];
+    b += tint2[2] * biome[k];
+  }
+  tint[0] = r;
+  tint[1] = g;
+  tint[2] = b;
+  return tint;
+}
+
+/** The ground out to the horizon, in patches that get finer towards the camera. */
+export class Terrain {
+  readonly group = new Group();
+  readonly material = groundMaterial();
+  private readonly nodes = new Map<string, Node>();
+  private readonly index = sharedIndex();
+  private queue: Node[] = [];
+  private tick = 0;
+  private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
+
+  constructor(private readonly land: Land, private readonly detail: number) {}
+
+  reset() {
+    for (const node of this.nodes.values()) this.drop(node);
+    this.nodes.clear();
+  }
+
+  private drop(node: Node) {
+    if (!node.mesh) return;
+    this.group.remove(node.mesh);
+    node.mesh.geometry.dispose();
+    node.mesh = null;
+  }
+
+  private node(size: number, ix: number, iz: number) {
+    const key = `${size}/${ix}/${iz}`;
+    let node = this.nodes.get(key);
+    if (!node) {
+      node = { key, size, x: (ix + 0.5) * size, z: (iz + 0.5) * size, mesh: null, minY: -40, maxY: 200, stale: false, usedAt: 0 };
+      this.nodes.set(key, node);
+    }
+    node.usedAt = this.tick;
+    return node;
+  }
+
+  /** Asks for the land around these places to be shaped again. */
+  markStale(changes: { x: number; z: number }[]) {
+    for (const spot of changes) {
+      for (const node of this.nodes.values()) {
+        const reach = node.size / 2 + 420;
+        if (Math.abs(node.x - spot.x) < reach && Math.abs(node.z - spot.z) < reach) node.stale = true;
+      }
+    }
+  }
+
+  /**
+   * @param x where the camera is
+   * @param budget how many patches may be made now
+   */
+  update(x: number, y: number, z: number, budget: number) {
+    this.tick++;
+    for (const node of this.nodes.values()) if (node.mesh) node.mesh.visible = false;
+    this.queue = [];
+    const rx = Math.floor(x / ROOT_SIZE - 0.5);
+    const rz = Math.floor(z / ROOT_SIZE - 0.5);
+    for (let iz = rz - 1; iz <= rz + 2; iz++) {
+      for (let ix = rx - 1; ix <= rx + 2; ix++) this.visit(ROOT_SIZE, ix, iz, x, y, z);
+    }
+    const urgency = (node: Node) => (node.mesh ? 1 : 0) * 3 + Math.hypot(node.x - x, node.z - z) / node.size;
+    this.queue.sort((a, b) => urgency(a) - urgency(b));
+    for (let i = 0; i < Math.min(budget, this.queue.length); i++) this.build(this.queue[i]);
+    if (this.tick % 60 === 0) {
+      for (const node of this.nodes.values()) {
+        if (this.tick - node.usedAt < 180) continue;
+        this.drop(node);
+        this.nodes.delete(node.key);
+      }
+    }
+    return this.queue.length - budget;
+  }
+
+  /** Shows the finest patches that are ready. */
+  private visit(size: number, ix: number, iz: number, x: number, y: number, z: number): boolean {
+    const node = this.node(size, ix, iz);
+    if (!node.mesh || node.stale) this.queue.push(node);
+    const dx = Math.max(0, Math.abs(node.x - x) - size / 2);
+    const dz = Math.max(0, Math.abs(node.z - z) - size / 2);
+    const dy = Math.max(0, y - node.maxY, node.minY - y);
+    const close = Math.hypot(dx, dy, dz) < size * this.detail * (size > 1024 ? 1.6 : 1);
+    if (close && size > SMALLEST) {
+      const half = size / 2;
+      let ready = true;
+      const before = new Set<Node>();
+      for (let k = 0; k < 4; k++) {
+        const child = this.node(half, ix * 2 + (k & 1), iz * 2 + (k >> 1));
+        before.add(child);
+        if (!child.mesh) ready = false;
+      }
+      if (ready || !node.mesh) {
+        for (let k = 0; k < 4; k++) this.visit(half, ix * 2 + (k & 1), iz * 2 + (k >> 1), x, y, z);
+        return ready;
+      }
+      for (const child of before) if (!child.mesh) this.queue.push(child);
+    }
+    if (node.mesh) node.mesh.visible = true;
+    return !!node.mesh;
+  }
+
+  private build(node: Node) {
+    const { size } = node;
+    const cell = size / CELLS;
+    const x0 = node.x - size / 2;
+    const z0 = node.z - size / 2;
+    const samples = this.land.near(node.x, node.z, size * 0.71);
+    const count = SIDE * SIDE + SIDE * 4;
+    const geometry = node.mesh?.geometry ?? new BufferGeometry();
+    if (!node.mesh) {
+      geometry.setIndex(this.index);
+      for (const [name, width] of [['position', 3], ['normal', 3], ['color', 3], ['aGround', 4]] as const) {
+        geometry.setAttribute(name, new BufferAttribute(new Float32Array(count * width), width));
+      }
+    }
+    const positions = geometry.getAttribute('position').array as Float32Array;
+    const normals = geometry.getAttribute('normal').array as Float32Array;
+    const colors = geometry.getAttribute('color').array as Float32Array;
+    const grounds = geometry.getAttribute('aGround').array as Float32Array;
+    const { ground } = this;
+    const margin = Math.max(0, cell - 4) * 0.7 + 1.5;
+    const wide = SIDE + 2;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let j = 0; j < wide; j++) {
+      for (let i = 0; i < wide; i++) {
+        const x = x0 + (i - 1) * cell;
+        const z = z0 + (j - 1) * cell;
+        this.land.ground(x, z, samples, margin, ground);
+        heights[j * wide + i] = ground.height;
+        if (i === 0 || j === 0 || i === wide - 1 || j === wide - 1) continue;
+        const v = (j - 1) * SIDE + i - 1;
+        const y = ground.height;
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+        positions[v * 3] = x - node.x;
+        positions[v * 3 + 1] = y;
+        positions[v * 3 + 2] = z - node.z;
+        groundTint(x, z, ground.biome, ground.offRoad);
+        colors[v * 3] = tint[0];
+        colors[v * 3 + 1] = tint[1];
+        colors[v * 3 + 2] = tint[2];
+        const [, coast, mesa, alpine] = ground.biome;
+        const cap = alpine * smoothstep(210, 420, y + noise(x * 0.01, z * 0.01, 7) * 60)
+          + ground.biome[0] * smoothstep(330, 520, y + noise(x * 0.01, z * 0.01, 7) * 60);
+        const beach = coast * smoothstep(SEA_LEVEL + 6, SEA_LEVEL + 1, y);
+        grounds[v * 4] = beach > 0 ? -beach : 0;
+        grounds[v * 4 + 1] = cap;
+        grounds[v * 4 + 2] = ground.urban * smoothstep(70, 45, ground.offRoad);
+        grounds[v * 4 + 3] = clamp(mesa * 1.0 + coast * 0.35, 0, 1);
+      }
+    }
+    for (let j = 0; j < SIDE; j++) {
+      for (let i = 0; i < SIDE; i++) {
+        const v = j * SIDE + i;
+        const h = (j + 1) * wide + i + 1;
+        const nx = heights[h - 1] - heights[h + 1];
+        const nz = heights[h - wide] - heights[h + wide];
+        const length = Math.hypot(nx, 2 * cell, nz);
+        normals[v * 3] = nx / length;
+        normals[v * 3 + 1] = (2 * cell) / length;
+        normals[v * 3 + 2] = nz / length;
+      }
+    }
+    // Skirts
+    const drop = cell * 1.2 + 0.5;
+    for (let i = 0; i < SIDE; i++) {
+      const sources = [i, CELLS * SIDE + i, i * SIDE, i * SIDE + CELLS];
+      for (let side = 0; side < 4; side++) {
+        const from = sources[side];
+        const to = SIDE * SIDE + side * SIDE + i;
+        for (let c = 0; c < 3; c++) {
+          positions[to * 3 + c] = positions[from * 3 + c] - (c === 1 ? drop : 0);
+          normals[to * 3 + c] = normals[from * 3 + c];
+          colors[to * 3 + c] = colors[from * 3 + c];
+        }
+        for (let c = 0; c < 4; c++) grounds[to * 4 + c] = grounds[from * 4 + c];
+      }
+    }
+    for (const name of ['position', 'normal', 'color', 'aGround']) geometry.getAttribute(name).needsUpdate = true;
+    node.minY = minY;
+    node.maxY = maxY;
+    node.stale = false;
+    geometry.boundingSphere = new Sphere(new Vector3(0, (minY + maxY) / 2, 0), Math.hypot(size * 0.72, (maxY - minY) / 2 + drop));
+    if (!node.mesh) {
+      node.mesh = new Mesh(geometry, this.material);
+      node.mesh.position.set(node.x, 0, node.z);
+      node.mesh.receiveShadow = true;
+      node.mesh.castShadow = size <= 256;
+      node.mesh.visible = false;
+      this.group.add(node.mesh);
+    }
+  }
+}
+
+

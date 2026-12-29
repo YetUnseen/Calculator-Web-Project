@@ -1,0 +1,174 @@
+import { DoubleSide, MeshStandardMaterial, type Side } from 'three';
+import { lit, shared } from '../render/shared';
+import { surfaces } from '../render/textures';
+import { GROUND_PARS, groundUniforms } from './Terrain';
+import { LAMP_SPACING } from './RoadNetwork';
+
+/** For everything made with `Builder`: colour, roughness, metal and glow come from the vertices. */
+export function propMaterial(side?: Side, key = 'prop') {
+  return lit(new MeshStandardMaterial({ vertexColors: true, ...(side === undefined ? {} : { side }) }), {
+    key,
+    uniforms: { tConcrete: { value: surfaces.concrete }, tMacro: { value: surfaces.macro } },
+    vertexPars: 'attribute vec4 aSurface; varying vec4 vSurface; varying vec3 vUp;',
+    vertex: `vSurface=aSurface; vUp=normal;
+      #ifdef USE_INSTANCING
+        vUp=mat3(instanceMatrix)*vUp;
+      #endif`,
+    fragmentPars: 'uniform sampler2D tConcrete, tMacro; varying vec4 vSurface; varying vec3 vUp;',
+    color: /* glsl */`
+    {
+      vec3 P=vWorld+uOrigin; vec3 up=normalize(vUp);
+      if(vSurface.w>0.){
+        vec2 q=abs(up.y)>.7?P.xz:abs(up.x)>abs(up.z)?P.zy:P.xy;
+        vec4 k=texture2D(tConcrete,q/4.), m=texture2D(tMacro,q/vec2(32.,16.));
+        diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),min(vSurface.w,1.));
+      }
+      float snow=uSnow*smoothstep(.45,.8,up.y)*step(vSurface.z,.01);
+      diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.25*uWet*step(.01,vSurface.w)),vec3(.82,.86,.92),snow*.9);
+    }`,
+    surface: 'roughnessFactor=mix(vSurface.x,vSurface.x*.45,uWet*step(vSurface.z,.01)); metalnessFactor=vSurface.y;',
+    emissive: 'totalEmissiveRadiance+=vColor.rgb*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);'
+  });
+}
+
+export const doubleSidedPropMaterial = () => propMaterial(DoubleSide, 'prop2');
+
+/** GLSL for the light that street lamps throw on the road, from the distance along it and across it. */
+const LAMP_POOL = /* glsl */`
+float lampPool(float s, float d, float urban){
+  float k=(fract(s/${LAMP_SPACING.toFixed(1)}+.5)-.5)*${LAMP_SPACING.toFixed(1)};
+  float a=abs(d+9.45)-4.2;
+  float along=1./(1.+k*k/110.); along*=along;
+  float pool=along/(1.+max(a,0.)*max(a,0.)/70.);
+  float r=(d-8.4)*1.; float ks=(fract(s/${LAMP_SPACING.toFixed(1)})-.5)*${LAMP_SPACING.toFixed(1)};
+  float side=1./(1.+ks*ks/90.); side*=side;
+  return pool+side/(1.+r*r/50.)*urban;
+}`;
+
+/** Finds what a wet road mirrors in the picture from the frame before. */
+const ROAD_REFLECTION = /* glsl */`
+uniform sampler2D uLastFrame; uniform mat4 uLastMatrix; uniform float uReflect;
+vec4 mirrored(vec3 from, vec3 dir){
+  float stride=.35+length(from-cameraPosition)*.02; vec3 p=from; float jitter=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));
+  p+=dir*stride*jitter;
+  for(int i=0;i<26;i++){
+    p+=dir*stride; stride*=1.17;
+    vec4 c=uLastMatrix*vec4(p,1.); if(c.w<.1) break;
+    vec2 at=c.xy/c.w*.5+.5;
+    if(at.x<0.||at.x>1.||at.y<0.||at.y>1.) break;
+    float gap=c.w-texture2D(uLastFrame,at).a;
+    if(gap>0.&&gap<stride*2.2+.3){
+      vec2 rim=smoothstep(vec2(0.),vec2(.12),at)*smoothstep(vec2(0.),vec2(.12),1.-at);
+      return vec4(texture2D(uLastFrame,at).rgb,rim.x*rim.y);
+    }
+  }
+  return vec4(0.);
+}`;
+
+/** The road surface: asphalt with painted lines, wear, puddles, snow and lamplight. */
+export function roadMaterial() {
+  return lit(new MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), {
+    key: 'road',
+    uniforms: {
+      tAsphalt: { value: surfaces.asphalt }, tMacro: { value: surfaces.macro }, tRipples: { value: surfaces.ripples },
+      tConcrete: { value: surfaces.concrete }
+    },
+    vertexPars: 'attribute vec4 aRoad; attribute vec4 aLines; varying vec4 vRoad; varying vec4 vLines; varying vec3 vAlong;attribute vec3 aAlong;',
+    vertex: 'vRoad=aRoad; vLines=aLines; vAlong=aAlong;',
+    fragmentPars: /* glsl */`
+      uniform sampler2D tAsphalt, tMacro, tRipples, tConcrete;
+      varying vec4 vRoad, vLines; varying vec3 vAlong;
+      vec2 gBump; float gRough, gPuddle, gPool;
+      ${LAMP_POOL}${ROAD_REFLECTION}
+      float strip(float x, float at, float width){ float w=fwidth(x)+.004; return smoothstep(w,0.,abs(x-at)-width*.5); }
+      float dashes(float s, float on, float every){ float t=mod(s,every); float w=fwidth(s)+.01; return smoothstep(0.,w,t)*smoothstep(on+w,on,t); }`,
+    color: /* glsl */`
+    {
+      float s=vRoad.x, d=vRoad.y, lampGain=vRoad.z, urban=vRoad.w;
+      float lineL=vLines.x, lineR=vLines.y, extra=vLines.z, kind=vLines.w;
+      float dist=length(vWorld-cameraPosition); float fine=smoothstep(60.,6.,dist);
+      vec2 q=vec2(d,s);
+      vec4 a=texture2D(tAsphalt,q/1.44), a2=texture2D(tAsphalt,q/vec2(9.,18.)+.31);
+      vec4 m=texture2D(tMacro,q/vec2(36.,72.)), m2=texture2D(tMacro,q/vec2(7.2,144.)+.4);
+      vec3 P=vWorld+uOrigin; vec4 mw=texture2D(tMacro,P.xz/256.);
+      float tone=mix(.5,a.b,.35+.65*fine);
+      vec3 c=mix(vec3(.052,.053,.056),vec3(.092,.09,.086),mw.g)*(.45+tone*1.15)*(.78+.44*m.r);
+
+      // Tyres polish and darken two tracks in every lane; oil drips between them
+      float side=kind>.5?-1.:1.; float lane=kind>.5?d+18.:d;
+      float across=(fract(lane/3.7+(kind>.5?.5:0.))-.5)*3.7;
+      float inLanes=smoothstep(7.6,7.,abs(kind>.5?lane*1.3:d));
+      float tracks=exp(-pow((abs(across)-.82)/.3,2.))*inLanes;
+      float oil=exp(-across*across/.18)*inLanes*(.4+.6*m2.w);
+      c*=1.-tracks*.2*(.5+m2.g)-oil*.22;
+      // Joints between strips of paving, patches and cracks
+      float seam=strip(fract(lane/3.7+.5)*3.7,.12,.03)*inLanes*.55;
+      float patchy=smoothstep(.71,.73,texture2D(tMacro,floor(q/vec2(3.7,9.))*.173).g)*inLanes*step(.5,fract(floor(s/18.)*.37));
+      c*=1.-.24*patchy;
+      float crack=smoothstep(.028,.0,abs(m2.b-.52)*fwidth(1.)+abs(texture2D(tMacro,q/vec2(5.,16.)).b-.5))*smoothstep(.55,.7,m.g);
+      c*=1.-(seam+crack*.6)*fine*.7;
+      gRough=.9-.05*tracks+(a.a-.5)*.1; gBump=(a.xy*2.-1.)*(.12+.88*fine)*.42;
+
+      // Paint
+      float white=0., yellow=0.;
+      if(kind<.5){
+        float lanes=strip(d,-3.7,.15)+strip(d,0.,.15)+strip(d,3.7,.15);
+        white=lanes*dashes(s,3.,12.);
+        yellow=strip(d,lineL,.17);
+        white+=strip(d,lineR,.17);
+        white+=strip(d,7.42,.2)*dashes(s,1.2,4.)*smoothstep(.55,.75,extra);
+      } else {
+        white=(strip(d,-16.15,.15)+strip(d,-19.85,.15))*dashes(s,3.,12.)+strip(d,-23.8,.17);
+        yellow=strip(d,-12.3,.17);
+      }
+      float wear=smoothstep(.12,.45,a.b*.5+m.b*.65-.12*tracks+(1.-fine)*.18);
+      white*=wear; yellow*=wear;
+      float studs=(kind<.5?strip(d,-3.7,.1)+strip(d,0.,.1)+strip(d,3.7,.1):strip(d,-16.15,.1)+strip(d,-19.85,.1))*dashes(s+4.45,.1,12.);
+      c=mix(c,vec3(.72,.72,.69)*(.7+.35*a.b),min(white,1.)*.92);
+      c=mix(c,vec3(.72,.4,.03)*(.7+.35*a.b),min(yellow,1.)*.92);
+      gRough=mix(gRough,.62,min(white+yellow,1.));
+
+      gPool=lampGain>0.?lampPool(s,d,urban)*lampGain:0.;
+
+      // Water gathers in the tracks and in hollows
+      float hollow=smoothstep(.5,.72,m.g*.62+texture2D(tMacro,P.xz/32.).r*.42+tracks*.12);
+      gPuddle=uWet*hollow;
+      c*=mix(1.,.55,uWet*(.75+.25*hollow));
+      if(uWet>0.){
+        vec2 rain=(texture2D(tRipples,P.xz/2.+floor(uTime*9.)*.217).xy-.5+texture2D(tRipples,P.xz/2.8+floor(uTime*9.+.5)*.391).xy-.5)*fine;
+        gBump=mix(gBump*.45,rain*.9,gPuddle);
+        gRough=mix(mix(gRough,.34,uWet),.035,gPuddle);
+      }
+      if(uSnow>0.){
+        float ruts=tracks*smoothstep(.2,.75,m2.w*.55+m.b*.6)+.35*exp(-across*across*2.2)*inLanes*m2.g;
+        float drift=smoothstep(.2,.62,m.r*.45+mw.r*.35+.2+(a.a-.5)*.12-ruts*.62+(abs(d)>7.3&&kind<.5?.35:0.));
+        float cover=uSnow*mix(.18,.96,drift);
+        c=mix(c,vec3(.8,.84,.9)*(.85+.15*m.g),cover); gRough=mix(gRough,.7,cover); gBump*=1.-.6*cover;
+      }
+      diffuseColor.rgb=c;
+    }`,
+    surface: 'roughnessFactor=clamp(gRough,.03,1.);',
+    normal: /* glsl */`
+    {
+      vec3 f=normalize((viewMatrix*vec4(vAlong,0.)).xyz); vec3 r=normalize(cross(f,normal));
+      normal=normalize(normal+r*gBump.x+f*gBump.y);
+    }`,
+    lit: /* glsl */`
+    {
+      reflectedLight.directDiffuse+=uLampColor*gPool*diffuseColor.rgb*uNight*5.;
+      if(uReflect>0.&&(gRough<.5)){
+        vec3 v=normalize(vWorld-cameraPosition); vec3 n=normalize(transformNormalByInverseViewMatrix(normal,viewMatrix));
+        vec3 dir=reflect(v,normalize(mix(vec3(0.,1.,0.),n,.55)));
+        float fres=.02+.98*pow(1.-max(dot(-v,n),0.),5.);
+        vec4 hit=mirrored(vWorld,normalize(dir));
+        float mirrorish=smoothstep(.5,.05,gRough);
+        reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,hit.rgb*fres*1.05,hit.a*uReflect*(.45+.55*mirrorish));
+      }
+    }`,
+    lampDiffuse: 0
+  });
+}
+
+/** The strips of ground beside the road. They match the open ground they run into. */
+export { groundMaterial } from './Terrain';
+export { GROUND_PARS, groundUniforms, shared };

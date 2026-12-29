@@ -1,0 +1,180 @@
+import { smoothstep } from '../core/math';
+import { RoadFeatures } from '../sim/roadFeatures';
+import { planVisit, type City, type CityRouteController, type ExitSlot, type Tunnel, type Visit } from '../sim/route';
+import type { RoadBounds, Zone } from '../sim/types';
+import { RoadPath } from './RoadPath';
+
+export const LAMP_SPACING = 48;
+
+/** How far a ramp is shown before the player has taken it. */
+export const RAMP_PREVIEW = 860;
+/** How far the highway is still shown after the player has left it. */
+const LEFTOVER_LENGTH = 1300;
+
+/** Everything about one cross-section of a road. */
+export interface Row {
+  s: number;
+  zone: Zone;
+  city: City | null;
+  /** Edges of the paved surface for our direction. */
+  left: number;
+  right: number;
+  /** Where the solid edge lines are. */
+  lineLeft: number;
+  lineRight: number;
+  /** 0 to 1: how far an extra lane on the right has opened. */
+  extraLane: number;
+  /** Whether the other direction's carriageway is on the left. */
+  opposing: boolean;
+  railLeft: boolean;
+  railRight: boolean;
+  tunnel: Tunnel | null;
+  /** 0 to 1: how much of a street this is rather than a highway. */
+  urban: number;
+}
+
+export const OPPOSING_OUTER = -25.9;
+export const OPPOSING_INNER = -9.8;
+export const MEDIAN_D = -9.45;
+export const OPPOSING_LANES = [-14.3, -18, -21.7];
+
+const place = { s: 0, d: 0 };
+const spot = { x: 0, y: 0, z: 0 };
+
+/** One road through the world: the highway, or the way through a city. */
+export class Strand {
+  readonly path: RoadPath;
+  readonly features: RoadFeatures;
+  private readonly bounds = {} as RoadBounds;
+
+  constructor(
+    readonly route: CityRouteController,
+    readonly parent: Strand | null,
+    /** Where it starts to be a road of its own. */
+    readonly from: number,
+    readonly visit: Visit | null,
+    /** Nothing of it is shown beyond this distance. */
+    public to: number
+  ) {
+    this.path = new RoadPath(route, parent?.path ?? null, from);
+    this.features = new RoadFeatures(route);
+  }
+
+  /** The right edge of the pavement, without looking at the road it splits from. */
+  private rightEdge(s: number) {
+    const { maxD } = this.route.getRoadBounds(s, this.bounds);
+    return maxD + 0.75;
+  }
+
+  row(s: number, out: Row = {} as Row): Row {
+    const { route } = this;
+    const zone = route.getZoneInfo(s);
+    const b = route.getRoadBounds(s, this.bounds);
+    out.s = s;
+    out.zone = zone.zone;
+    out.city = zone.city;
+    out.lineLeft = b.shoulderLeftD - 0.12;
+    out.lineRight = b.shoulderRightD + 0.12;
+    out.extraLane = zone.zone === 'highway' ? smoothstep(7.5, 11, b.shoulderRightD) : 0;
+    out.tunnel = route.getHighwayTunnelAt(s);
+    out.opposing = zone.zone !== 'ramp_in';
+    out.urban = 0;
+    const { visit } = this;
+    const city = zone.city ? route.visits[route.visits.length - 1] : null;
+    if (city && zone.zone !== 'ramp_in') {
+      out.urban = smoothstep(city.rampInEndS - 30, city.rampInEndS + 10, s) * (1 - smoothstep(city.cityEndS, city.cityEndS + 60, s));
+    }
+    out.left = out.opposing ? MEDIAN_D + 0.1 : b.minD - 0.7;
+    out.right = b.maxD + 0.75;
+    out.railLeft = !out.opposing;
+    out.railRight = out.urban < 0.5;
+
+    // Where a ramp still runs beside the highway, the highway's own surface takes over
+    if (this.parent && visit && s < this.from + 170 && zone.zone === 'ramp_in') {
+      const edge = this.clearOf(this.parent, s);
+      if (edge > out.left - 1.6) {
+        out.left = Math.max(out.left, edge);
+        out.lineLeft = Math.max(out.lineLeft, edge + 0.9);
+        out.railLeft = false;
+      }
+    }
+    if (zone.zone === 'highway' && this.isBesideRamp(s)) out.railRight = false;
+    return out;
+  }
+
+  /** The `d` on this road at which the pavement of `other` ends. */
+  private clearOf(other: Strand, s: number) {
+    let low = -30;
+    let high = 16;
+    for (let i = 0; i < 12; i++) {
+      const d = (low + high) / 2;
+      this.path.point(s, d, 0, spot);
+      other.path.locate(spot.x, spot.z, s, place);
+      if (place.d > other.rightEdge(place.s) - 0.05) high = d;
+      else low = d;
+    }
+    return high;
+  }
+
+  private isBesideRamp(s: number) {
+    const exit = this.route.findNextExit(s - 160);
+    return s > exit.exitS + 36 && s < exit.exitS + 148;
+  }
+}
+
+/** The road being driven, and the ones that split off from it. */
+export class RoadNetwork {
+  current: Strand;
+  strands: Strand[] = [];
+  private seenVisit: Visit | null = null;
+  private readonly ramps = new Map<number, Strand>();
+
+  constructor(private readonly route: CityRouteController, private readonly viewDistance: number) {
+    this.reset();
+  }
+
+  reset() {
+    this.ramps.clear();
+    this.seenVisit = this.route.activeVisit;
+    this.current = new Strand(this.route.fork(this.route.activeVisit), null, -Infinity, null, 0);
+    this.strands = [this.current];
+  }
+
+  /** Call every frame, after the simulation. */
+  update(playerS: number) {
+    const { route, ramps } = this;
+    const { activeVisit } = route;
+    if (activeVisit && activeVisit !== this.seenVisit) {
+      this.seenVisit = activeVisit;
+      const taken = ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city });
+      ramps.delete(activeVisit.slot);
+      this.current.to = Math.min(this.current.to, taken.from + LEFTOVER_LENGTH);
+      this.current = taken;
+    }
+    this.current.to = Math.max(this.current.to, playerS + this.viewDistance);
+
+    // Ramps ahead, on the road being driven
+    let from = playerS - 400;
+    for (let guard = 0; guard < 4; guard++) {
+      const exit = this.current.route.findNextExit(from);
+      if (exit.exitS > playerS + this.viewDistance - 300) break;
+      if (!ramps.has(exit.slot)) this.addRamp(exit);
+      from = exit.exitS + 10;
+    }
+    this.strands = this.strands.filter((strand) => {
+      if (strand === this.current) return true;
+      if (strand === this.current.parent) return playerS < this.current.from + LEFTOVER_LENGTH;
+      const keep = playerS < strand.from + 700;
+      if (!keep && strand.visit) ramps.delete(strand.visit.slot);
+      return keep;
+    });
+  }
+
+  private addRamp(exit: ExitSlot) {
+    const visit = planVisit(exit);
+    const strand = new Strand(this.current.route.fork(visit), this.current, visit.forkS, visit, visit.forkS + RAMP_PREVIEW);
+    this.ramps.set(exit.slot, strand);
+    this.strands.push(strand);
+    return strand;
+  }
+}

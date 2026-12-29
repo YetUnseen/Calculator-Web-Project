@@ -1,0 +1,263 @@
+import {
+  BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, KernelSize, Pass,
+  RenderPass, SMAAEffect, SMAAPreset
+} from 'postprocessing';
+import {
+  Camera, HalfFloatType, LinearFilter, Matrix4, PerspectiveCamera, Scene, ShaderMaterial, Uniform, Vector2, Vector3,
+  Vector4, WebGLRenderTarget, type Texture, type WebGLRenderer
+} from 'three';
+import { N8AOPostPass } from 'n8ao';
+import type { Look } from '../world/looks';
+import { shared } from './shared';
+import type { Tier } from './quality';
+
+const MAX_BOXES = 10;
+
+/** Keeps the finished picture of the road, with distances, for the next frame's reflections. */
+class KeepFramePass extends Pass {
+  readonly target = new WebGLRenderTarget(4, 4, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+  private readonly material: ShaderMaterial;
+
+  constructor(private readonly view: PerspectiveCamera) {
+    super('KeepFramePass');
+    this.needsSwap = false;
+    this.needsDepthTexture = true;
+    this.fullscreenMaterial = this.material = new ShaderMaterial({
+      uniforms: { tColor: new Uniform(null), tDepth: new Uniform(null), uPlanes: new Uniform(new Vector2()) },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,1.,1.); }',
+      fragmentShader: `varying vec2 vUv; uniform sampler2D tColor, tDepth; uniform vec2 uPlanes;
+        void main(){ float z=texture2D(tDepth,vUv).r*2.-1.;
+          float w=2.*uPlanes.x*uPlanes.y/(uPlanes.y+uPlanes.x-z*(uPlanes.y-uPlanes.x));
+          gl_FragColor=vec4(min(texture2D(tColor,vUv).rgb,vec3(30.)),min(w,6e4)); }`,
+      depthTest: false, depthWrite: false
+    });
+  }
+
+  override setDepthTexture(texture: Texture) {
+    this.material.uniforms.tDepth.value = texture;
+  }
+
+  override setSize(width: number, height: number) {
+    this.target.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
+  }
+
+  override render(renderer: WebGLRenderer, input: WebGLRenderTarget) {
+    const { view, material, target } = this;
+    material.uniforms.tColor.value = input.texture;
+    material.uniforms.uPlanes.value.set(view.near, view.far);
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+    shared.uLastFrame.value = target.texture;
+    shared.uLastMatrix.value.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+  }
+
+  override dispose() {
+    super.dispose();
+    this.target.dispose();
+  }
+}
+
+/** Smears what rushes past. Cars near the camera move with it, so they stay sharp. */
+class SpeedBlurEffect extends Effect {
+  readonly toWorld = new Matrix4();
+  readonly before = new Matrix4();
+  readonly boxes = Array.from({ length: MAX_BOXES }, () => new Matrix4());
+  readonly halves = Array.from({ length: MAX_BOXES }, () => new Vector3());
+
+  constructor() {
+    super('SpeedBlurEffect', /* glsl */`
+      uniform mat4 uToWorld, uBefore; uniform mat4 uBoxes[${MAX_BOXES}]; uniform vec3 uHalves[${MAX_BOXES}];
+      uniform float uAmount; uniform int uBoxCount;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor){
+        if(uAmount<=0.){ outputColor=inputColor; return; }
+        vec4 world=uToWorld*vec4(uv*2.-1.,depth*2.-1.,1.); world/=world.w;
+        for(int i=0;i<${MAX_BOXES};i++){
+          if(i>=uBoxCount) break;
+          vec3 p=(uBoxes[i]*vec4(world.xyz,1.)).xyz;
+          if(all(lessThan(abs(p),uHalves[i]))){ outputColor=inputColor; return; }
+        }
+        vec4 was=uBefore*vec4(world.xyz,1.);
+        vec2 move=(uv-(was.xy/was.w*.5+.5))*uAmount;
+        float size=length(move*vec2(aspect,1.)); move*=min(1.,.05/max(size,1e-5));
+        if(size<.0008){ outputColor=inputColor; return; }
+        float jitter=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5;
+        vec3 sum=vec3(0.); float weight=0.;
+        for(int i=0;i<9;i++){
+          float t=(float(i)+jitter)/8.-.5; vec2 at=uv+move*t;
+          float w=1.; sum+=min(texture2D(inputBuffer,at).rgb,vec3(24.))*w; weight+=w;
+        }
+        outputColor=vec4(sum/weight,inputColor.a);
+      }`, {
+      blendFunction: BlendFunction.SRC,
+      attributes: EffectAttribute.DEPTH | EffectAttribute.CONVOLUTION,
+      uniforms: new Map<string, Uniform>([
+        ['uToWorld', new Uniform(new Matrix4())], ['uBefore', new Uniform(new Matrix4())],
+        ['uAmount', new Uniform(0)], ['uBoxCount', new Uniform(0)]
+      ])
+    });
+    this.uniforms.set('uToWorld', new Uniform(this.toWorld));
+    this.uniforms.set('uBefore', new Uniform(this.before));
+    this.uniforms.set('uBoxes', new Uniform(this.boxes));
+    this.uniforms.set('uHalves', new Uniform(this.halves));
+  }
+
+  set(name: 'uAmount' | 'uBoxCount', value: number) {
+    this.uniforms.get(name)!.value = value;
+  }
+}
+
+/** Exposure, film-like tones, colour and a soft dark edge. Also light shafts from a low sun. */
+class GradeEffect extends Effect {
+  constructor() {
+    super('GradeEffect', /* glsl */`
+      uniform vec4 uGrade; uniform float uFade; uniform float uVignette; uniform vec3 uTint;
+      // Stephen Hill's fit of the ACES film curve
+      const mat3 IN=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
+      const mat3 OUT=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
+      vec3 film(vec3 c){ c=IN*c; c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return clamp(OUT*c,0.,1.); }
+      float grain(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+        vec3 c=max(inputColor.rgb,0.)*uGrade.x*uTint;
+        vec2 e=(uv-.5)*vec2(min(aspect,1.9)*.62,1.); c*=mix(1.,smoothstep(1.05,.25,dot(e,e)*1.6),uVignette);
+        c=film(c*1.18);
+        float l=dot(c,vec3(.2126,.7152,.0722));
+        c=max(mix(vec3(l),c,uGrade.y),0.);
+        c=pow(c,vec3(uGrade.z))*pow(.22,1.-uGrade.z);
+        c=mix(c,vec3(0.),uFade);
+        c+=(grain(gl_FragCoord.xy+fract(time)*97.)-.5)*.0035;
+        outputColor=vec4(c,1.);
+      }`, {
+      blendFunction: BlendFunction.SRC,
+      uniforms: new Map<string, Uniform>([
+        ['uGrade', new Uniform(new Vector4(1, 1, 1, 0))], ['uFade', new Uniform(0)], ['uVignette', new Uniform(0.5)],
+        ['uTint', new Uniform(new Vector3(1, 1, 1))]
+      ])
+    });
+  }
+
+  setLook({ exposure, saturation, contrast }: Look) {
+    this.uniforms.get('uGrade')!.value.set(exposure, saturation, contrast, 0);
+  }
+
+  set(name: 'uFade' | 'uVignette', value: number) {
+    this.uniforms.get(name)!.value = value;
+  }
+}
+
+/** Everything that happens to the picture between drawing the scene and showing it. */
+export class Post {
+  readonly grade = new GradeEffect();
+  private composer: EffectComposer;
+  private renderPass: RenderPass;
+  private bloom: BloomEffect | null = null;
+  private blur: SpeedBlurEffect | null = null;
+  private keep: KeepFramePass | null = null;
+  private occlusion: N8AOPostPass | null = null;
+  private readonly matrix = new Matrix4();
+  private readonly world = new Vector3();
+  private fresh = true;
+  private bloomLevel = 0.5;
+
+  constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera) {}
+
+  /** Puts the passes together for a quality level. */
+  rebuild(tier: Tier, width: number, height: number) {
+    this.composer?.dispose();
+    const { renderer, scene, camera } = this;
+    const composer = this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
+    this.renderPass = new RenderPass(scene, camera);
+    composer.addPass(this.renderPass);
+    this.keep = null;
+    this.occlusion = null;
+    this.blur = null;
+    this.bloom = null;
+    if (tier.roadReflections) {
+      this.keep = new KeepFramePass(camera);
+      composer.addPass(this.keep);
+    } else shared.uLastFrame.value = null;
+    if (tier.ambientOcclusion !== 'off') {
+      const pass = this.occlusion = new N8AOPostPass(scene, camera, width, height);
+      Object.assign(pass.configuration, {
+        aoRadius: 1.9, distanceFalloff: 0.7, intensity: 2.4, halfRes: tier.ambientOcclusion === 'half',
+        aoSamples: 16, denoiseSamples: 6, denoiseRadius: 10, gammaCorrection: false
+      });
+      composer.addPass(pass);
+    }
+    if (tier.motionBlur) {
+      this.blur = new SpeedBlurEffect();
+      composer.addPass(new EffectPass(camera, this.blur));
+    }
+    const effects: Effect[] = [];
+    if (tier.bloom) {
+      this.bloom = new BloomEffect({
+        blendFunction: BlendFunction.ADD, mipmapBlur: true, luminanceThreshold: 1.05, luminanceSmoothing: 0.4,
+        intensity: this.bloomLevel, radius: 0.72, kernelSize: KernelSize.MEDIUM
+      });
+      effects.push(this.bloom);
+    }
+    effects.push(this.grade);
+    composer.addPass(new EffectPass(camera, ...effects));
+    if (tier.antialias === 'smaa') composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+    else if (tier.antialias === 'fast') composer.addPass(new EffectPass(camera, new FXAAEffect()));
+    this.setSize(width, height);
+    this.fresh = true;
+  }
+
+  setSize(width: number, height: number) {
+    this.composer.setSize(width, height, false);
+  }
+
+  setLook(look: Look) {
+    this.grade.setLook(look);
+    this.bloomLevel = look.bloom;
+    if (this.bloom) this.bloom.intensity = look.bloom;
+  }
+
+  /** Draws another scene from now on. */
+  show(scene: Scene, camera: PerspectiveCamera) {
+    this.scene = scene;
+    this.camera = camera;
+    this.composer.setMainScene(scene);
+    this.composer.setMainCamera(camera as Camera as never);
+    if (this.occlusion) {
+      this.occlusion.scene = scene;
+      this.occlusion.camera = camera;
+    }
+    this.fresh = true;
+  }
+
+  /** The next frame has nothing to do with the last: do not blur between them. */
+  cut() {
+    this.fresh = true;
+  }
+
+  /** Marks the cars that stay sharp: `toLocal` takes a place in the world into the box's own space. */
+  setSharpBoxes(count: number, fill: (index: number, toLocal: Matrix4, half: Vector3) => void) {
+    if (!this.blur) return;
+    const n = Math.min(count, MAX_BOXES);
+    for (let i = 0; i < n; i++) fill(i, this.blur.boxes[i], this.blur.halves[i]);
+    this.blur.set('uBoxCount', n);
+  }
+
+  /** @param shift how far the world was moved since the last frame, to keep the camera near its origin */
+  render(dt: number, blur: number, shift: Vector3) {
+    const { camera } = this;
+    camera.updateMatrixWorld();
+    if (this.blur) {
+      const { toWorld, before } = this.blur;
+      this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      toWorld.copy(this.matrix).invert();
+      if (this.fresh) before.copy(this.matrix);
+      else if (shift.lengthSq() > 0) before.multiply(new Matrix4().makeTranslation(this.world.copy(shift)));
+      this.blur.set('uAmount', this.fresh || dt <= 0 ? 0 : blur * Math.min(1.6, (1 / 60) / dt));
+    }
+    if (this.fresh) shared.uReflect.value = 0;
+    this.composer.render(Math.max(dt, 1e-4));
+    if (this.blur) this.blur.before.copy(this.matrix);
+    this.fresh = false;
+  }
+
+  dispose() {
+    this.composer.dispose();
+  }
+}

@@ -1,17 +1,23 @@
 {
   "name": "highway-drive-web",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Highway Drive, web edition. The built files in dist/ are committed, so playing or deploying needs no install.",
   "type": "module",
   "scripts": {
-    "build": "node tools/build.mjs",
+    "build": "tsc --noEmit && node tools/build.mjs",
     "dev": "node tools/build.mjs --watch",
-    "test": "node --test \"tests/unit/*.test.js\"",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import ./tools/ts-loader.mjs --test \"tests/unit/*.test.ts\"",
     "test:smoke": "node tests/smoke/smoke.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.25.0",
-    "three": "0.128.0"
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "n8ao": "^2.1.2",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0",
+    "typescript": "5.9"
   }
 }

@@ -1,0 +1,550 @@
+import {
+  AmbientLight, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Mesh,
+  MeshDepthMaterial, MeshStandardMaterial, OrthographicCamera, RGBADepthPacking, Scene, ShaderMaterial, Sphere, Vector3,
+  WebGLRenderTarget, LinearFilter, LinearMipmapLinearFilter, type Texture, type WebGLRenderer
+} from 'three';
+import { clamp, smoothstep } from '../core/math';
+import { lit, shared } from '../render/shared';
+import type { Tier } from '../render/quality';
+import type { Ground, Land } from './Land';
+import { SEA_LEVEL } from './Land';
+import type { Strand } from './RoadNetwork';
+import { fbm, randomFrom } from './noise';
+import { growPlants, paintFoliage, type PlantModel, type PlantName } from './plants';
+
+const CELL = 96;
+const PER_CELL = 78;
+const REFILL_DISTANCE = 14;
+const NEAR_CAPACITY = 420;
+const FAR_CAPACITY = 16000;
+const GRASS_STRIP = 24;
+
+/** x, y, z, size, turn, model, tint */
+const FIELDS = 7;
+
+interface Cell {
+  x: number;
+  z: number;
+  plants: Float32Array;
+  usedAt: number;
+}
+
+const WIND = /* glsl */`
+  attribute vec2 aSway;
+  #ifndef USE_COLOR
+  #endif
+  void sway(inout vec3 p, vec3 at){
+    float t=uTime*uWind;
+    float gust=sin(t*.9+at.x*.045+at.z*.03)*.6+sin(t*2.3+at.x*.21)*.25;
+    p.xz+=vec2(.62,.42)*gust*aSway.x*.55*uWind;
+    p+=vec3(sin(t*4.1+p.y*3.+at.x),sin(t*3.3+p.x*4.),cos(t*3.7+p.z*3.+at.z))*.018*aSway.y*uWind;
+  }`;
+
+const DITHER = /* glsl */`
+  float speckle(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); }`;
+
+/** Leaves and bark. `fade` is where the detailed plants give way to pictures. */
+function plantMaterial(sheet: Texture, fade: { value: number }) {
+  return lit(new MeshStandardMaterial({ map: sheet, vertexColors: true, roughness: 0.82, side: DoubleSide, alphaTest: 0.42 }), {
+    key: 'plant',
+    uniforms: { uFade: fade },
+    vertexPars: `${WIND} varying float vLeaf; varying vec3 vRound;`,
+    vertex: `vLeaf=aSway.y;
+      #ifdef USE_INSTANCING
+        vRound=mat3(instanceMatrix)*normal; sway(transformed,instanceMatrix[3].xyz);
+      #else
+        vRound=normal; sway(transformed,vec3(0.));
+      #endif`,
+    fragmentPars: `varying float vLeaf; varying vec3 vRound; uniform float uFade; ${DITHER}`,
+    color: /* glsl */`
+      if(vLeaf<.5) diffuseColor.a=1.; 
+      else diffuseColor.rgb*=1.15;
+      if(speckle()<smoothstep(uFade-14.,uFade,distance(vWorld,cameraPosition))) discard;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*smoothstep(-.1,.7,normalize(vRound).y)*.82);
+      diffuseColor.rgb*=1.-.2*uWet;`,
+    normal: 'if(vLeaf>.5) normal=normalize((viewMatrix*vec4(normalize(vRound),0.)).xyz);',
+    lit: /* glsl */`
+    #if NUM_SUN_LIGHTS > 0
+      if(vLeaf>.5){
+        // Sunlight that comes through the leaves
+        float through=pow(max(dot(normalize(vWorld-cameraPosition),uSunDir),0.),3.)*.55+.12;
+        reflectedLight.directDiffuse+=sunLights[0].color*diffuseColor.rgb*vec3(1.1,1.2,.5)*through*.22*(1.-uSnow*.8);
+      }
+    #endif`,
+    lampDiffuse: 1
+  });
+}
+
+const far = /* glsl */`attribute vec4 aPicture; attribute vec3 aTint; varying vec3 vTint; varying vec2 vPicture; varying vec2 vCard; varying float vSize;`;
+
+/** Pictures of plants for the distance, always turned to the camera. */
+function pictureMaterial(atlas: Texture, fade: { value: number }, columns: number) {
+  return lit(new MeshStandardMaterial({ roughness: 0.95, side: DoubleSide }), {
+    key: 'plant-picture',
+    uniforms: { uFade: fade, tAtlas: { value: atlas } },
+    vertexPars: far,
+    vertex: /* glsl */`
+      {
+        vec3 at=instanceMatrix[3].xyz; vec3 toEye=cameraPosition-(modelMatrix*vec4(at,1.)).xyz;
+        vec2 f=normalize(toEye.xz+vec2(1e-4)); vec3 side=vec3(f.y,0.,-f.x);
+        vCard=position.xy; vTint=aTint; vPicture=vec2((aPicture.x+position.x+.5)/${columns.toFixed(1)},position.y);
+        transformed=side*position.x*aPicture.y+vec3(0.,position.y*aPicture.z,0.);
+        objectNormal=vec3(f.x,.35,f.y); vSize=aPicture.z;
+      }`,
+    fragmentPars: `uniform sampler2D tAtlas; uniform float uFade; varying vec3 vTint; varying vec2 vPicture; varying vec2 vCard; varying float vSize; vec3 gRound; ${DITHER}`,
+    color: /* glsl */`
+      {
+        vec4 t=texture2D(tAtlas,vPicture); if(t.a<.38) discard;
+        if(speckle()>=smoothstep(uFade-14.,uFade,distance(vWorld,cameraPosition))) discard;
+        diffuseColor.rgb=t.rgb/max(t.a,.05)*vTint; diffuseColor.rgb*=.55+t.g*2.4;
+        vec3 toEye=normalize(vec3(cameraPosition.x-vWorld.x,0.,cameraPosition.z-vWorld.z)); vec3 side=vec3(toEye.z,0.,-toEye.x);
+        float x=vCard.x*1.7, y=(vCard.y-.45)*1.5; gRound=normalize(side*x+vec3(0.,y+.25,0.)+toEye*sqrt(max(.08,1.-x*x-y*y)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*smoothstep(-.1,.8,gRound.y+t.g)*.7);
+        diffuseColor.rgb*=1.-.2*uWet;
+      }`,
+    normal: 'normal=normalize((viewMatrix*vec4(gRound,0.)).xyz);',
+    lit: /* glsl */`
+    #if NUM_SUN_LIGHTS > 0
+      // The far side of a crown lies in its own shade
+      reflectedLight.directDiffuse*=smoothstep(-.35,.6,dot(gRound,uSunDir));
+      float through=pow(max(dot(normalize(vWorld-cameraPosition),uSunDir),0.),3.)*.4+.06;
+      reflectedLight.directDiffuse+=sunLights[0].color*diffuseColor.rgb*vec3(1.1,1.2,.5)*through*.2*(1.-uSnow*.8);
+    #endif`,
+    lamps: false
+  });
+}
+
+/** Which plants grow in each biome, and how likely each is. */
+const GROWTH: { name: PlantName; share: number; size: [number, number]; tint: [number, number, number] }[][] = [
+  [
+    { name: 'oak', share: 0.5, size: [0.75, 1.3], tint: [1, 1, 1] },
+    { name: 'birch', share: 0.2, size: [0.75, 1.15], tint: [1.05, 1.02, 0.9] },
+    { name: 'cypress', share: 0.04, size: [0.8, 1.2], tint: [1, 1, 1] },
+    { name: 'shrub', share: 0.22, size: [0.7, 1.7], tint: [0.95, 1, 0.8] },
+    { name: 'rock', share: 0.04, size: [0.3, 1.1], tint: [1, 1, 1] }
+  ],
+  [
+    { name: 'pine', share: 0.3, size: [0.6, 1], tint: [1.1, 1.05, 0.9] },
+    { name: 'cypress', share: 0.2, size: [0.7, 1.2], tint: [1, 1, 0.9] },
+    { name: 'palm', share: 0.12, size: [0.75, 1.1], tint: [1, 1, 1] },
+    { name: 'shrub', share: 0.3, size: [0.7, 1.6], tint: [1.15, 1, 0.62] },
+    { name: 'rock', share: 0.08, size: [0.4, 1.8], tint: [1.25, 1.1, 0.9] }
+  ],
+  [
+    { name: 'cactus', share: 0.14, size: [0.55, 1.15], tint: [1, 1, 1] },
+    { name: 'shrub', share: 0.62, size: [0.5, 1.2], tint: [1.3, 1, 0.62] },
+    { name: 'rock', share: 0.24, size: [0.3, 2.4], tint: [1.75, 0.8, 0.42] }
+  ],
+  [
+    { name: 'spruce', share: 0.68, size: [0.6, 1.35], tint: [1, 1, 1] },
+    { name: 'pine', share: 0.16, size: [0.7, 1.15], tint: [0.95, 1, 1] },
+    { name: 'birch', share: 0.05, size: [0.6, 0.95], tint: [1.15, 0.95, 0.6] },
+    { name: 'rock', share: 0.11, size: [0.4, 2], tint: [0.95, 0.97, 1] }
+  ]
+];
+const DENSITY = [0.62, 0.42, 0.34, 1];
+
+export interface FixedPlant {
+  x: number;
+  y: number;
+  z: number;
+  name: PlantName;
+  size: number;
+}
+
+/** Trees, bushes, rocks and grass: detailed near the camera, pictures further away. */
+export class Forest {
+  readonly group = new Group();
+  private readonly models: PlantModel[];
+  private readonly byName = new Map<PlantName, number[]>();
+  private readonly near: InstancedMesh[] = [];
+  private readonly pictures: InstancedMesh;
+  private readonly pictureInfo: InstancedBufferAttribute;
+  private readonly pictureTint: InstancedBufferAttribute;
+  private readonly cells = new Map<string, Cell>();
+  private readonly fixed = new Map<unknown, FixedPlant[]>();
+  private readonly fade = { value: 120 };
+  private readonly filledAt = new Vector3(1e9, 0, 0);
+  private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
+  private readonly grass: InstancedMesh | null = null;
+  private readonly strips = new Map<string, Float32Array>();
+  private tick = 0;
+  private dirty = false;
+
+  constructor(renderer: WebGLRenderer, private readonly land: Land, private readonly tier: Tier) {
+    const sheet = paintFoliage(tier.surfaceSize >= 512 ? 512 : 256);
+    this.models = growPlants();
+    this.models.forEach(({ name }, i) => this.byName.set(name, [...(this.byName.get(name) ?? []), i]));
+    this.fade.value = 60 + 80 * tier.trees;
+    const material = plantMaterial(sheet, this.fade);
+    const depth = depthMaterial(sheet);
+    for (const model of this.models) {
+      const mesh = new InstancedMesh(model.geometry, material, NEAR_CAPACITY);
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(NEAR_CAPACITY * 3).fill(1), 3);
+      mesh.customDepthMaterial = depth;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.near.push(mesh);
+      this.group.add(mesh);
+    }
+
+    const atlas = this.takePictures(renderer, sheet);
+    const card = new BufferGeometry();
+    card.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3));
+    card.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+    card.setIndex([0, 1, 2, 0, 2, 3]);
+    this.pictureInfo = new InstancedBufferAttribute(new Float32Array(FAR_CAPACITY * 4), 4);
+    this.pictureTint = new InstancedBufferAttribute(new Float32Array(FAR_CAPACITY * 3), 3);
+    card.setAttribute('aPicture', this.pictureInfo);
+    card.setAttribute('aTint', this.pictureTint);
+    card.boundingSphere = new Sphere(new Vector3(), 1e5);
+    this.pictures = new InstancedMesh(card, pictureMaterial(atlas, this.fade, this.models.length), FAR_CAPACITY);
+    this.pictures.frustumCulled = false;
+    this.pictures.receiveShadow = true;
+    this.pictures.count = 0;
+    this.group.add(this.pictures);
+
+    if (tier.grass > 0) {
+      const mesh = this.grass = new InstancedMesh(tuft(), grassMaterial(sheet), tier.grass);
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(tier.grass * 3).fill(1), 3);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      mesh.count = 0;
+      this.group.add(mesh);
+    }
+  }
+
+  /** Photographs every plant from the side. */
+  private takePictures(renderer: WebGLRenderer, sheet: Texture) {
+    const count = this.models.length;
+    const height = this.tier.surfaceSize >= 512 ? 512 : 256;
+    const width = height / 2;
+    const target = new WebGLRenderTarget(width * count, height, {
+      generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, samples: 4
+    });
+    const material = new ShaderMaterial({
+      side: DoubleSide,
+      uniforms: { tSheet: { value: sheet } },
+      vertexShader: 'attribute vec2 aSway; attribute vec3 color; varying vec2 vUv; varying vec3 vC; varying vec3 vN; varying float vLeaf; void main(){ vUv=uv; vC=color; vN=normal; vLeaf=aSway.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: `uniform sampler2D tSheet; varying vec2 vUv; varying vec3 vC; varying vec3 vN; varying float vLeaf;
+        void main(){ vec4 t=vLeaf>.5?texture2D(tSheet,vUv):vec4(1.); if(t.a<.42) discard;
+          gl_FragColor=vec4(t.rgb*vC*(.8+.3*max(normalize(vN).y,0.)),1.); }`
+    });
+    const scene = new Scene();
+    scene.add(new AmbientLight());
+    const camera = new OrthographicCamera(-0.5, 0.5, 1, 0, 0.1, 200);
+    const before = renderer.getRenderTarget();
+    const clear = renderer.getClearColor(new Color());
+    const alpha = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    const { autoClear } = renderer;
+    renderer.autoClear = false;
+    this.models.forEach((model, i) => {
+      const mesh = new Mesh(model.geometry, material);
+      scene.add(mesh);
+      Object.assign(camera, { left: -model.width / 2, right: model.width / 2, bottom: 0, top: model.height });
+      camera.position.set(0, 0, 100);
+      camera.updateProjectionMatrix();
+      target.viewport.set(i * width, 0, width, height);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      scene.remove(mesh);
+    });
+    renderer.setRenderTarget(before);
+    renderer.setClearColor(clear, alpha);
+    renderer.autoClear = autoClear;
+    material.dispose();
+    return target.texture;
+  }
+
+  reset() {
+    this.cells.clear();
+    this.fixed.clear();
+    this.strips.clear();
+    this.filledAt.x = 1e9;
+  }
+
+  /** Trees somebody planted, for as long as `owner` stands. */
+  plant(owner: unknown, plants: FixedPlant[] | null) {
+    if (plants) this.fixed.set(owner, plants);
+    else this.fixed.delete(owner);
+    this.dirty = true;
+  }
+
+  markStale(changes: { x: number; z: number }[]) {
+    for (const { x, z } of changes) {
+      for (const [key, cell] of this.cells) {
+        if (Math.abs(cell.x - x) < 170 && Math.abs(cell.z - z) < 170) this.cells.delete(key);
+      }
+    }
+  }
+
+  private grow(ix: number, iz: number): Cell {
+    const random = randomFrom(ix * 73856093 ^ iz * 19349663);
+    const { land, ground } = this;
+    const x0 = ix * CELL, z0 = iz * CELL;
+    const samples = land.near(x0 + CELL / 2, z0 + CELL / 2, CELL * 0.71);
+    const out: number[] = [];
+    const slope: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
+    for (let k = 0; k < PER_CELL; k++) {
+      const x = x0 + random() * CELL, z = z0 + random() * CELL;
+      const pick = random(), chance = random(), sizeAt = random(), turn = random() * 6.28;
+      if (random() > this.tier.trees) continue;
+      land.ground(x, z, samples, 0, ground);
+      const { biome, offRoad, height, urban } = ground;
+      if (offRoad < 11 || height < SEA_LEVEL + 2 || (urban > 0.05 && offRoad < 130)) continue;
+      let kind = 0;
+      for (let b = 1, r = random() - biome[0]; b < 4 && r > 0; b++) {
+        kind = b;
+        r -= biome[b];
+      }
+      const woods = fbm(x * 0.0062, z * 0.0062, 3, 91) + 0.5;
+      const density = DENSITY[kind] * smoothstep(0.3, 0.68, woods + (kind === 3 ? 0.22 : 0)) + 0.1;
+      if (chance > density * (kind === 2 ? 1 : smoothstep(9, 30, offRoad) * 0.75 + 0.25)) continue;
+      land.ground(x + 2, z + 2, samples, 0, slope);
+      const steep = Math.abs(slope.height - height) / 2.8;
+      if (steep > 0.75 || height > 330) continue;
+      let r = pick;
+      const list = GROWTH[kind];
+      const choice = list.find(({ share }) => (r -= share) < 0) ?? list[0];
+      if (offRoad < 14 && !['shrub', 'rock'].includes(choice.name)) continue;
+      const models = this.byName.get(choice.name)!;
+      const [low, high] = choice.size;
+      const shade = 0.82 + random() * 0.36;
+      out.push(x, height - 0.15, z, low + (high - low) * sizeAt * sizeAt, turn, models[Math.floor(random() * models.length)], kind * 10 + shade);
+    }
+    return { x: x0 + CELL / 2, z: z0 + CELL / 2, plants: new Float32Array(out), usedAt: this.tick };
+  }
+
+  /**
+   * @param at the camera's place in the world, not the scene
+   * @returns whether cells are still missing
+   */
+  update(at: Vector3, strand: Strand, playerS: number, budget: number) {
+    this.tick++;
+    const { cells, tier } = this;
+    const reach = Math.ceil(tier.treeDistance / CELL);
+    const cx = Math.floor(at.x / CELL), cz = Math.floor(at.z / CELL);
+    let missing = 0;
+    const wanted: { ix: number; iz: number; far: number }[] = [];
+    for (let iz = cz - reach; iz <= cz + reach; iz++) {
+      for (let ix = cx - reach; ix <= cx + reach; ix++) {
+        const distance = Math.hypot(ix - cx, iz - cz);
+        if (distance > reach) continue;
+        const cell = cells.get(`${ix},${iz}`);
+        if (cell) cell.usedAt = this.tick;
+        else wanted.push({ ix, iz, far: distance });
+      }
+    }
+    wanted.sort((a, b) => a.far - b.far);
+    missing = wanted.length;
+    for (const { ix, iz } of wanted.slice(0, budget)) {
+      cells.set(`${ix},${iz}`, this.grow(ix, iz));
+      missing--;
+      this.dirty = true;
+    }
+    if (this.tick % 120 === 0) {
+      for (const [key, cell] of cells) if (this.tick - cell.usedAt > 240) cells.delete(key);
+    }
+    const moved = Math.hypot(at.x - this.filledAt.x, at.z - this.filledAt.z);
+    if (moved > REFILL_DISTANCE || (this.dirty && moved > 2) || this.filledAt.x > 1e8) {
+      this.filledAt.copy(at);
+      this.dirty = false;
+      this.fill(at);
+      if (this.grass) this.fillGrass(this.grass, strand, playerS);
+    }
+    return missing > 0;
+  }
+
+  private fill(at: Vector3) {
+    const { near, models, pictures, pictureInfo, pictureTint, group } = this;
+    // Instances are kept relative to the group, which moves along with the camera
+    group.position.set(Math.round(at.x), 0, Math.round(at.z));
+    const { x: ox, z: oz } = group.position;
+    const counts = new Array<number>(models.length).fill(0);
+    let pictured = 0;
+    const nearLimit = this.fade.value + REFILL_DISTANCE;
+    const farLimit = this.tier.treeDistance;
+    const put = (x: number, y: number, z: number, size: number, turn: number, model: number, r: number, g: number, b: number) => {
+      const distance = Math.hypot(x - at.x, z - at.z);
+      const small = models[model].height < 2 ? 0.45 : 1;
+      if (distance > farLimit * small) return;
+      if (distance < nearLimit && counts[model] < NEAR_CAPACITY) {
+        const i = counts[model]++;
+        const c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+        const e = near[model].instanceMatrix.array;
+        const o = i * 16;
+        e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0;
+        e[o + 4] = 0; e[o + 5] = size; e[o + 6] = 0; e[o + 7] = 0;
+        e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0;
+        e[o + 12] = x - ox; e[o + 13] = y; e[o + 14] = z - oz; e[o + 15] = 1;
+        const color = near[model].instanceColor!.array;
+        color[i * 3] = r; color[i * 3 + 1] = g; color[i * 3 + 2] = b;
+      }
+      if (distance > this.fade.value - 14 - REFILL_DISTANCE && pictured < FAR_CAPACITY) {
+        const i = pictured++;
+        const e = pictures.instanceMatrix.array;
+        const o = i * 16;
+        e[o] = 1; e[o + 5] = 1; e[o + 10] = 1; e[o + 15] = 1;
+        e[o + 12] = x - ox; e[o + 13] = y; e[o + 14] = z - oz;
+        pictureInfo.setXYZW(i, model, models[model].width * size, models[model].height * size, 0);
+        pictureTint.setXYZ(i, r, g, b);
+      }
+    };
+    for (const { plants } of this.cells.values()) {
+      for (let i = 0; i < plants.length; i += FIELDS) {
+        const code = plants[i + 6];
+        const kind = Math.floor(code / 10);
+        const shade = code - kind * 10;
+        const name = models[plants[i + 5]].name;
+        const tint = GROWTH[kind].find((entry) => entry.name === name)!.tint;
+        put(plants[i], plants[i + 1], plants[i + 2], plants[i + 3], plants[i + 4], plants[i + 5],
+          tint[0] * shade, tint[1] * shade, tint[2] * shade);
+      }
+    }
+    for (const list of this.fixed.values()) {
+      for (const { x, y, z, name, size } of list) {
+        const options = this.byName.get(name)!;
+        const pick = Math.abs(Math.floor(x * 7.3 + z * 3.1));
+        put(x, y, z, size, pick % 6.28, options[pick % options.length], 1, 1, 1);
+      }
+    }
+    near.forEach((mesh, i) => {
+      mesh.count = counts[i];
+      mesh.visible = counts[i] > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+    });
+    pictures.count = pictured;
+    pictures.instanceMatrix.needsUpdate = true;
+    pictureInfo.needsUpdate = true;
+    pictureTint.needsUpdate = true;
+  }
+
+  /** Grass on both sides of the road, in strips that are worked out once. */
+  private fillGrass(mesh: InstancedMesh, strand: Strand, playerS: number) {
+    const reach = 3;
+    const perStrip = Math.floor(this.tier.grass / (reach * 2 + 1));
+    const { x: ox, z: oz } = this.group.position;
+    const k0 = Math.floor((playerS + 26) / GRASS_STRIP);
+    let count = 0;
+    const live = new Set<string>();
+    for (let k = k0 - reach; k <= k0 + reach; k++) {
+      const key = `${strand.from}/${k}`;
+      live.add(key);
+      let strip = this.strips.get(key);
+      if (!strip) this.strips.set(key, strip = this.sowStrip(strand, k, perStrip));
+      const e = mesh.instanceMatrix.array;
+      const color = mesh.instanceColor!.array;
+      for (let i = 0; i < strip.length && count < this.tier.grass; i += 7, count++) {
+        const size = strip[i + 3], turn = strip[i + 4];
+        const c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+        const o = count * 16;
+        e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0;
+        e[o + 4] = 0; e[o + 5] = strip[i + 5]; e[o + 6] = 0; e[o + 7] = 0;
+        e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0;
+        e[o + 12] = strip[i] - ox; e[o + 13] = strip[i + 1]; e[o + 14] = strip[i + 2] - oz; e[o + 15] = 1;
+        const tint = Math.floor(strip[i + 6] / 10), shade = strip[i + 6] - tint * 10;
+        const base = GRASS_TINTS[tint];
+        color[count * 3] = base[0] * shade; color[count * 3 + 1] = base[1] * shade; color[count * 3 + 2] = base[2] * shade;
+      }
+    }
+    for (const key of this.strips.keys()) if (!live.has(key)) this.strips.delete(key);
+    mesh.count = count;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor!.needsUpdate = true;
+  }
+
+  private sowStrip(strand: Strand, k: number, count: number) {
+    const random = randomFrom(k * 7919 + 13);
+    const out: number[] = [];
+    const s0 = k * GRASS_STRIP;
+    const middle = strand.path.point(s0 + GRASS_STRIP / 2, 0, 0, new Vector3());
+    const samples = this.land.near(middle.x, middle.z, -640);
+    const p = new Vector3();
+    for (let i = 0; i < count; i++) {
+      const s = s0 + random() * GRASS_STRIP;
+      const row = strand.row(s);
+      const right = random() < 0.62;
+      const out1 = 1.3 + random() * random() * 21;
+      if (row.urban > 0 || row.tunnel || (right ? !row.railRight : !row.railLeft && !row.opposing)) continue;
+      const d = right ? row.right + out1 : (row.opposing ? -25.9 : row.left) - out1;
+      strand.path.point(s, d, 0, p);
+      this.land.ground(p.x, p.z, samples, 0, this.ground);
+      const { biome, height, offRoad } = this.ground;
+      if (offRoad < 1) continue;
+      const verge = out1 < 3 ? -0.05 - (out1 - 0.9) * 0.129 : -0.32 - (out1 - 3) * 0.347;
+      const y = Math.max(height, p.y + verge);
+      const kind = biome[2] > 0.5 ? 2 : biome[1] > 0.5 ? 1 : biome[3] > 0.5 ? 3 : 0;
+      if (kind === 2 && random() < 0.72) continue;
+      out.push(p.x, y - 0.03, p.z, 0.45 + random() * 0.5, random() * 6.28, (0.26 + random() * 0.4) * clamp(0.5 + out1 * 0.12, 0.5, 1.25), kind * 10 + 0.75 + random() * 0.5);
+    }
+    return new Float32Array(out);
+  }
+}
+
+const GRASS_TINTS = [[0.66, 0.68, 0.42], [1.15, 0.84, 0.5], [1.3, 0.82, 0.5], [0.52, 0.58, 0.42]];
+
+/** Two crossed cards of grass, one metre high. */
+function tuft() {
+  const geometry = new BufferGeometry();
+  const position: number[] = [], normal: number[] = [], uv: number[] = [], sway: number[] = [], index: number[] = [];
+  for (let k = 0; k < 2; k++) {
+    const turn = (k * Math.PI) / 2 + 0.3;
+    const x = Math.cos(turn) * 0.6, z = Math.sin(turn) * 0.6;
+    const at = position.length / 3;
+    for (const [side, up] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
+      position.push(x * side, up, z * side);
+      normal.push(0, 1, 0);
+      uv.push(0.504 + ((side + 1) / 2) * 0.492, 0.504 + (1 - up) * 0.492);
+      sway.push(up * 0.55, 1);
+    }
+    index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  }
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geometry.setAttribute('aSway', new BufferAttribute(new Float32Array(sway), 2));
+  geometry.setIndex(index);
+  geometry.boundingSphere = new Sphere(new Vector3(), 1e4);
+  return geometry;
+}
+
+function grassMaterial(sheet: Texture) {
+  return lit(new MeshStandardMaterial({ map: sheet, roughness: 0.9, side: DoubleSide, alphaTest: 0.34 }), {
+    key: 'grass',
+    vertexPars: `${WIND} varying float vTip;`,
+    vertex: `vTip=position.y;
+      #ifdef USE_INSTANCING
+        float away=distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,cameraPosition);
+        transformed*=1.-smoothstep(55.,88.,away); sway(transformed,instanceMatrix[3].xyz);
+      #endif`,
+    fragmentPars: 'varying float vTip;',
+    color: `diffuseColor.rgb*=.42+.75*vTip; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*(.35+.6*vTip)); diffuseColor.rgb*=1.-.2*uWet;`,
+    normal: 'normal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);'
+  });
+}
+
+/** Shadows with the shape of the leaves. */
+function depthMaterial(sheet: Texture) {
+  const material = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: sheet, alphaTest: 0.42, side: DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uTime: shared.uTime, uWind: shared.uWind });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uTime, uWind; varying float vLeaf; ${WIND}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLeaf=aSway.y;
+        #ifdef USE_INSTANCING
+          sway(transformed,instanceMatrix[3].xyz);
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLeaf;')
+      .replace('#include <alphatest_fragment>', 'if(vLeaf>.5&&diffuseColor.a<alphaTest) discard;');
+  };
+  material.customProgramCacheKey = () => 'plant-depth';
+  return material;
+}
+
