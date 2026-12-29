@@ -124,9 +124,17 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const half = lines.half(t) - round * (roundF > roundR ? shape.nose * 0.9 : shape.tail * 0.8);
     const floor = lines.floor(t) + round * 0.07;
     const top = lines.top(t) - round * 0.075;
-    const belt = Math.min(lines.belt(t) - round * 0.03, top - 0.01);
+    // Low cars have fenders that stand up over the wheels
+    let fender = 0;
+    if (length < 7) {
+      for (const { z: at } of body.axles) {
+        const reach = lines.arch + 0.16, off = Math.abs(z - at) / reach;
+        if (off < 1) fender = Math.max(fender, body.wheelRadius + 0.045 + lines.arch * Math.sqrt(1 - off * off * 0.86) - smoothstep(0.75, 1, off) * 0.12);
+      }
+    }
+    const belt = Math.max(Math.min(lines.belt(t) - round * 0.03, top - 0.01), fender);
     const roofHalf = Math.min(lines.roofHalf(t), half - 0.02);
-    const rail = Math.min(lines.rail(t), top - 0.004);
+    const rail = Math.max(Math.min(lines.rail(t), top - 0.004), fender > 0 && belt === fender ? belt + 0.014 : 0);
     const cabin = lines.cabin(t);
     const ring: Point[] = [];
     const add = (x: number, y: number, onTop: number) => ring.push({ x: Math.max(0, x), y, z, top: onTop });
@@ -167,7 +175,7 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const last = ring[ring.length - 1];
     for (let k = 1; k <= ROOF; k++) {
       const u = k / ROOF;
-      add(last.x * (1 - u), last.y + (top - last.y) * (1 - (1 - u) * (1 - u)), 1);
+      add(last.x * (1 - u), last.y + (top - last.y) * (top > last.y ? 1 - (1 - u) * (1 - u) : smoothstep(0, 0.6, u)), 1);
     }
 
     // Bend the ends: the bumper bows forward in the middle, and leans

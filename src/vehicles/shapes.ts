@@ -202,14 +202,14 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   },
   supercar: wedge,
   gt3: {
-    ...coupe, head: 'round', headAt: 0.56, headWrap: 0.34, tailLamp: 'bar', tailAt: 0.6, grille: 'mouth', spoiler: 'gt', flare: 0.055, waist: 0.05, roof: 0.7, midEngine: true, exhausts: 2, nose: 0.24, bow: 0.18,
+    ...coupe, head: 'round', headAt: 0.515, headWrap: 0.5, tailLamp: 'bar', tailAt: 0.6, grille: 'mouth', spoiler: 'gt', flare: 0.055, waist: 0.05, roof: 0.7, midEngine: true, exhausts: 2, nose: 0.24, bow: 0.18,
     top: [[0, 0.44], [0.02, 0.49], [0.1, 0.605], [0.225, 0.69], [0.25, 0.71], [0.34, 0.885], [0.43, 0.98], [0.5, 1], [0.6, 0.98], [0.75, 0.875], [0.9, 0.745], [0.975, 0.7], [1, 0.64]],
     belt: [[0, 0.44], [0.05, 0.55], [0.14, 0.67], [0.3, 0.675], [0.6, 0.7], [0.8, 0.74], [1, 0.62]],
     cabin: [0.238, 0.43, 0.64, 0.86], windows: [[0.29, 0.54], [0.553, 0.67]], doors: [0.268, 0.548], axles: [0.185, 0.785]
   },
   hypercar: { ...wedge, tailLamp: 'bar', roof: 0.62, flare: 0.045, waist: 0.075, spoiler: 'wing', nose: 0.24, bow: 0.26, exhausts: 2 },
   prototype: {
-    ...wedge, roof: 0.52, flare: 0.05, waist: 0.09, spoiler: 'gt', head: 'blade', headAt: 0.54, headWrap: 0.34, exhausts: 1, nose: 0.2, bow: 0.3,
+    ...wedge, roof: 0.52, flare: 0.05, waist: 0.09, spoiler: 'gt', head: 'blade', headAt: 0.45, headWrap: 0.46, exhausts: 1, nose: 0.2, bow: 0.3,
     top: [[0, 0.3], [0.02, 0.34], [0.1, 0.5], [0.2, 0.64], [0.235, 0.69], [0.33, 0.9], [0.42, 0.99], [0.48, 1], [0.58, 0.965], [0.75, 0.84], [0.93, 0.73], [0.98, 0.7], [1, 0.64]],
     belt: [[0, 0.32], [0.05, 0.47], [0.14, 0.68], [0.26, 0.69], [0.5, 0.62], [0.72, 0.75], [0.85, 0.75], [1, 0.66]]
   },

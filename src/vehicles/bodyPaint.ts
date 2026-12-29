@@ -260,7 +260,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
       fill(g, pane(cowl + 0.008, brow - 0.004, 0.025), GLASS, 0.012);
       // Wipers rest at its foot
       line(g, [[lines.z(cowl + 0.012), 0.03], [lines.z(cowl + 0.03), edge(cowl, 0.12)]], PLASTIC, 0.016);
-      const tailgate = shape.bed || !car ? 0 : 1;
+      const tailgate = shape.bed || !car || crown > 1 ? 0 : 1;
       if (tailgate) {
         fill(g, pane(crown, deck, 0.0), PLASTIC, 0.02);
         fill(g, pane(crown + 0.008, deck - 0.008, 0.04), GLASS, 0.012);
@@ -573,7 +573,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
   const crown = shape.cabin[2];
   rear(m, (g) => {
     const low = lines.floor(1);
-    if (!car) {
+    if (!car || shape.cabin[2] > 1) {
       if (!box1) {
         // The two back doors of a van
         line(g, [[0, H * 0.14], [0, H * 0.96]], 'rgba(255,0,0,.9)', 0.02);

@@ -99,7 +99,7 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
       }
     }
     // Aerial
-    if (!shape.bed && body.id !== 'taxi' && !shape.midEngine) {
+    if (!shape.bed && body.id !== 'taxi' && !shape.midEngine && shape.cabin[2] < 1) {
       const t = shape.cabin[2] - 0.03;
       b.use(GLOSS).at(0, lines.top(t) - 0.005, lines.z(t), () => {
         const fin: Point2[] = [[-0.09, 0], [0.07, 0], [0.075, 0.055], [0.05, 0.058]];
@@ -251,9 +251,9 @@ function buildTruck(b: Builder, lines: Lines, sides: number) {
   const top = ARCH_TOP[body.id], long = to - from, mid = (from + to) / 2;
   const w = width - 0.06;
   b.use({ color: 0xe9ecee, rough: 0.42 }).at(0, (deckY + top) / 2, mid, () => b.box(w, top - deckY, long, 0.04));
-  b.use({ color: 0xd2d7da, rough: 0.5 });
   for (const side of [1, -1]) {
-    for (let z = from + 0.6; z < to - 0.3; z += 0.62) b.at((side * w) / 2, (deckY + top) / 2, z, () => b.box(0.02, top - deckY - 0.24, 0.035));
+    b.use({ color: 0xdfe4e7, rough: 0.5 });
+    for (let z = from + 0.6; z < to - 0.3; z += 0.62) b.at((side * w) / 2, (deckY + top) / 2, z, () => b.box(0.014, top - deckY - 0.24, 0.05, 0.006));
     b.use({ color: 0xa8aeb3, rough: 0.35, metal: 0.8 });
     b.at((side * w) / 2, deckY + 0.05, mid, () => b.box(0.035, 0.13, long));
     b.at((side * w) / 2, top - 0.05, mid, () => b.box(0.035, 0.1, long));
