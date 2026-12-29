@@ -6,6 +6,7 @@ import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
 import type { CityRouteController } from '../sim/route';
 import { LOOKS, type Look } from './looks';
+import { CityBlock, facadeMaterial, type CityMaterials } from './City';
 import { Forest } from './Forest';
 import { Land } from './Land';
 import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
@@ -13,6 +14,7 @@ import { RoadNetwork, type Strand } from './RoadNetwork';
 import { Terrain } from './Terrain';
 import { Water } from './Water';
 import { propMaterial, roadMaterial } from './materials';
+import { signMaterial } from './signs';
 
 const REBASE_DISTANCE = 2048;
 const ORIGIN_GRID = 1024;
@@ -34,7 +36,8 @@ export class World {
   look: Look = LOOKS[0];
   private readonly water = new Water();
   private readonly chunks = new Map<string, RoadChunk>();
-  private readonly materials: ChunkMaterials;
+  private readonly blocks = new Map<string, CityBlock>();
+  private readonly materials: ChunkMaterials & CityMaterials;
   private readonly lamps: Lamp[] = [];
 
   constructor(renderer: WebGLRenderer, private readonly scene: Scene, route: CityRouteController, private readonly tier: Tier) {
@@ -42,7 +45,7 @@ export class World {
     this.terrain = new Terrain(this.land, tier.terrainDetail);
     this.forest = new Forest(renderer, this.land, tier);
     this.sky = new Sky(renderer, tier.cloudWidth, tier.cloudSteps);
-    this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial() };
+    this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial() };
     this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
     scene.add(this.sky.dome, this.sun, this.group);
     this.applyTier();
@@ -77,6 +80,8 @@ export class World {
   reset() {
     for (const chunk of this.chunks.values()) chunk.dispose();
     this.chunks.clear();
+    for (const block of this.blocks.values()) block.dispose();
+    this.blocks.clear();
     this.land.reset();
     this.terrain.reset();
     this.forest.reset();
@@ -128,12 +133,24 @@ export class World {
       if (parentPart) continue;
       chunk.dispose();
       chunks.delete(key);
+      const block = this.blocks.get(key);
+      if (block) {
+        this.blocks.delete(key);
+        this.forest.plant(block, null);
+        block.dispose();
+      }
     }
     wanted.sort((a, b) => a.dist - b.dist);
     for (const { key, strand, from, to } of wanted.slice(0, budget)) {
       const chunk = new RoadChunk(strand, from, to, this.materials);
       chunks.set(key, chunk);
       this.group.add(chunk.group);
+      const { city, urban } = strand.row((from + to) / 2);
+      if (!city || urban < 0.9) continue;
+      const block = new CityBlock(strand, from, city, this.materials);
+      this.blocks.set(key, block);
+      this.group.add(block.group);
+      this.forest.plant(block, block.trees);
     }
     return Math.max(0, wanted.length - budget);
   }

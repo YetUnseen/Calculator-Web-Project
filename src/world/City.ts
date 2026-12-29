@@ -1,0 +1,410 @@
+import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three';
+import { Builder } from '../render/Builder';
+import { lit } from '../render/shared';
+import { surfaces } from '../render/textures';
+import type { City } from '../sim/route';
+import type { FixedPlant } from './Forest';
+import { OPPOSING_OUTER, type Strand } from './RoadNetwork';
+import { CHUNK_LENGTH } from './RoadChunk';
+import { randomFrom } from './noise';
+import { SignBuilder, SIGNS } from './signs';
+import type { PlantName } from './plants';
+
+/** What a wall is made of. Kept in step with the shader. */
+const GLASS = 0, STONE = 1, BRICK = 2, BANDS = 3, TIMBER = 4, STUCCO = 5, PLAIN = 6;
+
+interface Theme {
+  walls: [number, number][];
+  colors: Record<number, number[]>;
+  /** Heights of ordinary buildings, and of the towers in the middle of town. */
+  low: [number, number];
+  high: [number, number];
+  /** Share of buildings that are towers at the heart of the town. */
+  towers: number;
+  trees: PlantName[];
+  neon: number[];
+  ads: number;
+}
+
+const THEMES: Record<City['theme'], Theme> = {
+  bay: {
+    walls: [[GLASS, 0.55], [BANDS, 0.2], [STONE, 0.25]],
+    colors: { [GLASS]: [0x3f6f86, 0x587f92, 0x2f5a70], [BANDS]: [0xd8dcdc, 0xc7ccd0], [STONE]: [0xcfc8ba, 0xb9b4aa] },
+    low: [14, 42], high: [70, 175], towers: 0.5, trees: ['palm'], neon: [0x38bdf8, 0xffffff], ads: 0.25
+  },
+  neon: {
+    walls: [[BRICK, 0.3], [STONE, 0.3], [BANDS, 0.2], [GLASS, 0.2]],
+    colors: { [GLASS]: [0x2a3a4a, 0x33304d], [BANDS]: [0x5a5f68, 0x494c58], [STONE]: [0x6b6a70, 0x57565e], [BRICK]: [0x5f3a34, 0x4d3a3f] },
+    low: [16, 46], high: [50, 110], towers: 0.35, trees: ['birch'], neon: [0xe879f9, 0x22d3ee, 0xff4d6d, 0xfacc15], ads: 0.95
+  },
+  mesa: {
+    walls: [[STUCCO, 0.72], [STONE, 0.14], [GLASS, 0.14]],
+    colors: { [GLASS]: [0x8c6a3e, 0x6d6a55], [STONE]: [0xd3b58f], [STUCCO]: [0xe6cba6, 0xd99a77, 0xe9d8bf, 0xc97f5e, 0xb9cdbf] },
+    low: [9, 26], high: [38, 92], towers: 0.28, trees: ['palm', 'palm', 'cactus'], neon: [0xfbbf24, 0xf97316], ads: 0.35
+  },
+  downtown: {
+    walls: [[GLASS, 0.5], [STONE, 0.3], [BANDS, 0.1], [BRICK, 0.1]],
+    colors: { [GLASS]: [0x31465e, 0x3d5a78, 0x28323f, 0x4a6a78], [BANDS]: [0x8c9198], [STONE]: [0xb4ac9e, 0x9a958c, 0x857f77], [BRICK]: [0x74463a] },
+    low: [30, 85], high: [120, 270], towers: 0.7, trees: ['oak'], neon: [0x60a5fa, 0xffffff], ads: 0.4
+  },
+  alpine: {
+    walls: [[TIMBER, 0.5], [STONE, 0.3], [GLASS, 0.2]],
+    colors: { [GLASS]: [0x3d5f5c, 0x4d6f7a], [STONE]: [0x8e9290, 0x7b7f7e], [TIMBER]: [0x8a5a34, 0x6e4629, 0xa3713f, 0x54382a] },
+    low: [10, 24], high: [30, 66], towers: 0.25, trees: ['spruce', 'birch'], neon: [0x34d399], ads: 0.12
+  }
+};
+
+const FACADE = /* glsl */`
+varying vec3 vAt, vFace, vEye; varying vec4 vWall; varying vec3 vSize; varying vec3 vPaint;
+uniform sampler2D tConcrete, tMacro;
+vec3 gGlow; float gRough, gMetal; vec2 gTilt;
+float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
+float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// What can be seen through a window: a plain room, a little different each time
+vec3 room(vec2 inPane, vec3 eye, float depth, vec2 size, float id, float lamp){
+  vec3 dir=vec3(eye.x,eye.y,max(-eye.z,.05)); vec3 p=vec3(inPane*size,0.);
+  vec3 t=vec3((dir.x>0.?size.x-p.x:-p.x)/(abs(dir.x)<1e-4?1e-4:dir.x),(dir.y>0.?size.y-p.y:-p.y)/(abs(dir.y)<1e-4?1e-4:dir.y),depth/dir.z);
+  float n=min(t.x,min(t.y,t.z)); vec3 hit=p+dir*n;
+  vec3 wall=mix(vec3(.62,.58,.52),vec3(.4,.46,.52),h11(id*7.1));
+  vec3 c=wall;
+  if(n==t.y) c=dir.y>0.?vec3(.78):vec3(.24,.2,.17);
+  else if(n==t.z){ c=wall*.8; float shelf=step(.55,h11(id*3.3)); c=mix(c,vec3(.17,.14,.12),shelf*step(hit.y,size.y*.45)*step(fract(hit.x*1.7),.8)); }
+  float fall=1.-.62*clamp(hit.z/depth,0.,1.);
+  return c*fall*mix(.07,1.,lamp);
+}`;
+
+/** Walls of windows, with rooms behind them. */
+export function facadeMaterial() {
+  return lit(new MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), {
+    key: 'facade',
+    uniforms: { tConcrete: { value: surfaces.concrete }, tMacro: { value: surfaces.macro } },
+    vertexPars: `attribute vec4 aWall; attribute vec3 aPaint; varying vec3 vAt, vFace, vEye; varying vec4 vWall; varying vec3 vSize; varying vec3 vPaint;`,
+    vertex: /* glsl */`
+      {
+        vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vSize=size; vAt=position*size; vFace=normal; vWall=aWall; vPaint=aPaint;
+        vec3 to=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz-cameraPosition;
+        mat3 turn=mat3(modelMatrix)*mat3(instanceMatrix[0].xyz/size.x,instanceMatrix[1].xyz/size.y,instanceMatrix[2].xyz/size.z);
+        vEye=to*turn;
+      }`,
+    fragmentPars: FACADE,
+    color: /* glsl */`
+    {
+      gGlow=vec3(0.); gMetal=0.; gTilt=vec2(0.);
+      float kind=vWall.x, seed=vWall.y, busy=vWall.z, base=vWall.w; float dist=length(vWorld-cameraPosition);
+      vec3 paint=vPaint;
+      if(vFace.y>.5||kind>5.5){
+        vec4 k=texture2D(tConcrete,(vFace.y>.5?vAt.xz:vAt.xy+vAt.z)/6.);
+        diffuseColor.rgb=(kind>5.5?paint:vec3(.2,.2,.205))*(.55+.7*k.b); gRough=.9;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.86,.92),uSnow*step(.5,vFace.y)*.95);
+      } else {
+        bool side=abs(vFace.x)>.5;
+        float u=side?vAt.z*-vFace.x:vAt.x*vFace.z; float width=side?vSize.z:vSize.x;
+        vec3 e=normalize(side?vec3(vEye.z*-vFace.x,vEye.y,vEye.x*vFace.x):vec3(vEye.x*vFace.z,vEye.y,vEye.z*vFace.z));
+        u+=width*.5; float v=vAt.y+vSize.y*.5+base;
+        bool street=v<4.6&&base<1.;
+        vec2 bay=kind<.5?vec2(1.55,3.7):kind<1.5?vec2(3.1,3.5):kind<2.5?vec2(2.7,3.3):kind<3.5?vec2(5.2,3.6):kind<4.5?vec2(2.5,3.1):vec2(3.7,3.3);
+        bay.x=width/max(1.,floor(width/bay.x+.5));
+        if(street) bay=vec2(width/max(1.,floor(width/5.4+.5)),4.6);
+        else v-=base<1.?4.6:0.;
+        vec2 id=floor(vec2(u,v)/bay), f=fract(vec2(u,v)/bay);
+        vec4 lo,open; // window: left, bottom, right, top
+        if(street) open=vec4(.05,.06,.95,.74);
+        else if(kind<.5) open=vec4(.03,.02,.97,.98);
+        else if(kind<1.5) open=vec4(.27,.2,.73,.82);
+        else if(kind<2.5) open=vec4(.24,.22,.76,.78);
+        else if(kind<3.5) open=vec4(.0,.36,1.,.88);
+        else if(kind<4.5) open=vec4(.16,.16,.84,.84);
+        else open=vec4(.28,.18,.72,.8);
+        vec2 aa=fwidth(vec2(u,v)/bay)*.75+1e-4;
+        vec2 in0=smoothstep(open.xy-aa,open.xy+aa,f)*(1.-smoothstep(open.zw-aa,open.zw+aa,f));
+        // Far away the windows shrink to an even mix
+        float blur=smoothstep(.35,.9,max(aa.x,aa.y)); vec2 span=open.zw-open.xy;
+        float pane=mix(in0.x*in0.y,span.x*span.y,blur);
+        float cellId=h21(id+seed*91.7);
+        vec4 m=texture2D(tMacro,vec2(u,v)/vec2(24.,48.)+seed);
+        vec4 k=texture2D(tConcrete,vec2(u,v)/5.);
+        vec3 wall=paint*(.5+k.b*.75)*(.72+.5*m.r);
+        gRough=.86;
+        if(kind>1.5&&kind<2.5){ // bricks
+          vec2 b=vec2(u/.25,v/.08); b.x+=.5*mod(floor(b.y),2.); vec2 g=fract(b);
+          float near=smoothstep(26.,6.,dist); float mortar=max(step(g.x,.05),step(g.y,.13))*near;
+          wall=mix(wall*mix(1.,.72+.56*h21(floor(b)),near),vec3(.33,.31,.29),mortar*.7);
+        } else if(kind>3.5&&kind<4.5){ // boards
+          float b=u/.19; float near=smoothstep(40.,10.,dist); wall*=mix(1.,.74+.45*h11(floor(b)),near)*(1.-.5*near*step(fract(b),.08)); gRough=.75;
+        } else if(kind<.5){ wall=paint*.55; gRough=.35; gMetal=.4; }
+        if(street) wall=mix(vec3(.12,.12,.125),paint*.7,step(.8,f.y));
+        // Sills, ledges and shade under each floor
+        if(!street&&kind>.5){
+          float ledge=smoothstep(.05,.0,abs(f.y-.03))*(1.-blur); wall*=1.+.22*ledge;
+          float under=smoothstep(open.y-.05,open.y,f.y)*step(f.y,open.y)*in0.x; wall*=1.+under*.3;
+        }
+        // At night each room is lit or not; shops nearly always
+        float lampOn=step(1.-busy*(street?2.4:1.),h21(id*1.7+seed*37.));
+        float floorLit=step(.86,h21(vec2(id.y,seed*13.)))*step(id.y,60.)*step(kind,.5); lampOn=max(lampOn,floorLit*step(.2,cellId));
+        vec3 warm=mix(vec3(1.,.66,.34),vec3(.78,.9,1.),step(.68,h11(cellId*51.+seed)));
+        vec3 inside=vec3(.05,.055,.06);
+        if(dist<170.){
+          vec2 q=clamp((f-open.xy)/span,0.,1.); inside=room(q,e,street?6.:4.2,span*bay,cellId+seed,mix(.25,lampOn,uNight));
+          float blind=step(.62,h11(cellId*17.))*step(1.-h11(cellId*29.)*.7,q.y)*(street?0.:1.); inside=mix(inside,vec3(.62,.6,.55)*mix(.3,.8,lampOn*uNight),blind);
+        } else inside=mix(vec3(.05,.055,.06),vec3(.42,.4,.37),lampOn*uNight);
+        vec3 tint=kind<.5?paint*1.5:vec3(.8,.9,.92);
+        gGlow=inside*warm*tint*lampOn*uNight*(street?2.6:1.5)*pane*(.5+cellId);
+        // A strip of light over the shops
+        if(street) gGlow+=warm*smoothstep(.03,0.,abs(f.y-.79))*uNight*1.6;
+        float frame=(1.-smoothstep(0.,.02,min(min(f.x-open.x,open.z-f.x)*bay.x,min(f.y-open.y,open.w-f.y)*bay.y)-.06))*pane*(1.-blur);
+        vec3 glassy=mix(inside*.55*(1.-uNight),kind<.5?paint*.16:vec3(.02,.026,.03),kind<.5?.72:.45);
+        diffuseColor.rgb=mix(wall,mix(glassy,vec3(.05),frame),pane);
+        gRough=mix(gRough,mix(.07,.4,frame),pane); gMetal=mix(gMetal,0.,pane);
+        gTilt=(vec2(h11(cellId*7.),h11(cellId*13.))-.5)*.035*pane*(1.-frame);
+        diffuseColor.rgb*=1.-.25*uWet*(1.-pane);
+        gGlow*=1.-frame;
+      }
+    }`,
+    surface: 'roughnessFactor=gRough; metalnessFactor=gMetal;',
+    normal: 'normal=normalize(normal+vec3(gTilt,0.));',
+    emissive: 'totalEmissiveRadiance+=gGlow;'
+  });
+}
+
+export interface CityMaterials {
+  facade: Material;
+  prop: Material;
+  sign: Material;
+}
+
+const unitBox = new BoxGeometry(1, 1, 1);
+
+/** Buildings, street furniture and signs along one stretch of a town. */
+export class CityBlock {
+  readonly group = new Group();
+  readonly trees: FixedPlant[] = [];
+  private readonly matrices: Matrix4[] = [];
+  private readonly walls: number[] = [];
+  private readonly paints: number[] = [];
+  private readonly props = new Builder();
+  private readonly signs = new SignBuilder();
+  private readonly origin = new Vector3();
+
+  constructor(private readonly strand: Strand, from: number, city: City, materials: CityMaterials) {
+    const visit = strand.route.visits[strand.route.visits.length - 1];
+    const start = strand.path.frame(from);
+    this.origin.set(start.x, 0, start.z);
+    this.group.position.copy(this.origin);
+    const theme = THEMES[city.theme];
+    const random = randomFrom(Math.floor(from) * 31 + visit.slot * 977);
+    const middle = (visit.rampInEndS + visit.cityEndS) / 2;
+
+    for (const [a, b] of [[from, from + CHUNK_LENGTH / 2 - 11], [from + CHUNK_LENGTH / 2 + 11, from + CHUNK_LENGTH]]) {
+      for (const side of [1, -1]) {
+        const edge = side > 0 ? 9.6 + 6 : -OPPOSING_OUTER + 6;
+        for (let rank = 0; rank < 4; rank++) {
+          let s = a + (rank ? random() * 8 : 0.5);
+          while (s < b - 7) {
+            const width = Math.min(b - s, 14 + random() * (rank ? 26 : 16));
+            if (b - s - width < 8 && rank === 0) this.building(theme, s, b, side, edge, rank, middle, random);
+            else this.building(theme, s, s + width, side, edge, rank, middle, random);
+            if (b - s - width < 8) break;
+            s += width + (rank ? random() * 12 + 2 : random() < 0.25 ? 3 : 0.4);
+          }
+        }
+      }
+    }
+    this.street(theme, from, random);
+
+    if (this.matrices.length) {
+      const mesh = new InstancedMesh(unitBox.clone(), materials.facade, this.matrices.length);
+      this.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
+      mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
+      mesh.computeBoundingSphere();
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+    for (const [builder, material] of [[this.props, materials.prop], [this.signs, materials.sign]] as const) {
+      if (builder instanceof Builder ? !builder.vertexCount : builder.isEmpty) continue;
+      const mesh = new Mesh(builder.build(), material);
+      mesh.castShadow = builder === this.props;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
+  private place(s: number, d: number, up: number): [number, number, number] {
+    const p = this.strand.path.point(s, d, up, { x: 0, y: 0, z: 0 });
+    return [p.x - this.origin.x, p.y, p.z - this.origin.z];
+  }
+
+  /** A box standing on `base` metres above the street. */
+  private box(s: number, d: number, base: number, w: number, h: number, deep: number, kind: number, color: number, seed: number, busy: number) {
+    const f = this.strand.path.frame(s);
+    const [x, , z] = this.place(s, d, 0);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -f.heading);
+    const below = base < 0.5 ? 1.5 : 0;
+    this.matrices.push(new Matrix4().compose(new Vector3(x, f.y + base + h / 2 - below / 2, z), turn, new Vector3(deep, h + below, w)));
+    this.walls.push(kind, seed, busy, base < 0.5 ? -below : base);
+    const c = new Color(color);
+    this.paints.push(c.r, c.g, c.b);
+  }
+
+  private building(theme: Theme, s0: number, s1: number, side: number, edge: number, rank: number, middle: number, random: () => number) {
+    const s = (s0 + s1) / 2;
+    const width = s1 - s0;
+    const heart = Math.exp(-(((s - middle) / 430) ** 2));
+    const isTower = random() < theme.towers * (0.25 + 0.75 * heart) * (rank === 0 ? 0.55 : 1.1) && width > 13;
+    const [low, high] = isTower ? theme.high : theme.low;
+    let height = low + (high - low) * Math.pow(random(), 1.3) * (0.45 + 0.55 * heart) + rank * 5;
+    const deep = rank === 0 ? 15 + random() * 11 : 18 + random() * 18;
+    const near = edge + [0.4 + random() * 1.4, 36, 78, 128 + random() * 24][rank];
+    const d = side * (near + deep / 2);
+    // Keep out of a street that curves towards the building
+    let r = random();
+    const kind = (theme.walls.find(([, share]) => (r -= share) < 0) ?? theme.walls[0])[0];
+    const colors = theme.colors[kind];
+    const color = colors[Math.floor(random() * colors.length)];
+    const seed = random();
+    const busy = 0.16 + random() * 0.3;
+    const add = (base: number, w: number, h: number, dp: number, k = kind, c = color, ds = 0, dd = 0) =>
+      this.box(s + ds, d + dd, base, w, h, dp, k, c, seed, busy);
+
+    if (isTower) {
+      const podium = 9 + random() * 8;
+      add(0, width, podium, deep, kind === GLASS ? STONE : kind, kind === GLASS ? 0x8c8a86 : color);
+      const w = Math.min(width * 0.82, 30), dp = Math.min(deep * 0.86, 30);
+      const steps = random() < 0.5 ? 1 : 2 + Math.floor(random() * 2);
+      let base = podium;
+      let shrink = 1;
+      for (let k = 0; k < steps; k++) {
+        const h = ((height - podium) / steps) * (k === 0 && steps > 1 ? 1.25 : 1);
+        add(base, w * shrink, h, dp * shrink);
+        base += h;
+        shrink *= 0.76;
+      }
+      height = base;
+      const top = w * (steps > 1 ? shrink / 0.76 : 1);
+      add(base, top * 0.62, 4.2, Math.min(dp * 0.6, top * 0.6), PLAIN, 0x55585c);
+      if (random() < 0.6) {
+        const [x, y, z] = this.place(s, d, height + 4);
+        const mast = 10 + random() * height * 0.14;
+        this.props.use({ color: 0x9aa0a6, rough: 0.4, metal: 0.8 }).at(x, y, z, (b) => b.post(0.55, 0.08, mast, 6));
+        this.props.use({ color: 0xff2a1f, glow: -14 }).at(x, y + mast, z, (b) => b.box(0.9, 0.9, 0.9, 0.2));
+      }
+      if (random() < 0.55) this.crownLight(theme, s, d, w * 0.98, dp * 0.98, podium + (height - podium) * 0.985 - 0.8, random);
+    } else {
+      add(0, width, height, deep);
+      if (theme === THEMES.alpine) this.gable(s, d, height, width, deep, random() < 0.5 ? 0x3a3f42 : 0x4a2f22);
+      else {
+        add(height, width, 0.9, 0.5, PLAIN, color, 0, -side * (deep / 2 - 0.25));
+        for (let k = 0; k < 2 + random() * 3; k++) {
+          add(height, 2 + random() * 3, 1.4 + random() * 1.8, 2 + random() * 3, PLAIN, 0x777a7d, (random() - 0.5) * width * 0.7, (random() - 0.5) * deep * 0.6);
+        }
+      }
+    }
+    if (rank === 0) this.front(theme, s, side, near, width, Math.min(height, 40), random);
+  }
+
+  /** A line of coloured light around the top of a tower. */
+  private crownLight(theme: Theme, s: number, d: number, w: number, dp: number, up: number, random: () => number) {
+    const color = theme.neon[Math.floor(random() * theme.neon.length)];
+    const [x, y, z] = this.place(s, d, up);
+    const turn = -this.strand.route.getHeading(s);
+    this.props.use({ color, rough: 0.4, glow: -5 }).at(x, y, z, (b) => {
+      for (const k of [-1, 1]) {
+        b.at((k * dp) / 2, 0, 0, () => b.box(0.5, 0.45, w + 0.6));
+        b.at(0, 0, (k * w) / 2, () => b.box(dp + 0.6, 0.45, 0.5));
+      }
+    }, 0, turn);
+  }
+
+  private gable(s: number, d: number, height: number, width: number, deep: number, color: number) {
+    const [x, y, z] = this.place(s, d, height);
+    const rise = deep * 0.42;
+    const w = width / 2 + 0.7, h = deep / 2 + 0.9;
+    this.props.use({ color, rough: 0.75, grain: 0.7 }).at(x, y, z, (b) => {
+      b.face([h, -0.5, w], [h, -0.5, -w], [0, rise, -w], [0, rise, w]);
+      b.face([-h, -0.5, -w], [-h, -0.5, w], [0, rise, w], [0, rise, -w]);
+      b.use({ color: 0x7a4f2e, rough: 0.8, grain: 0.7 });
+      b.face([-h + 0.9, 0, w - 0.7], [h - 0.9, 0, w - 0.7], [0, rise - 0.5, w - 0.7], [0, rise - 0.5, w - 0.7]);
+      b.face([h - 0.9, 0, -w + 0.7], [-h + 0.9, 0, -w + 0.7], [0, rise - 0.5, -w + 0.7], [0, rise - 0.5, -w + 0.7]);
+    }, 0, -this.strand.route.getHeading(s));
+  }
+
+  /** Awnings, projecting signs and billboards on the street side. */
+  private front(theme: Theme, s: number, side: number, near: number, width: number, height: number, random: () => number) {
+    const color = theme.neon[Math.floor(random() * theme.neon.length)];
+    const turn = -this.strand.route.getHeading(s);
+    const [x, y, z] = this.place(s, side * near, 0);
+    this.props.at(x, y, z, (b) => {
+      if (random() < 0.7) {
+        const cloth = [0x7c2d22, 0x23423a, 0x2a3d59, 0xb08a3c, 0x4a4a4a][Math.floor(random() * 5)];
+        b.use({ color: cloth, rough: 0.85 }).at(-side * 0.8, 3.5, 0, () => b.box(1.7, 0.1, width * 0.78), 0, 0, side * 0.24);
+      }
+      if (random() < theme.ads * 0.6 && height > 14) {
+        const tall = 5 + random() * Math.min(12, height - 10);
+        const along = (random() - 0.5) * width * 0.6;
+        b.at(-side * 0.75, 6.5 + tall / 2, along, () => {
+          b.use({ color: 0x16181c, rough: 0.5 }).box(1.1, tall, 0.34);
+          b.use({ color, rough: 0.4, glow: -4.5 });
+          for (const k of [-1, 1]) {
+            b.at(k * 0.5, 0, 0, () => b.box(0.1, tall + 0.14, 0.4));
+            b.at(0, (k * tall) / 2, 0, () => b.box(1.1, 0.1, 0.4));
+          }
+          const bars = Math.floor(tall / 1.15);
+          for (let k = 0; k < bars; k++) {
+            b.at(0, -tall / 2 + 0.75 + k * 1.15, 0, () => {
+              const wide = 0.28 + random() * 0.4;
+              b.at(0, 0.18, 0, () => b.box(wide, 0.12, 0.38));
+              b.at((random() - 0.5) * 0.3, -0.15, 0, () => b.box(0.12, 0.5, 0.38));
+            });
+          }
+        });
+      }
+    }, 0, turn);
+    if (random() < theme.ads && height > 12 && width > 11) {
+      const w = Math.min(width * 0.75, 13), h = w / 2;
+      const up = 7 + random() * Math.max(0, height - 9 - h);
+      const off = side * (near - 0.45);
+      const corners = side > 0
+        ? [this.place(s + w / 2, off, up), this.place(s - w / 2, off, up), this.place(s - w / 2, off, up + h), this.place(s + w / 2, off, up + h)]
+        : [this.place(s - w / 2, off, up), this.place(s + w / 2, off, up), this.place(s + w / 2, off, up + h), this.place(s - w / 2, off, up + h)];
+      this.signs.add(SIGNS.ad(random() * SIGNS.ads), corners, 1.5);
+      const [bx, by, bz] = this.place(s, side * (near - 0.2), up + h / 2);
+      this.props.use({ color: 0x202327, rough: 0.6 }).at(bx, by, bz, (b) => b.box(0.4, h + 0.4, w + 0.4, 0.05), 0, turn);
+    }
+  }
+
+  private street(theme: Theme, from: number, random: () => number) {
+    for (let s = from + 8; s < from + CHUNK_LENGTH; s += 16) {
+      if (Math.abs(s - from - CHUNK_LENGTH / 2) < 12 || this.strand.route.getHighwayTunnelAt(s)) continue;
+      for (const d of [9.6 + 2.6, OPPOSING_OUTER - 2.6]) {
+        const p = this.strand.path.point(s, d, 0.1, { x: 0, y: 0, z: 0 });
+        const name = theme.trees[Math.floor(random() * theme.trees.length)];
+        this.trees.push({ ...p, name, size: name === 'palm' ? 0.75 + random() * 0.2 : 0.42 + random() * 0.12 });
+        const [x, y, z] = this.place(s, d, 0.2);
+        this.props.use({ color: 0x4b3a2c, rough: 0.95 }).at(x, y, z, (b) => b.box(1.5, 0.05, 1.5));
+      }
+    }
+    // Traffic lights over the crossing, green for us
+    const at = from + CHUNK_LENGTH / 2 + 7.5;
+    if (this.strand.route.getHighwayTunnelAt(at)) return;
+    const [x, y, z] = this.place(at, 9.6 + 0.9, 0.2);
+    this.props.at(x, y, z, (b) => {
+      b.use({ color: 0x30353a, rough: 0.5, metal: 0.6 }).post(0.16, 0.1, 6.6, 8).bar([0, 6.3, 0], [-13.5, 6.7, 0], 0.08, 6);
+      for (const across of [-4.5, -8.2, -12]) {
+        b.at(across, 6.15, 0.05, () => {
+          b.use({ color: 0x17191b, rough: 0.6 }).box(0.4, 1.12, 0.3, 0.04);
+          [0x451010, 0x443708, 0x35ffa0].forEach((color, k) => {
+            b.use({ color, rough: 0.3, glow: k === 2 ? 3 : 0 }).at(0, 0.34 - k * 0.34, 0.16, () => b.box(0.24, 0.24, 0.04, 0.02));
+          });
+        });
+      }
+    }, 0, -this.strand.route.getHeading(at));
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    for (const child of this.group.children) if (child instanceof Mesh) child.geometry.dispose();
+  }
+}
+

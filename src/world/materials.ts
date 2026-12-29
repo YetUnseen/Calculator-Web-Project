@@ -21,13 +21,16 @@ export function propMaterial(side?: Side, key = 'prop') {
       if(vSurface.w>0.){
         vec2 q=abs(up.y)>.7?P.xz:abs(up.x)>abs(up.z)?P.zy:P.xy;
         vec4 k=texture2D(tConcrete,q/4.), m=texture2D(tMacro,q/vec2(32.,16.));
-        diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),min(vSurface.w,1.));
+        float grain=mod(vSurface.w,2.);
+        diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),min(grain,1.));
       }
       float snow=uSnow*smoothstep(.45,.8,up.y)*step(vSurface.z,.01);
       diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.25*uWet*step(.01,vSurface.w)),vec3(.82,.86,.92),snow*.9);
     }`,
     surface: 'roughnessFactor=mix(vSurface.x,vSurface.x*.45,uWet*step(vSurface.z,.01)); metalnessFactor=vSurface.y;',
-    emissive: 'totalEmissiveRadiance+=vColor.rgb*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);'
+    emissive: 'totalEmissiveRadiance+=vColor.rgb*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);',
+    lit: `if(vSurface.w>1.9){ // inside a tunnel
+      reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*.03+diffuseColor.rgb*vec3(1.,.8,.55)*(.16+.1*max(-normalize(vUp).y,0.)); reflectedLight.indirectSpecular*=.12; }`
   });
 }
 
@@ -78,7 +81,7 @@ export function roadMaterial() {
     fragmentPars: /* glsl */`
       uniform sampler2D tAsphalt, tMacro, tRipples, tConcrete;
       varying vec4 vRoad, vLines; varying vec3 vAlong;
-      vec2 gBump; float gRough, gPuddle, gPool;
+      vec2 gBump; float gRough, gPuddle, gPool, gDeep;
       ${LAMP_POOL}${ROAD_REFLECTION}
       float strip(float x, float at, float width){ float w=fwidth(x)+.004; return smoothstep(w,0.,abs(x-at)-width*.5); }
       float dashes(float s, float on, float every){ float t=mod(s,every); float w=fwidth(s)+.01; return smoothstep(0.,w,t)*smoothstep(on+w,on,t); }`,
@@ -128,21 +131,22 @@ export function roadMaterial() {
       c=mix(c,vec3(.72,.4,.03)*(.7+.35*a.b),min(yellow,1.)*.92);
       gRough=mix(gRough,.62,min(white+yellow,1.));
 
-      gPool=lampGain>0.?lampPool(s,d,urban)*lampGain:0.;
+      gPool=lampGain>0.?lampPool(s,d,urban)*lampGain:0.; gDeep=max(-lampGain,0.);
 
       // Water gathers in the tracks and in hollows
+      float wet=uWet*(1.-gDeep), snowy=uSnow*(1.-gDeep);
       float hollow=smoothstep(.5,.72,m.g*.62+texture2D(tMacro,P.xz/32.).r*.42+tracks*.12);
-      gPuddle=uWet*hollow;
-      c*=mix(1.,.55,uWet*(.75+.25*hollow));
-      if(uWet>0.){
+      gPuddle=wet*hollow;
+      c*=mix(1.,.55,wet*(.75+.25*hollow));
+      if(wet>0.){
         vec2 rain=(texture2D(tRipples,P.xz/2.+floor(uTime*9.)*.217).xy-.5+texture2D(tRipples,P.xz/2.8+floor(uTime*9.+.5)*.391).xy-.5)*fine;
         gBump=mix(gBump*.45,rain*.9,gPuddle);
-        gRough=mix(mix(gRough,.34,uWet),.035,gPuddle);
+        gRough=mix(mix(gRough,.34,wet),.035,gPuddle);
       }
-      if(uSnow>0.){
+      if(snowy>0.){
         float ruts=tracks*smoothstep(.2,.75,m2.w*.55+m.b*.6)+.35*exp(-across*across*2.2)*inLanes*m2.g;
         float drift=smoothstep(.2,.62,m.r*.45+mw.r*.35+.2+(a.a-.5)*.12-ruts*.62+(abs(d)>7.3&&kind<.5?.35:0.));
-        float cover=uSnow*mix(.18,.96,drift);
+        float cover=snowy*mix(.18,.96,drift);
         c=mix(c,vec3(.8,.84,.9)*(.85+.15*m.g),cover); gRough=mix(gRough,.7,cover); gBump*=1.-.6*cover;
       }
       diffuseColor.rgb=c;
@@ -155,6 +159,8 @@ export function roadMaterial() {
     }`,
     lit: /* glsl */`
     {
+      reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse,diffuseColor.rgb*vec3(1.,.8,.55)*.5,gDeep);
+      reflectedLight.indirectSpecular*=1.-.9*gDeep;
       reflectedLight.directDiffuse+=uLampColor*gPool*diffuseColor.rgb*uNight*5.;
       if(uReflect>0.&&(gRough<.5)){
         vec3 v=normalize(vWorld-cameraPosition); vec3 n=normalize(transformNormalByInverseViewMatrix(normal,viewMatrix));

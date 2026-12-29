@@ -39,6 +39,12 @@ export function lampPower(strand: Strand, slot: number): number {
   return hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.5 ? 1 : 0;
 }
 
+/** 0 in the open, 1 well inside a tunnel. */
+function depthInTunnel(strand: Strand, s: number) {
+  const tunnel = strand.route.getHighwayTunnelAt(s);
+  return tunnel ? smoothstep(0, 16, s - tunnel.startS) * smoothstep(0, 16, tunnel.endS - s) + 0.001 : 0;
+}
+
 /** Positions along a stretch of one road, relative to the stretch's own origin. */
 export class Stretch {
   readonly rows: Row[] = [];
@@ -184,7 +190,8 @@ export class RoadChunk {
       const t = s / LAMP_SPACING - before;
       const a = lampPower(strand, before);
       const b = lampPower(strand, before + 1);
-      return a + (b - a) * smoothstep(0.3, 0.7, t);
+      const deep = depthInTunnel(strand, s);
+      return deep > 0 ? -deep : a + (b - a) * smoothstep(0.3, 0.7, t);
     });
     const surface = new Surface();
     const last = rows.length - 1;
@@ -348,16 +355,16 @@ export class RoadChunk {
       const count = last - first + 1;
       for (const [left, right] of BORES) {
         const outline = boreOutline(left, right);
-        b.use({ color: 0x8d8b86, rough: 0.8, grain: 1 });
+        b.use({ color: 0x8d8b86, rough: 0.8, grain: 3 });
         b.sweep(outline, count, (i, x, y) => stretch.at(first + i, x, y));
         // Pale tiles up to head height, with a stripe
         for (const [d, side] of [[right - 0.03, 1], [left + 0.03, -1]]) {
           const tiles: Point2[] = side > 0 ? [[0, 0.9], [0, 3.1]] : [[0, 3.1], [0, 0.9]];
-          b.use({ color: 0xd9dcd8, rough: 0.28 }).sweep(tiles, count, (i, x, y) => stretch.at(first + i, d + x, y));
+          b.use({ color: 0xd9dcd8, rough: 0.28, grain: 2 }).sweep(tiles, count, (i, x, y) => stretch.at(first + i, d + x, y));
           const stripe: Point2[] = side > 0 ? [[0, 3.1], [0, 3.22]] : [[0, 3.22], [0, 3.1]];
-          b.use({ color: 0xe08a2b, rough: 0.4 }).sweep(stripe, count, (i, x, y) => stretch.at(first + i, d - side * 0.004 + x, y));
+          b.use({ color: 0xe08a2b, rough: 0.4, grain: 2 }).sweep(stripe, count, (i, x, y) => stretch.at(first + i, d - side * 0.004 + x, y));
           const foot: Point2[] = side > 0 ? [[-0.75, 0], [-0.75, 0.22], [0, 0.22]] : [[0, 0.22], [0.75, 0.22], [0.75, 0]];
-          b.use(CONCRETE).sweep(foot, count, (i, x, y) => stretch.at(first + i, d + x, y));
+          b.use({ ...CONCRETE, grain: 3 }).sweep(foot, count, (i, x, y) => stretch.at(first + i, d + x, y));
         }
         for (let i = first; i < last; i += 3) {
           for (const across of [0.3, 0.7]) {
