@@ -31,7 +31,7 @@ interface Trim {
   lining: number;
   stitch: number;
 }
-const TAN = 0x7a4a2a, RED = 0x64100f, SAND = 0x8c8071, SLATE = 0x3a434c, CREAM = 0xb3a893, BLACK = 0x17181a;
+const TAN = 0x7a4a2a, RED = 0x4a0d0c, SAND = 0x8c8071, SLATE = 0x3a434c, CREAM = 0xb3a893, BLACK = 0x17181a;
 const TRIMS: Partial<Record<ArchetypeId, Trim>> = {
   player_gt: { leather: TAN, lining: 0x55504a, stitch: 0xc79a6b },
   wagon: { leather: SAND, lining: 0x8a857b, stitch: 0xd9cfbd },

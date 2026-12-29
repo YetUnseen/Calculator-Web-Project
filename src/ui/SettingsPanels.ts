@@ -1,0 +1,131 @@
+import type { SeatConfig } from '../save/saveData';
+import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
+import type { TransmissionMode } from '../sim/types';
+import { all, byId } from './dom';
+import { formatSpeed, speedUnit } from './format';
+
+const signed = (value: number | string, unit: string) => `${Number(value) > 0 ? '+' : ''}${value}${unit}`;
+
+/** How each seat setting is stored, moved by its slider and written out. */
+const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number): string }> = {
+  y: { scale: 100, text: (v) => signed(v, ' cm') },
+  z: { scale: 100, text: (v) => signed(v, ' cm') },
+  pitchDeg: { scale: 1, text: (v) => signed(v.toFixed(1), '°') },
+  fov: { scale: 1, text: (v) => `${v}°` }
+};
+
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'mute' | 'quality';
+
+/** What each control does. */
+export interface SettingsActions {
+  setCamera(index: number): void;
+  setTransmission(mode: TransmissionMode): void;
+  setWeather(index: number): void;
+  setAssist(mode: AssistMode): void;
+  adjustAssist(delta: number): void;
+  toggle(setting: Toggle): void;
+  setSeat(changes: Partial<SeatConfig>): void;
+  resetSeat(): void;
+}
+
+export interface SettingsState {
+  camera: number;
+  transmission: TransmissionMode;
+  weather: number;
+  assist: SpeedAssist;
+  metric: boolean;
+  analog: boolean;
+  mirror: boolean;
+  muted: boolean;
+  quality: string;
+  seat: SeatConfig;
+}
+
+/**
+ * The live settings. They appear twice, in the drawer beside the road and in the pause menu, and
+ * both copies are kept in step.
+ */
+export class SettingsPanels {
+  constructor(actions: SettingsActions) {
+    const template = byId<HTMLTemplateElement>('live-settings');
+    for (const place of all('[data-live-settings]')) place.append(template.content.cloneNode(true));
+
+    const choose = (attribute: string, action: (value: string) => void) => {
+      for (const button of all(`[${attribute}]`)) {
+        button.addEventListener('click', () => action(button.getAttribute(attribute) as string));
+      }
+    };
+    choose('data-set-camera', (value) => actions.setCamera(Number(value)));
+    choose('data-set-trans', (value) => actions.setTransmission(value as TransmissionMode));
+    choose('data-set-weather', (value) => actions.setWeather(Number(value)));
+    choose('data-set-assist', (value) => actions.setAssist(value as AssistMode));
+    choose('data-assist-step', (value) => actions.adjustAssist(Number(value)));
+    choose('data-toggle', (value) => actions.toggle(value as Toggle));
+    choose('data-seat-reset', () => actions.resetSeat());
+    for (const slider of all<HTMLInputElement>('[data-seat-field]')) {
+      const field = slider.dataset.seatField as keyof SeatConfig;
+      slider.addEventListener('input', () => actions.setSeat({ [field]: Number(slider.value) / SEAT_FIELDS[field].scale }));
+    }
+  }
+
+  private mark(attribute: string, current: string | number) {
+    for (const button of all(`[${attribute}]`)) {
+      const active = button.getAttribute(attribute) === String(current);
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  /** Shows the current settings. */
+  sync({ camera, transmission, weather, assist, metric, analog, mirror, muted, quality, seat }: SettingsState) {
+    this.mark('data-set-camera', camera);
+    this.mark('data-set-trans', transmission);
+    this.mark('data-set-weather', weather);
+    this.mark('data-set-assist', assist.mode);
+    for (const readout of all('[data-assist-readout]')) readout.textContent = formatSpeed(assist.targetKmh, metric);
+
+    const values: Record<Toggle, string> = {
+      gauges: analog ? 'Analog' : 'Digital',
+      units: speedUnit(metric),
+      mirror: mirror ? 'On' : 'Off',
+      mute: muted ? 'Off' : 'On',
+      quality
+    };
+    for (const button of all('[data-toggle]')) {
+      (button.querySelector('span') as HTMLElement).textContent = values[button.dataset.toggle as Toggle];
+    }
+
+    for (const slider of all<HTMLInputElement>('[data-seat-field]')) {
+      const field = slider.dataset.seatField as keyof SeatConfig;
+      slider.value = String(Math.round(seat[field] * SEAT_FIELDS[field].scale * 10) / 10);
+    }
+    for (const output of all('[data-seat-val]')) {
+      const field = output.dataset.seatVal as keyof SeatConfig;
+      const { scale, text } = SEAT_FIELDS[field];
+      const value = seat[field] * scale;
+      output.textContent = text(scale === 1 ? value : Math.round(value));
+    }
+  }
+}
+
+/** The panel of live settings beside the road. */
+export class SetupDrawer {
+  readonly element = byId('drive-setup-drawer');
+  readonly button = byId('btn-drive-setup');
+  isOpen = false;
+
+  constructor() {
+    this.element.inert = true;
+  }
+
+  toggle(open: boolean) {
+    if (open === this.isOpen) return;
+    this.isOpen = open;
+    this.element.classList.toggle('open', open);
+    this.element.inert = !open;
+    this.button.classList.toggle('active', open);
+    this.button.setAttribute('aria-expanded', String(open));
+    const { activeElement } = document;
+    if (!open && activeElement instanceof HTMLElement && this.element.contains(activeElement)) activeElement.blur();
+  }
+}

@@ -2,13 +2,17 @@ import { byId } from '../ui/dom';
 
 /** What the calculator needs from the game. The game itself is a separate, larger script. */
 export interface LoadableGame {
-  buildSteps(): (() => unknown)[];
+  /** Gets ready piece by piece, yielding how far it is, from 0 to 1. */
+  build(): AsyncIterable<number>;
   open(): void;
 }
 export type CreateGame = (onLock: () => void) => LoadableGame;
 
 const SCRIPT_URL = new URL('game.js', (document.currentScript as HTMLScriptElement).src).href;
-const SCRIPT_SHARE = 0.25;
+const SCRIPT_SHARE = 0.15;
+/** Milliseconds of work between two moments for the page: to move the bar, or to answer the calculator. */
+const BUSY_WANTED = 60;
+const BUSY_BEHIND = 8;
 const DOWNLOAD_FAILED = 'The game could not be downloaded. Check your connection and try again.';
 const START_FAILED = 'The game could not start on this device. Try again, or update your browser.';
 
@@ -28,8 +32,10 @@ const whenIdle = () => new Promise<void>((resolve) => {
 export class GameLoader {
   _running: Promise<void> | null;
   _wanted: boolean;
-  _done: number;
-  _steps: (() => unknown)[] | null;
+  /** How much of the game is built, from 0 to 1. */
+  _built: number;
+  _ready: boolean;
+  _createGame: CreateGame | null;
   _game: LoadableGame | null;
   _error: HTMLElement;
   _bar: HTMLElement;
@@ -43,8 +49,9 @@ export class GameLoader {
     this._bar = byId('loading-bar');
     this._error = byId('loading-error');
     this._game = null;
-    this._steps = null;
-    this._done = 0;
+    this._createGame = null;
+    this._built = 0;
+    this._ready = false;
     this._wanted = false;
     this._running = null;
     byId('btn-loading-retry').addEventListener('click', () => this.open());
@@ -65,7 +72,7 @@ export class GameLoader {
   /** Opens the game, now or as soon as it has loaded. */
   async open() {
     this._wanted = true;
-    if (!this._isReady) {
+    if (!this._ready) {
       this._error.classList.add('hidden');
       this._screen.classList.remove('hidden');
       this._showProgress();
@@ -87,10 +94,6 @@ export class GameLoader {
     this._screen.classList.add('hidden');
   }
 
-  get _isReady() {
-    return this._steps !== null && this._done === this._steps.length;
-  }
-
   /** One attempt at a time. A failed one can be tried again. */
   _run() {
     if (!this._running) {
@@ -103,17 +106,18 @@ export class GameLoader {
   }
 
   async _load() {
-    if (!this._game) {
-      const createGame = await this._loadScript();
-      this._game = createGame(this.onLock);
-      this._steps = this._game.buildSteps();
-    }
-    while (!this._isReady) {
-      await (this._wanted ? nextFrame() : whenIdle());
-      await this._steps![this._done]();
-      this._done++;
+    this._createGame ??= await this._loadScript();
+    this._built = 0;
+    const game = this._game = this._createGame(this.onLock);
+    let since = performance.now();
+    for await (const built of game.build()) {
+      this._built = built;
+      if (performance.now() - since < (this._wanted ? BUSY_WANTED : BUSY_BEHIND)) continue;
       this._showProgress();
+      await (this._wanted ? nextFrame() : whenIdle());
+      since = performance.now();
     }
+    this._ready = true;
   }
 
   _loadScript(): Promise<CreateGame> {
@@ -130,7 +134,7 @@ export class GameLoader {
   }
 
   _showProgress() {
-    const built = this._steps ? SCRIPT_SHARE + (1 - SCRIPT_SHARE) * (this._done / this._steps.length) : 0.06;
+    const built = this._createGame ? SCRIPT_SHARE + (1 - SCRIPT_SHARE) * this._built : 0.05;
     this._bar.style.transform = `scaleX(${built.toFixed(3)})`;
     this._bar.parentElement!.setAttribute('aria-valuenow', String(Math.round(built * 100)));
   }

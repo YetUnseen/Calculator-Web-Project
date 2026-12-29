@@ -20,6 +20,7 @@ import { Post } from './Post';
 import { Precipitation } from './Precipitation';
 import { guessTier, Quality, type TierName } from './quality';
 import { shared } from './shared';
+import { GARAGE_LOOK, Showroom, type FreeArea } from './Showroom';
 import { SkidMarks } from './SkidMarks';
 import { bakeTextures } from './textures';
 
@@ -46,6 +47,8 @@ export class View {
   rig: CameraRig;
   car: PlayerCar | null = null;
   post: Post;
+  showroom: Showroom;
+  private inGarage = false;
   private fleet: Fleet;
   private glow: CarGlow;
   private mirrors: Mirrors;
@@ -83,6 +86,7 @@ export class View {
       // Whatever was drawn once and kept has to be drawn again
       for (const step of bakeTextures(renderer, this.quality.tier.surfaceSize)) void step;
       this.setWeather(this.weatherIndex);
+      this.showroom.refresh();
       this.post.cut();
     });
   }
@@ -109,6 +113,8 @@ export class View {
     this.skids = new SkidMarks(this.world);
     this.rain = new Precipitation(tier.rain);
     scene.add(this.particles.mesh, this.skids.mesh, this.rain.mesh);
+    this.showroom = new Showroom(renderer);
+    yield;
     this.post = new Post(renderer, scene, this.camera);
     this.applyTier();
     quality.onChange = () => {
@@ -124,7 +130,7 @@ export class View {
     renderer.setPixelRatio(this.pixelRatio());
     if (this.width) renderer.setSize(this.width, this.height, false);
     this.post.rebuild(tier, this.width || 1, this.height || 1);
-    this.post.setLook(this.world.look);
+    this.post.setLook(this.inGarage ? GARAGE_LOOK : this.world.look);
     this.rain.resize(tier.rain);
   }
 
@@ -144,18 +150,20 @@ export class View {
    * Yields between parts: all at once would block the page.
    */
   * warmUp(): Generator<void> {
-    const users = new Map<unknown, Object3D>();
-    this.scene.traverse((object) => {
-      const { material } = object as { material?: unknown };
-      if (material) users.set(material, object);
-    });
     // Programs differ by what they draw into, so prepare them for a picture like the real one
     const target = new WebGLRenderTarget(4, 4, { type: HalfFloatType });
-    for (const object of new Set(users.values())) {
-      this.renderer.setRenderTarget(target);
-      this.renderer.compile(object, this.camera, this.scene);
-      this.renderer.setRenderTarget(null);
-      yield;
+    for (const scene of [this.scene, this.showroom.scene]) {
+      const users = new Map<unknown, Object3D>();
+      scene.traverse((object) => {
+        const { material } = object as { material?: unknown };
+        if (material) users.set(material, object);
+      });
+      for (const object of new Set(users.values())) {
+        this.renderer.setRenderTarget(target);
+        this.renderer.compile(object, this.camera, scene);
+        this.renderer.setRenderTarget(null);
+        yield;
+      }
     }
     target.dispose();
   }
@@ -185,8 +193,41 @@ export class View {
     this.snap = true;
   }
 
-  setPaint(hex: number) {
-    this.car?.setPaint(hex);
+  /** Moves to the garage, or back to the road. */
+  setGarage(open: boolean) {
+    if (open === this.inGarage) return;
+    this.inGarage = open;
+    const { post, showroom } = this;
+    if (open) {
+      showroom.enter();
+      post.show(showroom.scene, showroom.camera);
+      post.setLook(GARAGE_LOOK);
+    } else {
+      showroom.leave();
+      post.grade.set('uFade', 0);
+      post.show(this.scene, this.camera);
+      post.setLook(this.world.look);
+      this.snap = true;
+    }
+  }
+
+  /** Puts a car in the garage. It is not the one on the road until `setCar()`. */
+  setGarageCar(specs: CarSpecs) {
+    this.showroom.setCar(specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024);
+  }
+
+  /** Which part of the screen the garage's menus leave free. */
+  setGarageFrame(area: FreeArea) {
+    this.showroom.setFrame(this.width, this.height, area);
+  }
+
+  drawGarage(dt: number) {
+    if (this.lost || !this.width) return;
+    const { showroom, post } = this;
+    showroom.update(dt);
+    post.grade.set('uFade', showroom.fade * showroom.fade);
+    post.setSharpBoxes(0, () => {});
+    post.render(dt, 0, STILL);
   }
 
   setWeather(index: number) {
@@ -391,6 +432,7 @@ export class View {
 }
 
 const rand = (size: number) => (Math.random() - 0.5) * size;
+const STILL = new Vector3();
 const BACK = new Vector3();
 const SIDE = new Vector3();
 const P = new Vector3();

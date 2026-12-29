@@ -97,7 +97,7 @@ export class Dashboard {
     this._sinceWords = 0;
     const { drive, economy, metric } = this;
     const { player, radar, assist, route } = drive;
-    this.unit = speedUnit(metric).toUpperCase();
+    this.unit = speedUnit(metric);
     this.dialMax = speedDialMax(player.maxSpeedMs * 3.6, metric);
     this.transmission = player.transmissionMode;
     this.analog = economy.getGaugeStyle() === 'analog';
@@ -118,7 +118,7 @@ export class Dashboard {
 
     this.assistMode = player.crashed ? 'off' : assist.mode;
     this.assistText = this.assistMode === 'off' ? ''
-      : `${this.assistMode === 'limit' ? 'LIM' : 'CRU'} ${toDisplaySpeed(assist.targetKmh, metric)}`;
+      : `${this.assistMode === 'limit' ? 'Limit' : 'Cruise'} ${toDisplaySpeed(assist.targetKmh, metric)}`;
     this.wiperMode = drive.wiperMode;
     this.weatherName = drive.weather.name;
     describeRoute(drive.zone, route.getUpcomingExitInfo(player.s, this._exit), route.getCurvature(player.s), metric, this.nav);

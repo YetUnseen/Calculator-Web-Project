@@ -1,146 +1,147 @@
+import type { GameAudio } from '../audio/audio';
+import type { Gamepad } from '../input/Gamepad';
+import type { View } from '../render/View';
+import type { DriveEvents, DriveListener } from '../sim/Drive';
+import type { AssistReason } from '../sim/SpeedAssist';
+import type { Hud } from '../ui/Hud';
+import type { Toasts } from '../ui/Toasts';
 import { formatMoney, formatSpeed, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
 
-/** Tells the player what happened during the drive: messages, sounds, camera shake and flames. */
-export class Feedback {
-  /**
-   * @param {object} parts
-   * @param {() => boolean} parts.isMetric
-   * @param {() => string} parts.clutchName the control for the clutch, as the player knows it
-   */
-  constructor({ audio, toasts, view, hud, isMetric, clutchName }) {
-    this.audio = audio;
-    this.toasts = toasts;
-    this.view = view;
-    this.hud = hud;
-    this.isMetric = isMetric;
-    this.clutchName = clutchName;
-    /** Called after a crash with `{ unlockedCar }`. */
-    this.onCrash = null;
-    /** Called when cruise control or the speed limiter changes. */
-    this.onAssist = null;
-    /** Set by the game once there is one. */
-    this.gamepad = null;
-  }
+interface FeedbackParts {
+  audio: GameAudio;
+  toasts: Toasts;
+  view: View;
+  hud: Hud;
+  isMetric(): boolean;
+  /** The control for the clutch, as the player knows it. */
+  clutchName(): string;
+  onCrash(crash: DriveEvents['crash']): void;
+  /** Cruise control or the speed limiter changed. */
+  onAssist(): void;
+}
 
-  shift({ mode, dir }) {
-    this.audio.playShift(mode, dir);
+/** Tells the player what happened during the drive: messages, sounds, camera shake and flames. */
+export class Feedback implements DriveListener {
+  /** Set by the game once there is one. */
+  gamepad: Gamepad | null = null;
+
+  constructor(private readonly parts: FeedbackParts) {}
+
+  shift({ mode, dir }: DriveEvents['shift']) {
+    this.parts.audio.playShift(mode, dir);
   }
 
   shiftDenied() {
-    this.audio.playShiftDenied();
-    this.toasts.message('RPM too high to downshift!', 1.2);
+    this.parts.audio.playShiftDenied();
+    this.parts.toasts.message('Too fast for that gear', 1.2);
   }
 
-  shiftGrind({ reason }) {
-    this.audio.playGearGrind();
-    this.toasts.message(reason === 'overrev'
-      ? 'Speed too high for lower gear!'
-      : `Hold ${this.clutchName()} to shift!`, 1.2);
+  shiftGrind({ reason }: DriveEvents['shiftGrind']) {
+    this.parts.audio.playGearGrind();
+    this.parts.toasts.message(reason === 'overrev' ? 'Too fast for that gear' : `Hold ${this.parts.clutchName()} to shift`, 1.2);
   }
 
-  turboRelease({ boost }) {
-    this.audio.playTurboRelease(boost);
+  turboRelease({ boost }: DriveEvents['turboRelease']) {
+    this.parts.audio.playTurboRelease(boost);
   }
 
-  backfire({ intensity }) {
-    this.audio.playBackfire(intensity);
-    this.view.emitBackfire(intensity);
+  backfire({ intensity }: DriveEvents['backfire']) {
+    this.parts.audio.playBackfire(intensity);
+    this.parts.view.emitBackfire(intensity);
   }
 
-  _hit(kind, intensity) {
-    this.audio.playCollision(kind);
-    this.view.rig.addShake(intensity * SHAKE[kind]);
-    this.gamepad.rumble(Math.min(1, 0.35 + intensity * 0.65), kind === 'crash' ? 550 : 180);
+  private hit(kind: keyof typeof SHAKE, intensity: number) {
+    this.parts.audio.playCollision(kind);
+    this.parts.view.rig.addShake(intensity * SHAKE[kind]);
+    this.gamepad?.rumble(Math.min(1, 0.35 + intensity * 0.65), kind === 'crash' ? 550 : 180);
   }
 
-  barrier({ intensity }) {
-    this._hit('barrier', intensity);
+  barrier({ intensity }: DriveEvents['barrier']) {
+    this.hit('barrier', intensity);
   }
 
-  contact({ intensity }) {
-    this._hit('contact', intensity);
-    this.toasts.message('Traffic Contact', 1.2);
+  contact({ intensity }: DriveEvents['contact']) {
+    this.hit('contact', intensity);
   }
 
-  crash({ intensity, unlockedCar }) {
-    this._hit('crash', intensity);
-    this.onCrash({ unlockedCar });
+  crash(crash: DriveEvents['crash']) {
+    this.hit('crash', crash.intensity);
+    this.parts.onCrash(crash);
   }
 
-  pass({ earned, slipstream, isClose, intensity }) {
-    if (slipstream) this.audio.playPassWhoosh(intensity);
-    const label = slipstream ? 'Slingshot Pass' : isClose ? 'Close Pass' : 'Clean Pass';
-    this.toasts.bonus(`+${formatMoney(earned)} ${label}`);
+  pass({ earned, slipstream, isClose, intensity }: DriveEvents['pass']) {
+    if (slipstream) this.parts.audio.playPassWhoosh(intensity);
+    const label = slipstream ? 'slingshot pass' : isClose ? 'close pass' : 'clean pass';
+    this.parts.toasts.bonus(`+${formatMoney(earned)} ${label}`);
   }
 
-  threadNeedle({ earned }) {
-    this.toasts.bonus(`+${formatMoney(earned)} Thread the Needle!`);
+  threadNeedle({ earned }: DriveEvents['threadNeedle']) {
+    this.parts.toasts.bonus(`+${formatMoney(earned)} between two cars`);
   }
 
-  cityEnter({ city, bonus }) {
-    this.audio.playCityChime(false);
-    const mult = `${city.cashMult.toFixed(2)}x`;
-    this.toasts.message(`WELCOME TO ${city.name.toUpperCase()} · ${mult} CITY BONUS!`, 3.2);
-    this.toasts.bonus(`+${formatMoney(bonus)} ${city.name}`);
+  cityEnter({ city, bonus }: DriveEvents['cityEnter']) {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message(`Welcome to ${city.name}, ${city.cashMult.toFixed(2)}x pay`, 3.2);
+    this.parts.toasts.bonus(`+${formatMoney(bonus)} arrival`);
   }
 
-  cityComplete({ city, bonus }) {
-    this.audio.playCityChime(true);
-    this.toasts.message(`${city.name.toUpperCase()} COMPLETE!`, 3);
-    this.toasts.bonus(`+${formatMoney(bonus)} City Complete`);
+  cityComplete({ city, bonus }: DriveEvents['cityComplete']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message(`Leaving ${city.name}`, 3);
+    this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
   }
 
-  radarFine({ slot, ticket, speedKmh, limitKmh }) {
-    this.audio.playRadarFlash();
-    this.view.env.triggerRadarFlash(slot);
-    this.hud.flashScreen();
-    this.view.rig.addShake(0.14);
-    this.toasts.fine(`RADAR ${this._speeds(speedKmh, limitKmh)} · FINE -${formatMoney(ticket)}`);
+  radarFine({ slot, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {
+    this.parts.audio.playRadarFlash();
+    this.parts.view.triggerRadarFlash(slot);
+    this.parts.hud.flashScreen();
+    this.parts.view.rig.addShake(0.14);
+    this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);
   }
 
-  radarPass({ speedKmh, limitKmh }) {
-    this.audio.playRadarPass();
-    this.toasts.bonus(`Radar OK · ${this._speeds(speedKmh, limitKmh)}`);
+  radarPass({ speedKmh, limitKmh }: DriveEvents['radarPass']) {
+    this.parts.audio.playRadarPass();
+    this.parts.toasts.message(`Speed camera passed, ${this.speeds(speedKmh, limitKmh)}`, 1.6);
   }
 
-  _speeds(speedKmh, limitKmh) {
-    const metric = this.isMetric();
-    return `${toDisplaySpeed(speedKmh, metric)}/${toDisplaySpeed(limitKmh, metric)} ${speedUnit(metric)}`;
+  private speeds(speedKmh: number, limitKmh: number) {
+    const metric = this.parts.isMetric();
+    return `${toDisplaySpeed(speedKmh, metric)} in a ${toDisplaySpeed(limitKmh, metric)} ${speedUnit(metric)} zone`;
   }
 
-  radarBeep({ urgency }) {
-    this.audio.playRadarBeep(urgency);
+  radarBeep({ urgency }: DriveEvents['radarBeep']) {
+    this.parts.audio.playRadarBeep(urgency);
   }
 
   blindSpotWarning() {
-    this.audio.playBlindSpotWarning();
+    this.parts.audio.playBlindSpotWarning();
   }
 
-  blinker({ on }) {
-    this.audio.playBlinkerTick(on);
+  blinker({ on }: DriveEvents['blinker']) {
+    this.parts.audio.playBlinkerTick(on);
   }
 
-  headlights({ long, isNight }) {
-    this.audio.playHeadlights(long);
-    if (isNight) this.toasts.message(long ? 'Headlights: Long Beam' : 'Headlights: Short Beam', 1.1);
+  headlights({ long, isNight }: DriveEvents['headlights']) {
+    this.parts.audio.playHeadlights(long);
+    if (isNight) this.parts.toasts.message(long ? 'High beam' : 'Low beam', 1.1);
   }
 
-  assist({ reason, assist }) {
-    if (reason !== 'tooSlow') this.audio.playSwitch(assist.mode !== 'off');
-    this.onAssist();
-    const speed = (kmh) => formatSpeed(kmh, this.isMetric());
+  assist({ reason, assist }: DriveEvents['assist']) {
+    if (reason !== 'tooSlow') this.parts.audio.playSwitch(assist.mode !== 'off');
+    this.parts.onAssist();
+    const speed = (kmh: number) => formatSpeed(kmh, this.parts.isMetric());
     const target = speed(assist.targetKmh);
-    const messages = {
-      off: 'Cruise / Limiter: Off',
-      braked: 'Cruise Control: Off',
-      shoulder: 'Cruise Disabled on Emergency Shoulder!',
-      tooSlow: `Reach ${speed(30)} to set Cruise Control`,
-      cruise: `Cruise Control: ${target}`,
-      limit: `Speed Limiter: ${target} (Auto Zone)`,
-      adjusted: `${assist.mode === 'cruise' ? 'Cruise' : 'Speed Limiter'}: ${target}`
+    const messages: Record<AssistReason, string> = {
+      off: 'Speed assist off',
+      braked: 'Cruise control off',
+      shoulder: 'No cruise control on the shoulder',
+      tooSlow: `Cruise control needs ${speed(30)}`,
+      cruise: `Cruise control ${target}`,
+      limit: `Speed limiter ${target}`,
+      adjusted: `${assist.mode === 'cruise' ? 'Cruise control' : 'Speed limiter'} ${target}`
     };
-    this.toasts.message(messages[reason], reason === 'shoulder' ? 1.6 : 1.3);
+    this.parts.toasts.message(messages[reason], reason === 'shoulder' ? 1.6 : 1.3);
   }
 }

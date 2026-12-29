@@ -62,7 +62,7 @@ export function create<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** Makes a set of buttons switch between panes. Arrow keys move between tabs. */
-export function setUpTabs(tabSelector: string, paneAttribute: string) {
+export function setUpTabs(tabSelector: string, paneAttribute: string, onSelect?: (pane: string) => void) {
   const tabs = all(tabSelector);
   const select = (chosen: HTMLElement, focus: boolean) => {
     for (const tab of tabs) {
@@ -72,6 +72,7 @@ export function setUpTabs(tabSelector: string, paneAttribute: string) {
       tab.tabIndex = active ? 0 : -1;
       byId(tab.getAttribute(paneAttribute) as string).classList.toggle('active', active);
     }
+    onSelect?.(chosen.getAttribute(paneAttribute) as string);
     if (focus) chosen.focus();
   };
   tabs.forEach((tab, i) => {
@@ -84,5 +85,4 @@ export function setUpTabs(tabSelector: string, paneAttribute: string) {
     });
   });
   select(tabs[0], false);
-  return { selectFirst: () => select(tabs[0], false) };
 }

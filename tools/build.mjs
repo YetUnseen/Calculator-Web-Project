@@ -3,12 +3,14 @@
 import { build, context } from 'esbuild';
 
 const options = {
-  entryPoints: { calculator: 'src/calculator/index.js', game: 'src/game/index.js' },
+  entryPoints: { calculator: 'src/calculator/index.ts', game: 'src/game/index.ts' },
   outdir: 'dist',
   bundle: true,
   format: 'iife',
-  target: ['es2020', 'safari14'],
+  target: ['es2020', 'safari15'],
   minify: true,
+  // The typefaces travel inside the script, so nothing else has to be loaded
+  loader: { '.woff2': 'dataurl' },
   legalComments: 'none',
   logLevel: 'info'
 };

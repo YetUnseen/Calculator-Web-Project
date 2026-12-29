@@ -60,6 +60,11 @@ export class PlayerCar {
     }
   }
 
+  /** Colour of the light below the car, if it has one. */
+  get glowColor() {
+    return this.glow;
+  }
+
   setPaint(hex: number) {
     this.paint.setHex(hex);
   }

@@ -67,11 +67,21 @@ const SWEEP = Math.PI * 1.5;
 
 /** The instruments behind the steering wheel. */
 export class Cluster extends Screen {
-  constructor() {
+  /** @param bare only the dials, on nothing: for the display outside the car */
+  constructor(private readonly bare = false) {
     super(1024, 416);
   }
 
+  get canvas() {
+    return this.texture.image as HTMLCanvasElement;
+  }
+
   draw(dash: Dashboard) {
+    if (this.bare) {
+      this.g.clearRect(0, 0, this.w, this.h);
+      this.analog(dash);
+      return;
+    }
     this.clear('#050709');
     if (dash.analog) this.analog(dash);
     else this.digital(dash);

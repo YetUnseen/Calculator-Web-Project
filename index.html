@@ -3,596 +3,330 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b101b" />
+  <meta name="theme-color" content="#dcd9d2" />
   <title>Calculator</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2327272a'/%3E%3Crect x='6' y='6' width='20' height='6' rx='2' fill='%23e4e4e7'/%3E%3Cpath d='M6 15h5v5H6zm7.500 0h5v5h-5zM6 22h5v4H6zm7.500 0h5v4h-5z' fill='%2371717a'/%3E%3Cpath d='M21 15h5v11h-5z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232b2c2e'/%3E%3Crect x='6' y='6' width='20' height='6' rx='1.5' fill='%23c9d2c0'/%3E%3Cpath d='M6 15h5v5H6zm7.5 0h5v5h-5zM6 22h5v4H6zm7.5 0h5v4h-5z' fill='%23817e78'/%3E%3Cpath d='M21 15h5v11h-5z' fill='%23d9652b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
-  <!-- The calculator. 190311 = opens the game -->
-  <div id="calculator-layer" class="calc-overlay" role="application" aria-label="Calculator" tabindex="-1">
-    <div class="calc-shell">
-      <div class="calc-top-bar">
-        <div class="calc-window-dots" aria-hidden="true">
-          <span class="dot-red"></span>
-          <span class="dot-yellow"></span>
-          <span class="dot-green"></span>
-        </div>
-        <span class="calc-title">Standard Calculator</span>
-      </div>
+  <svg width="0" height="0" class="sprite" aria-hidden="true"><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol><symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16.500h10"/></symbol><symbol id="i-radio" viewBox="0 0 24 24"><path d="M4 9h16v11H4zM7 9l9-5M8 16.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM14 13h3M14 16h3"/></symbol><symbol id="i-calc" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></symbol><symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.3-5.200M5 4v4h4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path class="fill" d="M3 12l8-7v4h10v6H11v4z"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path class="fill" d="M21 12l-8-7v4H3v6h10v4z"/></symbol><symbol id="i-hazard" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 9.500L8 17h8z"/></symbol><symbol id="i-beam-low" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7l-7 2.500M10 12l-7 2.500M10 17l-7 2.5"/></symbol><symbol id="i-beam-high" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7H3M10 12H3M10 17H3"/></symbol><symbol id="i-horn" viewBox="0 0 24 24"><path d="M4 10v4h4l8 5V5l-8 5zM19 9.500v5"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.500a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path class="fill" d="M19 5v14L8 12zM5 5h2v14H5z"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path class="fill" d="M5 5v14l11-7zM17 5h2v14h-2z"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></symbol></svg>
 
+  <!-- The calculator. 190311 = opens the game -->
+  <div id="calculator-layer" class="calc" role="application" aria-label="Calculator" tabindex="-1">
+    <div class="calc-body">
       <div class="calc-screen">
         <div class="calc-history" id="calc-history"></div>
         <div class="calc-display" id="calc-display" role="status">0</div>
       </div>
-
       <div class="calc-keypad">
-        <button type="button" class="calc-btn calc-fn" data-calc="AC" aria-label="All clear">AC</button>
-        <button type="button" class="calc-btn calc-fn" data-calc="SIGN" aria-label="Change sign">±</button>
-        <button type="button" class="calc-btn calc-fn" data-calc="%" aria-label="Percent">%</button>
-        <button type="button" class="calc-btn calc-op" data-calc="/" aria-label="Divide">÷</button>
-
-        <button type="button" class="calc-btn calc-num" data-calc="7">7</button>
-        <button type="button" class="calc-btn calc-num" data-calc="8">8</button>
-        <button type="button" class="calc-btn calc-num" data-calc="9">9</button>
-        <button type="button" class="calc-btn calc-op" data-calc="*" aria-label="Multiply">×</button>
-
-        <button type="button" class="calc-btn calc-num" data-calc="4">4</button>
-        <button type="button" class="calc-btn calc-num" data-calc="5">5</button>
-        <button type="button" class="calc-btn calc-num" data-calc="6">6</button>
-        <button type="button" class="calc-btn calc-op" data-calc="-" aria-label="Subtract">−</button>
-
-        <button type="button" class="calc-btn calc-num" data-calc="1">1</button>
-        <button type="button" class="calc-btn calc-num" data-calc="2">2</button>
-        <button type="button" class="calc-btn calc-num" data-calc="3">3</button>
-        <button type="button" class="calc-btn calc-op" data-calc="+" aria-label="Add">+</button>
-
-        <button type="button" class="calc-btn calc-num calc-zero" data-calc="0">0</button>
-        <button type="button" class="calc-btn calc-num" data-calc="." aria-label="Decimal point">.</button>
-        <button type="button" class="calc-btn calc-eq" data-calc="=" aria-label="Equals">=</button>
+        <button type="button" class="calc-key fn" data-calc="AC" aria-label="All clear">AC</button>
+        <button type="button" class="calc-key fn" data-calc="SIGN" aria-label="Change sign">±</button>
+        <button type="button" class="calc-key fn" data-calc="%" aria-label="Percent">%</button>
+        <button type="button" class="calc-key op" data-calc="/" aria-label="Divide">÷</button>
+        <button type="button" class="calc-key num" data-calc="7">7</button>
+        <button type="button" class="calc-key num" data-calc="8">8</button>
+        <button type="button" class="calc-key num" data-calc="9">9</button>
+        <button type="button" class="calc-key op" data-calc="*" aria-label="Multiply">×</button>
+        <button type="button" class="calc-key num" data-calc="4">4</button>
+        <button type="button" class="calc-key num" data-calc="5">5</button>
+        <button type="button" class="calc-key num" data-calc="6">6</button>
+        <button type="button" class="calc-key op" data-calc="-" aria-label="Subtract">−</button>
+        <button type="button" class="calc-key num" data-calc="1">1</button>
+        <button type="button" class="calc-key num" data-calc="2">2</button>
+        <button type="button" class="calc-key num" data-calc="3">3</button>
+        <button type="button" class="calc-key op" data-calc="+" aria-label="Add">+</button>
+        <button type="button" class="calc-key num zero" data-calc="0">0</button>
+        <button type="button" class="calc-key num" data-calc="." aria-label="Decimal point">.</button>
+        <button type="button" class="calc-key eq" data-calc="=" aria-label="Equals">=</button>
       </div>
     </div>
   </div>
 
-  <!-- Shown while the game is still being prepared -->
-  <div id="loading-screen" class="loading-screen hidden">
-    <div class="loading-box">
+  <div id="loading-screen" class="loading hidden">
+    <div class="loading-sign">
+      <span class="shield" aria-hidden="true">101</span>
       <h1>Highway Drive</h1>
-      <div class="loading-track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div class="loading-bar" id="loading-bar"></div>
-      </div>
-      <div class="loading-error hidden" id="loading-error" role="alert">
-        <p></p>
-        <div class="loading-actions">
-          <button type="button" class="hw-btn hw-btn-primary" id="btn-loading-retry">Try Again</button>
-          <button type="button" class="hw-btn" id="btn-loading-back">Back</button>
-        </div>
+    </div>
+    <div class="loading-road" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="loading-bar" id="loading-bar"></div>
+    </div>
+    <div class="loading-error hidden" id="loading-error" role="alert">
+      <p></p>
+      <div class="row">
+        <button type="button" class="btn primary" id="btn-loading-retry">Try again</button>
+        <button type="button" class="btn" id="btn-loading-back">Back</button>
       </div>
     </div>
   </div>
 
   <div id="game" inert>
-  <canvas id="game-canvas"></canvas>
-  <div id="fx-vignette"></div>
-  <div id="fx-radar-flash"></div>
+    <canvas id="game-canvas"></canvas>
+    <div id="radar-flash"></div>
 
-  <div id="hud">
-    <div class="hud-dock hud-top-left">
-      <button type="button" class="hud-pill-btn" id="btn-pause">
-        <span>Menu</span>
-        <kbd>Esc</kbd>
-      </button>
-      <button type="button" class="hud-pill-btn hud-pill-garage" id="btn-open-garage">
-        <span>Garage</span>
-        <strong class="bank-chip" id="hud-bank">$0</strong>
-        <kbd data-key-for="garage">G</kbd>
-      </button>
-      <button type="button" class="hud-pill-btn hud-pill-radio" id="btn-radio">
-        <span class="radio-dot" id="hud-radio-dot"></span>
-        <span>Radio</span>
-        <kbd data-key-for="radio">J</kbd>
-      </button>
-      <button type="button" class="hud-pill-btn hud-pill-calc" id="btn-lock-calc" aria-label="Back to calculator">
-        <span>Calc</span>
-        <kbd data-key-for="calculator">`</kbd>
-      </button>
-    </div>
+    <div id="hud">
+      <nav class="hud-tools hud-tools-left" aria-label="Game">
+        <button type="button" class="tool" id="btn-pause"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span><kbd>Esc</kbd></button>
+        <button type="button" class="tool" id="btn-open-garage"><svg class="icon" aria-hidden="true"><use href="#i-garage"/></svg><span class="bank" id="hud-bank">$0</span><kbd data-key-for="garage">G</kbd></button>
+        <button type="button" class="tool" id="btn-radio" aria-label="Radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><i class="radio-dot" id="hud-radio-dot"></i><kbd data-key-for="radio">J</kbd></button>
+        <button type="button" class="tool" id="btn-lock-calc" aria-label="Back to the calculator"><svg class="icon" aria-hidden="true"><use href="#i-calc"/></svg><kbd data-key-for="calculator">`</kbd></button>
+      </nav>
+      <nav class="hud-tools hud-tools-right" aria-label="Drive">
+        <button type="button" class="tool" id="btn-drive-setup" aria-expanded="false" aria-controls="drive-setup-drawer"><svg class="icon" aria-hidden="true"><use href="#i-setup"/></svg><span id="hud-status-summary">Setup</span><kbd data-key-for="setup">Tab</kbd></button>
+        <button type="button" class="tool" id="btn-restart" aria-label="Restart"><svg class="icon" aria-hidden="true"><use href="#i-restart"/></svg><kbd data-key-for="restart">R</kbd></button>
+      </nav>
 
-    <!-- Car radio. The video is YouTube's own player -->
-    <div class="hud-radio-dock hidden" id="hud-radio-dock">
-      <div class="radio-dock-head">
-        <div class="radio-title-wrap">
-          <span class="radio-brand">Car Radio · YT</span>
-          <span class="radio-now-playing" id="radio-now-playing">No station loaded</span>
-        </div>
-        <div class="radio-head-btns">
-          <button type="button" class="radio-icon-btn" id="btn-radio-compact" title="Collapse / Expand URL &amp; Presets" aria-label="Collapse / Expand URL &amp; Presets">▾</button>
-          <button type="button" class="radio-icon-btn" id="btn-radio-close" title="Pause &amp; Close Radio [J]" aria-label="Pause &amp; Close Radio">×</button>
-        </div>
-      </div>
-
-      <div class="radio-yt-wrap" id="radio-yt-wrap">
-        <div id="radio-yt-mount"></div>
-        <div class="radio-empty-hint" id="radio-empty-hint">
-          Paste any YouTube / YouTube Music link or playlist below
-        </div>
-      </div>
-
-      <div class="radio-transport-row">
-        <button type="button" class="radio-tp-btn" id="btn-radio-prev" title="Previous Track / Preset" aria-label="Previous Track / Preset">⏮</button>
-        <button type="button" class="radio-tp-btn" id="btn-radio-play" title="Play / Pause" aria-label="Play / Pause">▶</button>
-        <button type="button" class="radio-tp-btn" id="btn-radio-next" title="Next Track / Preset" aria-label="Next Track / Preset">⏭</button>
-        <input type="range" class="radio-volume" id="radio-volume" min="0" max="100" value="60" title="Radio Volume" aria-label="Radio Volume" />
-        <button type="button" class="radio-tp-btn" id="btn-radio-save" title="Save Current Station Preset" aria-label="Save Current Station Preset">★</button>
-      </div>
-
-      <div class="radio-setup-body" id="radio-setup-body">
-        <div class="radio-url-row">
-          <input
-            type="text"
-            class="radio-url-input"
-            id="radio-url-input"
-            aria-label="YouTube link"
-            placeholder="YouTube URL, playlist, or ID..."
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="button" class="radio-load-btn" id="btn-radio-load">Load</button>
-        </div>
-        <div role="status" class="radio-status" id="radio-status">Paste a YouTube link or ID</div>
-        <div class="radio-presets-list" id="radio-presets-list"></div>
-      </div>
-    </div>
-
-    <div class="hud-dock hud-top-right">
-      <button type="button" class="hud-pill-btn hud-pill-setup" id="btn-drive-setup" aria-expanded="false" aria-controls="drive-setup-drawer">
-        <span class="status-summary" id="hud-status-summary">Chase · AUTO · Afternoon</span>
-        <span class="setup-pill-tag">Setup <kbd data-key-for="setup">Tab</kbd></span>
-      </button>
-      <button type="button" class="hud-pill-btn" id="btn-restart">
-        <span>Restart</span>
-        <kbd data-key-for="restart">R</kbd>
-      </button>
-    </div>
-
-    <!-- Cruise control and speed limiter, while one is on -->
-    <div class="hud-assist-bar hidden" id="hud-assist-controls">
-      <button type="button" class="assist-step-btn" id="btn-assist-dec" aria-label="Lower target speed">−</button>
-      <button type="button" class="assist-mode-btn" id="btn-assist-mode" title="Switch between cruise control and speed limiter">CRU 110</button>
-      <button type="button" class="assist-step-btn" id="btn-assist-inc" aria-label="Raise target speed">+</button>
-      <button type="button" class="assist-off-btn" id="btn-assist-off" aria-label="Turn off cruise control or limiter">×</button>
-    </div>
-
-    <section id="drive-setup-drawer" class="drive-setup-drawer" aria-labelledby="setup-title">
-      <div class="drawer-header">
-        <div>
-          <h3 id="setup-title">Drive Setup</h3>
-          <span class="drawer-sub">Quick live controls while driving</span>
-        </div>
-        <button type="button" class="drawer-close-btn" id="btn-close-setup" aria-label="Close setup">×</button>
-      </div>
-      <div class="live-settings" data-live-settings></div>
-    </section>
-
-    <div id="hud-rear-mirror" class="hud-rear-mirror">
-      <span class="mirror-tag">REARVIEW <span class="hud-key">[<span data-key-for="mirror">N</span>]</span></span>
-    </div>
-
-    <div id="hud-nav-pill" class="hud-nav-pill">
-      <span class="nav-route-badge" id="nav-route-badge">INTERSTATE 101</span>
-      <span class="nav-sep">·</span>
-      <span class="nav-exit-prompt" id="nav-exit-prompt"></span>
-      <span class="nav-curve-badge hidden" id="nav-curve-badge">CURVE AHEAD</span>
-      <span class="nav-slipstream-chip hidden" id="nav-slipstream-chip">SLIPSTREAM</span>
-    </div>
-
-    <div id="controls-hint" class="controls-hint">
-      <span><kbd data-key-for="throttle">W</kbd><kbd data-key-for="brake">S</kbd> Drive</span>
-      <span><kbd data-key-for="left">A</kbd><kbd data-key-for="right">D</kbd> Steer</span>
-      <span><kbd data-key-for="shiftUp">E</kbd><kbd data-key-for="shiftDown">Q</kbd> Shift</span>
-      <span><kbd data-key-for="transmission">M</kbd> Trans</span>
-      <span><kbd data-key-for="signalLeft">Z</kbd><kbd data-key-for="hazards">X</kbd><kbd data-key-for="signalRight">C</kbd> Signals</span>
-      <span><kbd data-key-for="headlights">L</kbd> Lights</span>
-      <span><kbd data-key-for="camera">V</kbd> Cam</span>
-      <span><kbd data-key-for="garage">G</kbd> Garage</span>
-      <span><kbd data-key-for="setup">Tab</kbd> Setup</span>
-    </div>
-
-    <!-- Speedometer, signals and warnings. Hidden inside the car, which has its own -->
-    <div class="hud-bottom-right" id="hud-bottom-right">
-      <div class="hud-radar-pill" id="hud-radar-pill" title="Speed Limit &amp; Radar Monitor">
-        <span class="speed-limit-circle" id="hud-limit-num">110</span>
-        <span class="radar-dist-tag" id="hud-radar-dist">LIMIT 110</span>
-      </div>
-      <div class="signal-strip" id="hud-signal-strip">
-        <span class="sig-ind" id="sig-left">◀</span>
-        <span class="sig-ind sig-hazard" id="sig-hazard">⚠</span>
-        <span class="sig-ind" id="sig-right">▶</span>
-        <span class="sig-ind sig-lowbeam" id="sig-lowbeam">
-          <svg width="18" height="14" viewBox="0 0 24 18" aria-hidden="true">
-            <path d="M13 3 C18.5 3 21.5 6 21.5 9 C21.5 12 18.5 15 13 15 Z" fill="currentColor"/>
-            <line x1="3" y1="7.5" x2="10.5" y2="5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="3" y1="11.5" x2="10.5" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="3" y1="15.5" x2="10.5" y2="13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <span class="sig-ind sig-highbeam" id="sig-highbeam">
-          <svg width="18" height="14" viewBox="0 0 24 18" aria-hidden="true">
-            <path d="M13 3 C18.5 3 21.5 6 21.5 9 C21.5 12 18.5 15 13 15 Z" fill="currentColor"/>
-            <line x1="3" y1="5.2" x2="10.5" y2="5.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="3" y1="9" x2="10.5" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            <line x1="3" y1="12.8" x2="10.5" y2="12.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <span class="sig-assist hidden" id="sig-assist">CRU 110</span>
-        <span class="sig-horn hidden" id="sig-horn">HORN</span>
-      </div>
-      <div class="clutch-pill hidden" id="hud-clutch-pill">CLUTCH<span class="hud-key"> · <span data-key-for="clutch">L-Shift</span></span></div>
-
-      <div class="damage-card hidden" id="hud-damage-card">
-        <div class="damage-label-row">
-          <span>Vehicle Condition</span>
-          <strong id="hud-condition-pct">100%</strong>
-        </div>
-        <div class="damage-track">
-          <div class="damage-fill" id="hud-condition-fill"></div>
-        </div>
-      </div>
-
-      <div class="telemetry-card" id="hud-digital-cluster">
-        <div class="distance-block">
-          <div class="dist-top-row">
-            <span class="tele-label">DISTANCE</span>
-            <span class="streak-chip hidden" id="hud-streak">1.0x</span>
+      <div class="hud-top">
+        <div id="hud-rear-mirror" class="mirror"></div>
+        <!-- The next exit, as a road sign -->
+        <div class="guide" id="hud-guide">
+          <div class="guide-exit hidden" id="guide-exit">Exit 1</div>
+          <div class="guide-face">
+            <div class="guide-road" id="guide-road">Interstate 101</div>
+            <div class="guide-line"><strong id="guide-next"></strong><span id="guide-distance"></span></div>
           </div>
-          <strong id="hud-distance">0.00 km</strong>
-          <span class="car-mini-name" id="hud-car-name">Civic Touring</span>
+          <div class="guide-only hidden" id="guide-only">Exit only <svg class="icon" aria-hidden="true"><use href="#i-exit"/></svg></div>
         </div>
-
-        <div class="speed-block">
-          <div class="speed-num-row">
-            <div class="gear-col">
-              <span class="gear-badge" id="hud-gear">D1</span>
-              <span class="shift-hint hidden" id="hud-shift-hint">▲</span>
-            </div>
-            <strong id="hud-speed">0</strong>
-            <button type="button" id="hud-unit" class="unit-toggle" title="Click to toggle KM/H or MPH">KM/H</button>
-          </div>
-          <div class="rpm-bar-track" title="Engine RPM">
-            <div class="rpm-bar-fill" id="hud-rpm-bar"></div>
-          </div>
+        <div class="hud-notes">
+          <span class="note caution hidden" id="hud-caution"></span>
+          <span class="note hidden" id="hud-slipstream">Slipstream</span>
         </div>
       </div>
 
-      <div class="analog-cluster hidden" id="hud-analog-cluster">
-        <!-- Analog Tachometer Dial (0-7 x1000 RPM) -->
-        <div class="dial-box dial-rpm">
-          <svg class="dial-svg" viewBox="0 0 140 140">
-            <circle cx="70" cy="70" r="64" class="dial-face"></circle>
-            <path d="M 125.6 76.3 A 56 56 0 0 1 109.6 109.6" class="dial-redline-arc"></path>
-            <g id="analog-rpm-ticks" class="dial-ticks"></g>
-            <g id="analog-rpm-needle" class="dial-needle-group">
-              <line x1="70" y1="78" x2="70" y2="20" class="dial-needle dial-needle-red"></line>
-              <circle cx="70" cy="70" r="5" class="dial-cap"></circle>
-            </g>
-          </svg>
-          <div class="dial-center-readout dial-rpm-inset">
-            <span class="gear-badge" id="analog-gear">D1</span>
-            <span class="shift-hint hidden" id="analog-shift-hint">▲</span>
-          </div>
+      <!-- Car radio. The video is YouTube's own player -->
+      <section class="radio hidden" id="hud-radio-dock" aria-label="Car radio">
+        <header>
+          <div class="radio-title"><strong id="radio-now-playing">No station loaded</strong><span role="status" id="radio-status">Paste a YouTube link or ID</span></div>
+          <button type="button" class="icon-btn" id="btn-radio-compact" aria-label="Show or hide stations">▾</button>
+          <button type="button" class="icon-btn" id="btn-radio-close" aria-label="Pause and close the radio"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </header>
+        <div class="radio-video" id="radio-yt-wrap">
+          <div id="radio-yt-mount"></div>
+          <p id="radio-empty-hint">Paste a YouTube or YouTube Music link below to listen while you drive.</p>
         </div>
+        <div class="radio-controls">
+          <button type="button" class="icon-btn" id="btn-radio-prev" aria-label="Previous"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+          <button type="button" class="icon-btn" id="btn-radio-play" aria-label="Play or pause">▶</button>
+          <button type="button" class="icon-btn" id="btn-radio-next" aria-label="Next"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+          <input type="range" id="radio-volume" min="0" max="100" value="60" aria-label="Radio volume" />
+          <button type="button" class="icon-btn" id="btn-radio-save" aria-label="Save this station"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+        </div>
+        <div id="radio-setup-body">
+          <div class="radio-url">
+            <input type="text" id="radio-url-input" aria-label="YouTube link" placeholder="youtube.com/…" autocomplete="off" spellcheck="false" />
+            <button type="button" class="btn small" id="btn-radio-load">Load</button>
+          </div>
+          <div class="radio-presets" id="radio-presets-list"></div>
+        </div>
+      </section>
 
-        <!-- Analog Speedometer Dial -->
-        <div class="dial-box dial-speed">
-          <svg class="dial-svg" viewBox="0 0 156 156">
-            <circle cx="78" cy="78" r="72" class="dial-face"></circle>
-            <g id="analog-speed-ticks" class="dial-ticks"></g>
-            <g id="analog-speed-needle" class="dial-needle-group">
-              <line x1="78" y1="86" x2="78" y2="20" class="dial-needle dial-needle-cyan"></line>
-              <circle cx="78" cy="78" r="6" class="dial-cap"></circle>
-            </g>
-          </svg>
-          <div class="dial-center-readout dial-speed-inset">
-            <strong id="analog-speed-num">0</strong>
-            <button type="button" id="analog-unit" class="unit-toggle" title="Click to toggle KM/H or MPH">KM/H</button>
-            <span class="analog-dist" id="analog-distance">0.00 km</span>
+      <section id="drive-setup-drawer" class="drawer" aria-labelledby="setup-title">
+        <header><h2 id="setup-title">Drive setup</h2>
+          <button type="button" class="icon-btn" id="btn-close-setup" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+        <div class="settings" data-live-settings></div>
+      </section>
+
+      <div id="controls-hint" class="hint">
+        <span><kbd data-key-for="throttle">W</kbd><kbd data-key-for="brake">S</kbd> drive</span>
+        <span><kbd data-key-for="left">A</kbd><kbd data-key-for="right">D</kbd> steer</span>
+        <span><kbd data-key-for="camera">V</kbd> camera</span>
+        <span><kbd data-key-for="signalLeft">Z</kbd><kbd data-key-for="signalRight">C</kbd> signal</span>
+        <span><kbd data-key-for="headlights">L</kbd> lights</span>
+        <span><kbd data-key-for="garage">G</kbd> garage</span>
+      </div>
+
+      <!-- Cruise control and speed limiter, while one is on -->
+      <div class="assist hidden" id="hud-assist-controls">
+        <button type="button" id="btn-assist-dec" aria-label="Lower target speed">−</button>
+        <button type="button" id="btn-assist-mode" title="Switch between cruise control and speed limiter">Cruise 110</button>
+        <button type="button" id="btn-assist-inc" aria-label="Raise target speed">+</button>
+        <button type="button" id="btn-assist-off" aria-label="Turn off"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+
+      <!-- Speed, gear and warning lamps. Hidden inside the car, which has its own -->
+      <div class="dash" id="hud-dash">
+        <div class="dash-lamps">
+          <span class="lamp green" id="sig-left"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></span>
+          <span class="lamp red" id="sig-hazard"><svg class="icon" aria-hidden="true"><use href="#i-hazard"/></svg></span>
+          <span class="lamp green" id="sig-right"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></span>
+          <span class="lamp green" id="sig-lowbeam"><svg class="icon" aria-hidden="true"><use href="#i-beam-low"/></svg></span>
+          <span class="lamp blue" id="sig-highbeam"><svg class="icon" aria-hidden="true"><use href="#i-beam-high"/></svg></span>
+          <span class="lamp amber hidden" id="sig-horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></span>
+          <span class="clutch hidden" id="hud-clutch-pill">Clutch <kbd data-key-for="clutch">L-Shift</kbd></span>
+        </div>
+        <div class="dash-main">
+          <div class="limit" id="hud-limit" title="Speed limit"><span id="hud-limit-num">110</span></div>
+          <div class="dash-digital" id="hud-digital-cluster">
+            <div class="gear"><strong id="hud-gear">D1</strong><span id="hud-shift-hint"></span></div>
+            <div class="speed"><strong id="hud-speed">0</strong><button type="button" id="hud-unit" title="Switch between km/h and mph">km/h</button></div>
+          </div>
+          <canvas class="dash-analog hidden" id="hud-analog-cluster" width="560" height="300" aria-hidden="true"></canvas>
+        </div>
+        <div class="revs" id="hud-revs" aria-hidden="true"><i id="hud-rpm-bar"></i></div>
+        <div class="dash-foot">
+          <span id="hud-radar-text"></span>
+          <span id="hud-distance">0.00 km</span>
+          <span class="streak hidden" id="hud-streak">1.0x</span>
+          <span class="condition hidden" id="hud-condition">Condition 100%</span>
+        </div>
+      </div>
+
+      <!-- On-screen controls for touch screens -->
+      <div id="touch-controls" class="touch">
+        <div class="touch-side touch-left">
+          <div class="row"><button type="button" class="touch-btn touch-clutch" data-touch="clutch">Clutch</button></div>
+          <div class="row">
+            <button type="button" class="touch-btn" id="touch-left" data-touch="signalLeft" aria-label="Left signal"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
+            <button type="button" class="touch-btn" id="touch-hazards" data-touch="hazards" aria-label="Hazard lights"><svg class="icon" aria-hidden="true"><use href="#i-hazard"/></svg></button>
+            <button type="button" class="touch-btn" id="touch-right" data-touch="signalRight" aria-label="Right signal"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+          </div>
+          <div class="touch-steer" data-touch="steer" aria-label="Steering"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg><span class="touch-steer-knob"></span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></div>
+        </div>
+        <div class="touch-side touch-right">
+          <div class="row touch-gears">
+            <button type="button" class="touch-btn" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
+            <button type="button" class="touch-btn" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
+          </div>
+          <div class="row">
+            <button type="button" class="touch-btn" id="touch-lights" data-touch="headlights" aria-label="Headlights"><svg class="icon" aria-hidden="true"><use href="#i-beam-high"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="camera" aria-label="Camera"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="horn" aria-label="Horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></button>
+          </div>
+          <div class="row">
+            <button type="button" class="touch-btn touch-pedal touch-brake" data-touch="brake">Brake</button>
+            <button type="button" class="touch-btn touch-pedal touch-gas" data-touch="throttle">Gas</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- On-screen controls for touch screens -->
-    <div id="touch-controls" class="touch-controls">
-      <div class="touch-side touch-left">
-        <div class="touch-row">
-          <button type="button" class="touch-btn touch-clutch" data-touch="clutch">CLUTCH</button>
+    <!-- The garage stands around the car, which is drawn on the canvas -->
+    <div class="garage" id="modal-garage" role="dialog" aria-modal="true" aria-labelledby="garage-title">
+      <header class="garage-head">
+        <h2 id="garage-title">Garage</h2>
+        <div class="tabs" role="tablist" aria-label="Garage">
+          <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-vehicles">Cars</button>
+          <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-upgrades">Upgrades</button>
+          <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-custom">Style</button>
         </div>
-        <div class="touch-row">
-          <button type="button" class="touch-btn" id="touch-left" data-touch="signalLeft" aria-label="Left signal">◀</button>
-          <button type="button" class="touch-btn" id="touch-hazards" data-touch="hazards" aria-label="Hazard lights">⚠&#xFE0E;</button>
-          <button type="button" class="touch-btn" id="touch-right" data-touch="signalRight" aria-label="Right signal">▶&#xFE0E;</button>
-        </div>
-        <div class="touch-steer" data-touch="steer" aria-label="Steering">
-          <span>◀</span>
-          <span class="touch-steer-knob"></span>
-          <span>▶&#xFE0E;</span>
-        </div>
-      </div>
-      <div class="touch-side touch-right">
-        <div class="touch-row touch-gears">
-          <button type="button" class="touch-btn" data-touch="shiftDown" aria-label="Shift down">GEAR −</button>
-          <button type="button" class="touch-btn" data-touch="shiftUp" aria-label="Shift up">GEAR +</button>
-        </div>
-        <div class="touch-row">
-          <button type="button" class="touch-btn" id="touch-lights" data-touch="headlights">LIGHT</button>
-          <button type="button" class="touch-btn" data-touch="camera">CAM</button>
-          <button type="button" class="touch-btn" data-touch="horn">HORN</button>
-        </div>
-        <div class="touch-row">
-          <button type="button" class="touch-btn touch-pedal touch-brake" data-touch="brake">BRAKE</button>
-          <button type="button" class="touch-btn touch-pedal touch-gas" data-touch="throttle">GAS</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Messages, above everything so they also show over the garage -->
-  <div class="hud-center-alerts" id="hud-center-alerts" role="status">
-    <div id="hud-toast" class="hud-toast hidden"></div>
-    <div class="bonus-toast hidden" id="hud-bonus-pill"></div>
-  </div>
-
-  <div class="hw-modal-backdrop" id="modal-garage" role="dialog" aria-modal="true" aria-labelledby="garage-title">
-    <div class="hw-shop-card">
-      <div class="shop-header">
-        <div>
-          <h2 id="garage-title">Garage &amp; Tuning Hub</h2>
-          <span class="hw-modal-sub" id="garage-active-car">Active: Civic Touring</span>
-        </div>
-        <div class="shop-header-right">
-          <button type="button" class="hw-btn hw-btn-repair hidden" id="btn-garage-repair">Repair ($0)</button>
-          <div class="shop-bank-box">
-            <span>Balance</span>
-            <strong id="garage-bank">$0</strong>
-          </div>
-          <button type="button" class="hw-btn-close" id="btn-close-garage">Close <kbd>Esc</kbd></button>
-        </div>
-      </div>
-
-      <div class="shop-tabs" role="tablist" aria-label="Garage">
-        <button type="button" class="shop-tab-btn" role="tab" id="shop-tab-vehicles" data-shop-tab="tab-vehicles">Vehicles (17)</button>
-        <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-upgrades">Upgrades (10)</button>
-        <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-custom">Visual Styling</button>
-      </div>
-
-      <div class="shop-body" tabindex="-1">
+        <strong class="garage-bank" id="garage-bank">$0</strong>
+        <button type="button" class="btn" id="btn-close-garage">Close <kbd>Esc</kbd></button>
+      </header>
+      <div class="garage-panel shop-body" tabindex="-1">
         <div class="shop-pane" role="tabpanel" id="tab-vehicles">
-          <div class="filter-pill-row" id="garage-car-filters">
-            <button type="button" class="filter-pill-btn active" id="filter-cars-all" data-car-filter="all">All (17)</button>
-            <button type="button" class="filter-pill-btn" data-car-filter="street">Street</button>
-            <button type="button" class="filter-pill-btn" data-car-filter="sport">Sport &amp; Muscle</button>
-            <button type="button" class="filter-pill-btn" data-car-filter="super">Super &amp; Hyper</button>
-            <button type="button" class="filter-pill-btn" data-car-filter="special">Trucks &amp; Special</button>
+          <div class="filters">
+            <button type="button" data-car-filter="all">All</button>
+            <button type="button" data-car-filter="street">Street</button>
+            <button type="button" data-car-filter="sport">Sport</button>
+            <button type="button" data-car-filter="super">Super</button>
+            <button type="button" data-car-filter="special">Special</button>
           </div>
-          <div class="vehicles-grid" id="garage-cars-grid"></div>
+          <div class="car-list" id="garage-cars-grid"></div>
         </div>
-
-        <div class="shop-pane" role="tabpanel" id="tab-upgrades">
-          <div class="upgrades-grid" id="garage-upgrades-grid"></div>
-        </div>
-
+        <div class="shop-pane" role="tabpanel" id="tab-upgrades"><div class="upgrade-list" id="garage-upgrades-grid"></div></div>
         <div class="shop-pane" role="tabpanel" id="tab-custom">
-          <div class="setup-section">
-            <div class="setup-label">Factory Paint Finish</div>
-            <div class="paint-swatches-row" id="garage-paints-row"></div>
-          </div>
-
-          <div class="custom-options-grid">
-            <div class="setup-section">
-              <div class="setup-label">Wheel Rims</div>
-              <div class="trans-selector-row" id="garage-rims-row"></div>
-            </div>
-
-            <div class="setup-section">
-              <div class="setup-label">Rear Wing / Spoiler</div>
-              <div class="trans-selector-row" id="garage-spoilers-row"></div>
-            </div>
-
-            <div class="setup-section">
-              <div class="setup-label">Window Tint</div>
-              <div class="trans-selector-row" id="garage-tints-row"></div>
-            </div>
-
-            <div class="setup-section">
-              <div class="setup-label">Racing Stripes</div>
-              <div class="trans-selector-row" id="garage-stripes-row"></div>
-            </div>
-          </div>
-
-          <div class="setup-section">
-            <div class="setup-label">Chassis Underglow Neon</div>
-            <div class="trans-selector-row" id="garage-underglow-row"></div>
-          </div>
+          <h3>Paint</h3><div class="swatches" id="garage-paints-row"></div>
+          <h3>Wheels</h3><div class="choices" id="garage-rims-row"></div>
+          <h3>Rear wing</h3><div class="choices" id="garage-spoilers-row"></div>
+          <h3>Window tint</h3><div class="choices" id="garage-tints-row"></div>
+          <h3>Stripes</h3><div class="choices" id="garage-stripes-row"></div>
+          <h3>Underglow</h3><div class="choices" id="garage-underglow-row"></div>
+        </div>
+      </div>
+      <div class="garage-car">
+        <span class="garage-class" id="garage-class"></span>
+        <h3 id="garage-car-name"></h3>
+        <p id="garage-car-desc"></p>
+        <dl class="specs" id="garage-specs"></dl>
+        <div class="row">
+          <button type="button" class="btn primary" id="btn-garage-take">Drive</button>
+          <button type="button" class="btn hidden" id="btn-garage-repair">Repair</button>
         </div>
       </div>
     </div>
-  </div>
 
-  <div class="hw-modal-backdrop" id="modal-pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-    <div class="hw-modal-card hw-modal-pause">
-      <div class="hw-modal-head">
+    <div class="menu" id="modal-pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <div class="menu-side">
         <h2 id="pause-title">Paused</h2>
-        <span class="hw-modal-sub" id="pause-stats-line"></span>
+        <p id="pause-stats-line"></p>
+        <button type="button" class="menu-item" id="btn-resume">Resume <kbd>Esc</kbd></button>
+        <button type="button" class="menu-item" id="btn-pause-garage">Garage <kbd data-key-for="garage">G</kbd></button>
+        <button type="button" class="menu-item" id="btn-pause-restart">Restart drive <kbd data-key-for="restart">R</kbd></button>
+        <button type="button" class="menu-item" id="btn-pause-calc">Back to calculator <kbd data-key-for="calculator">`</kbd></button>
+        <dl class="tally">
+          <div><dt>Balance</dt><dd id="pause-stat-bank"></dd></div>
+          <div><dt>Distance</dt><dd id="pause-stat-dist"></dd></div>
+          <div><dt>Top speed</dt><dd id="pause-stat-top-speed"></dd></div>
+          <div><dt>Clean passes</dt><dd id="pause-stat-passes"></dd></div>
+          <div><dt>Cities visited</dt><dd id="pause-stat-cities"></dd></div>
+        </dl>
       </div>
-
-      <div class="pause-tabs" role="tablist" aria-label="Pause menu">
-        <button type="button" class="pause-tab-btn" role="tab" data-pause-tab="pause-tab-game">Game</button>
-        <button type="button" class="pause-tab-btn" role="tab" data-pause-tab="pause-tab-settings">Settings</button>
-        <button type="button" class="pause-tab-btn" role="tab" data-pause-tab="pause-tab-controls">Controls</button>
-      </div>
-
-      <div class="pause-pane" id="pause-tab-game" role="tabpanel">
-        <div class="pause-stats-grid">
-          <div class="crash-stat">
-            <span>Distance</span>
-            <strong id="pause-stat-dist">0.00 km</strong>
-          </div>
-          <div class="crash-stat">
-            <span>Bank</span>
-            <strong id="pause-stat-bank">$0</strong>
-          </div>
-          <div class="crash-stat">
-            <span>Clean Passes</span>
-            <strong id="pause-stat-passes">0</strong>
-          </div>
-          <div class="crash-stat">
-            <span>Top Speed</span>
-            <strong id="pause-stat-top-speed">0 km/h</strong>
-          </div>
-          <div class="crash-stat crash-stat-wide">
-            <span>Cities Visited</span>
-            <strong id="pause-stat-cities">0</strong>
-          </div>
+      <div class="menu-main">
+        <div class="tabs" role="tablist" aria-label="Settings">
+          <button type="button" class="pause-tab-btn" role="tab" data-pause-tab="pause-tab-settings">Settings</button>
+          <button type="button" class="pause-tab-btn" role="tab" data-pause-tab="pause-tab-controls">Controls</button>
         </div>
-
-        <div class="hw-modal-actions">
-          <button type="button" class="hw-btn hw-btn-primary" id="btn-resume">Resume Driving</button>
-          <button type="button" class="hw-btn" id="btn-pause-garage">Garage &amp; Tuning Hub <kbd data-key-for="garage">G</kbd></button>
-          <button type="button" class="hw-btn" id="btn-pause-restart">Restart Drive <kbd data-key-for="restart">R</kbd></button>
-          <button type="button" class="hw-btn hw-btn-subtle" id="btn-pause-calc">Switch to Calculator <kbd data-key-for="calculator">`</kbd></button>
+        <div class="pause-pane" role="tabpanel" id="pause-tab-settings"><div class="settings" data-live-settings></div></div>
+        <div class="pause-pane" role="tabpanel" id="pause-tab-controls">
+          <div class="keys-head"><p id="key-note" role="status"></p>
+            <button type="button" class="btn small" id="btn-reset-keys">Reset keys</button></div>
+          <div id="key-list"></div>
+          <p class="pad-note">Gamepad: triggers for the pedals, left stick to steer, bumpers to shift, Start for this menu.</p>
         </div>
       </div>
+    </div>
 
-      <div class="pause-pane live-settings" id="pause-tab-settings" role="tabpanel" data-live-settings></div>
-
-      <div class="pause-pane" id="pause-tab-controls" role="tabpanel">
-        <p class="controls-intro">Choose a key to change it. A touch screen gets its own driving controls.</p>
-        <p class="controls-intro">Gamepad: left stick steers, triggers brake and accelerate, bumpers shift, A is the clutch, B the horn, X the lights and Y the camera. The D-pad has cruise control, signals and hazards, or moves through menus.</p>
-        <p class="key-note" id="key-note" role="status"></p>
-        <div id="key-list" class="key-list"></div>
-        <button type="button" class="hw-btn" id="btn-reset-keys">Reset All Keys</button>
+    <div class="menu crash" id="modal-crash" role="dialog" aria-modal="true" aria-labelledby="crash-title">
+      <div class="menu-side">
+        <h2 id="crash-title">Wrecked</h2>
+        <p id="crash-reason"></p>
+        <dl class="tally">
+          <div><dt>Distance</dt><dd id="crash-distance"></dd></div>
+          <div><dt>Top speed</dt><dd id="crash-top-speed"></dd></div>
+          <div><dt>Earned</dt><dd id="crash-earned"></dd></div>
+        </dl>
+        <p class="crash-gift hidden" id="crash-streak-banner">Three wrecks in a row. Someone left you the keys to an eighteen-wheeler.</p>
+        <button type="button" class="menu-item" id="btn-crash-restart">Drive again <kbd data-key-for="restart">R</kbd></button>
+        <button type="button" class="menu-item gift hidden" id="btn-crash-drive-truck">Drive the truck</button>
+        <button type="button" class="menu-item" id="btn-crash-garage">Garage <kbd data-key-for="garage">G</kbd></button>
+        <button type="button" class="menu-item" id="btn-crash-calc">Back to calculator <kbd data-key-for="calculator">`</kbd></button>
       </div>
+    </div>
+
+    <!-- Messages, above everything so they also show over the garage -->
+    <div class="alerts" id="hud-center-alerts" role="status">
+      <div id="hud-bonus-pill" class="bonus hidden"></div>
+      <div id="hud-toast" class="toast hidden"></div>
     </div>
   </div>
 
-  <div class="hw-modal-backdrop" id="modal-crash" role="dialog" aria-modal="true" aria-labelledby="crash-title" aria-describedby="crash-reason">
-    <div class="hw-modal-card hw-modal-crash">
-      <div class="hw-modal-head">
-        <h2 id="crash-title">Collision</h2>
-        <span class="hw-modal-sub" id="crash-reason">Vehicle disabled in traffic collision</span>
-      </div>
-
-      <div class="crash-unlock-banner unlocked hidden" id="crash-streak-banner">🏆 SECRET UNLOCKED: COLOSSUS 18-WHEELER! Ready to drive now or from Garage.</div>
-
-      <div class="crash-stats-grid">
-        <div class="crash-stat">
-          <span>Distance</span>
-          <strong id="crash-distance">0.0 km</strong>
-        </div>
-        <div class="crash-stat">
-          <span>Top Speed</span>
-          <strong id="crash-top-speed">0 km/h</strong>
-        </div>
-        <div class="crash-stat">
-          <span>Earned</span>
-          <strong id="crash-earned">$0</strong>
-        </div>
-      </div>
-
-      <div class="hw-modal-actions">
-        <button type="button" class="hw-btn hw-btn-gold hidden" id="btn-crash-drive-truck">Drive Colossus 18-Wheeler Now</button>
-        <button type="button" class="hw-btn hw-btn-primary" id="btn-crash-restart">Restart Drive <kbd data-key-for="restart">R</kbd></button>
-        <button type="button" class="hw-btn" id="btn-crash-garage">Garage &amp; Upgrades <kbd data-key-for="garage">G</kbd></button>
-        <button type="button" class="hw-btn hw-btn-subtle" id="btn-crash-calc">Calculator <kbd data-key-for="calculator">`</kbd></button>
-      </div>
-    </div>
-  </div>
-  </div>
-
-  <!-- Live settings, shown both in the Drive Setup drawer and in the pause menu -->
   <template id="live-settings">
-    <div class="drawer-section">
-      <div class="drawer-label">Camera View <kbd data-key-for="camera">V</kbd></div>
-      <div class="drawer-pill-grid cols-4">
-        <button type="button" class="drawer-opt-btn" data-set-camera="0">Chase</button>
-        <button type="button" class="drawer-opt-btn" data-set-camera="1">Far Chase</button>
-        <button type="button" class="drawer-opt-btn" data-set-camera="2">Interior</button>
-        <button type="button" class="drawer-opt-btn" data-set-camera="3">Hood</button>
-      </div>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-label">Transmission <kbd data-key-for="transmission">M</kbd></div>
-      <div class="drawer-pill-grid cols-3">
-        <button type="button" class="drawer-opt-btn" data-set-trans="AUTO">AUTO</button>
-        <button type="button" class="drawer-opt-btn" data-set-trans="SEMI">SEMI</button>
-        <button type="button" class="drawer-opt-btn" data-set-trans="MANUAL">MANUAL</button>
-      </div>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-label">Weather &amp; Time <kbd data-key-for="weather">T</kbd></div>
-      <div class="drawer-pill-grid cols-3">
-        <button type="button" class="drawer-opt-btn" data-set-weather="0">Afternoon</button>
-        <button type="button" class="drawer-opt-btn" data-set-weather="1">Sunset</button>
-        <button type="button" class="drawer-opt-btn" data-set-weather="2">Night</button>
-        <button type="button" class="drawer-opt-btn" data-set-weather="3">Rain</button>
-        <button type="button" class="drawer-opt-btn" data-set-weather="4">Night Rain</button>
-        <button type="button" class="drawer-opt-btn" data-set-weather="5">Snow</button>
-      </div>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-label">Cruise &amp; Speed Limiter <kbd data-key-for="cruise">U</kbd> <kbd data-key-for="limiter">Y</kbd></div>
-      <div class="drawer-pill-grid cols-3">
-        <button type="button" class="drawer-opt-btn" data-set-assist="off">Off</button>
-        <button type="button" class="drawer-opt-btn" data-set-assist="cruise">Cruise</button>
-        <button type="button" class="drawer-opt-btn" data-set-assist="limit">Limiter</button>
-      </div>
-      <div class="assist-stepper-row">
-        <button type="button" class="drawer-opt-btn" data-assist-step="-5">−5 <kbd data-key-for="assistDown">-</kbd></button>
-        <span class="assist-readout" data-assist-readout>110 km/h</span>
-        <button type="button" class="drawer-opt-btn" data-assist-step="5">+5 <kbd data-key-for="assistUp">5</kbd></button>
-      </div>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-label">Display &amp; System</div>
-      <div class="drawer-pill-grid cols-2">
-          <button type="button" class="drawer-opt-btn" data-toggle="gauges"><span>Gauges: Digital</span> <kbd data-key-for="gauges">B</kbd></button>
-          <button type="button" class="drawer-opt-btn" data-toggle="units"><span>Units: KM/H</span></button>
-          <button type="button" class="drawer-opt-btn" data-toggle="mirror"><span>Mirror: On</span> <kbd data-key-for="mirror">N</kbd></button>
-          <button type="button" class="drawer-opt-btn" data-toggle="mute"><span>Sound: On</span> <kbd data-key-for="mute">K</kbd></button>
-          <button type="button" class="drawer-opt-btn span-2" data-toggle="quality"><span>Graphics: Auto</span></button>
-        </div>
-    </div>
-
-    <div class="drawer-section">
-      <div class="drawer-label">
-        <span>Interior Seat</span>
-        <button type="button" class="seat-reset-btn" data-seat-reset>Reset <kbd data-key-for="seatReset">0</kbd></button>
-      </div>
-      <div class="seat-controls-box">
-        <div class="seat-row">
-          <div class="seat-row-head"><span>Height</span><span class="seat-val" data-seat-val="y">0 cm</span></div>
-          <input type="range" class="seat-range" data-seat-field="y" aria-label="Seat height" min="-12" max="18" step="1" value="0" />
-        </div>
-        <div class="seat-row">
-          <div class="seat-row-head"><span>Forward / Back</span><span class="seat-val" data-seat-val="z">0 cm</span></div>
-          <input type="range" class="seat-range" data-seat-field="z" aria-label="Seat forward or back" min="-20" max="22" step="1" value="0" />
-        </div>
-        <div class="seat-row">
-          <div class="seat-row-head"><span>Look Pitch</span><span class="seat-val" data-seat-val="pitchDeg">0.0°</span></div>
-          <input type="range" class="seat-range" data-seat-field="pitchDeg" aria-label="Look pitch" min="-8" max="10" step="0.5" value="0" />
-        </div>
-        <div class="seat-row">
-          <div class="seat-row-head"><span>Cockpit FOV</span><span class="seat-val" data-seat-val="fov">74°</span></div>
-          <input type="range" class="seat-range" data-seat-field="fov" aria-label="Cockpit field of view" min="55" max="90" step="1" value="74" />
-        </div>
-      </div>
-    </div>
+    <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
+    <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset><legend>Weather</legend><div class="seg seg-3"><button type="button" data-set-weather="0">Afternoon</button><button type="button" data-set-weather="1">Sunset</button><button type="button" data-set-weather="2">Night</button><button type="button" data-set-weather="3">Rain</button><button type="button" data-set-weather="4">Night rain</button><button type="button" data-set-weather="5">Snow</button></div></fieldset>
+    <fieldset><legend>Speed assist</legend>
+      <div class="seg"><button type="button" data-set-assist="off">Off</button><button type="button" data-set-assist="cruise">Cruise</button><button type="button" data-set-assist="limit">Limiter</button></div>
+      <div class="stepper"><button type="button" data-assist-step="-5" aria-label="Lower target speed">−</button><output data-assist-readout></output><button type="button" data-assist-step="5" aria-label="Raise target speed">+</button></div>
+    </fieldset>
+    <fieldset><legend>Display and sound</legend>
+      <button type="button" class="toggle" data-toggle="gauges">Gauges<span></span></button>
+      <button type="button" class="toggle" data-toggle="units">Units<span></span></button>
+      <button type="button" class="toggle" data-toggle="mirror">Mirror<span></span></button>
+      <button type="button" class="toggle" data-toggle="mute">Sound<span></span></button>
+      <button type="button" class="toggle" data-toggle="quality">Graphics<span></span></button>
+    </fieldset>
+    <fieldset><legend>Driver's seat</legend>
+        <label class="slider"><span>Height</span><output data-seat-val="y"></output>
+          <input type="range" data-seat-field="y" min="-12" max="18" step="1" /></label>
+        <label class="slider"><span>Forward and back</span><output data-seat-val="z"></output>
+          <input type="range" data-seat-field="z" min="-20" max="22" step="1" /></label>
+        <label class="slider"><span>Tilt</span><output data-seat-val="pitchDeg"></output>
+          <input type="range" data-seat-field="pitchDeg" min="-8" max="10" step="0.5" /></label>
+        <label class="slider"><span>Field of view</span><output data-seat-val="fov"></output>
+          <input type="range" data-seat-field="fov" min="55" max="90" step="1" /></label>
+      <button type="button" class="btn small" data-seat-reset>Reset seat</button>
+    </fieldset>
   </template>
 
-  <script src="dist/calculator.js?v=3"></script>
+  <script src="dist/calculator.js?v=4"></script>
 </body>
 </html>
