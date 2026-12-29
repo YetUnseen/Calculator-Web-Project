@@ -1,0 +1,153 @@
+import { Color, MeshPhysicalMaterial, Vector4, type IUniform } from 'three';
+import { lit } from '../render/shared';
+import { Lines } from './bodyGeometry';
+import { LAYOUT, type BodySheets } from './bodyPaint';
+
+export const MAX_AXLES = 6;
+
+const f = (x: number) => x.toFixed(4);
+
+const PARS = /* glsl */`
+varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra;
+uniform sampler2D tMaterial, tLamps, tDecal;
+uniform vec4 uBox, uCabin, uSeats; uniform vec3 uTint; uniform vec4 uStripe; uniform float uAxles[${MAX_AXLES}]; uniform vec4 uArch; uniform vec4 uReach;
+vec3 gGlow; float gRough, gMetal, gCoat;
+float hash31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+/** Where a ray meets a cushion; -1 when it misses. */
+float cushion(vec3 o, vec3 d, vec3 c, vec3 r, out vec3 n){
+  vec3 q=(o-c)/r, e=d/r; float a=dot(e,e), b=dot(q,e), h=b*b-a*(dot(q,q)-1.); if(h<0.){ n=vec3(0.); return -1.; }
+  float t=(-b-sqrt(h))/a; n=normalize((q+e*t)/r); return t;
+}
+/** What is to be seen through the windows: seats, a driver, and out at the other side. */
+vec3 inside(vec3 o, vec3 d, vec3 worldDir, vec3 through){
+  float belt=uCabin.z, roof=uCabin.w; vec3 best=vec3(.012,.012,.014); float near=1e3; vec3 n, hitN=vec3(0.,1.,0.); vec3 cloth=vec3(0.);
+  for(int row=0;row<2;row++){
+    float z=row==0?uSeats.x:uSeats.y; if(z>90.) break;
+    for(int s=0;s<2;s++){
+      float x=(s==0?-1.:1.)*uSeats.z;
+      float t=cushion(o,d,vec3(x,belt-.16,z),vec3(.25,.4,.11),n); if(t>0.&&t<near){ near=t; hitN=n; cloth=vec3(.045,.045,.05); }
+      t=cushion(o,d,vec3(x,belt+.27,z+.03),vec3(.135,.1,.06),n); if(t>0.&&t<near){ near=t; hitN=n; cloth=vec3(.045,.045,.05); }
+      if(row==0&&(s==0||vExtra.y>.62)){
+        t=cushion(o,d,vec3(x,belt+.23,z-.14),vec3(.085,.12,.1),n); if(t>0.&&t<near){ near=t; hitN=n; cloth=vec3(.3,.19,.13); }
+        t=cushion(o,d,vec3(x,belt+.3,z-.12),vec3(.095,.075,.11),n); if(t>0.&&t<near){ near=t; hitN=n; cloth=vec3(.05,.035,.025); }
+        t=cushion(o,d,vec3(x,belt-.14,z-.17),vec3(.23,.24,.13),n); if(t>0.&&t<near){ near=t; hitN=n; cloth=mix(vec3(.05,.07,.13),vec3(.32,.3,.27),fract(vExtra.y*7.3)); }
+      }
+    }
+  }
+  if(near<1e2) return cloth*(uZenith*(.35+.65*hitN.y)+uHorizon*.35)*.9;
+  float tx=((d.x>0.?uBox.y*.42:-uBox.y*.42)-o.x)/(abs(d.x)<1e-4?1e-4:d.x);
+  float tz=((d.z>0.?uCabin.y:uCabin.x)-o.z)/(abs(d.z)<1e-4?1e-4:d.z);
+  float y=o.y+d.y*min(max(tx,0.),max(tz,0.));
+  float open=smoothstep(belt-.02,belt+.04,y)*(1.-smoothstep(roof-.1,roof-.02,y));
+  vec3 out_=mix(uHorizon*.32,skyBase(worldDir),smoothstep(-.03,.03,worldDir.y));
+  return mix(best*(uZenith+uHorizon)*.6,out_*through,open);
+}
+vec4 sideOr(sampler2D t, vec2 a, vec2 b, float top){ return mix(texture2D(t,a),texture2D(t,b),top); }
+`;
+
+const COLOUR = /* glsl */`
+{
+  gGlow=vec3(0.); gRough=vSurface.x; gMetal=vSurface.y; gCoat=0.;
+  float part=vSurface.w; vec3 paint=vPaint;
+  float brake=vState.x, on=vState.y;
+  vec3 redLight=vec3(1.,.035,.015), whiteLight=vec3(1.,.95,.86), amberLight=vec3(1.,.42,.03);
+  if(part>19.5){
+    float top=step(.5,part-20.); float L=uBox.x, W=uBox.y, H=uBox.z, z0=uBox.w; vec3 P=vP;
+    for(int i=0;i<${MAX_AXLES};i++){ if(uAxles[i]>90.) break; if(abs(P.x)>uArch.x&&distance(P.zy,vec2(uAxles[i],uArch.y))<uArch.z) discard; }
+    float u=clamp((P.z-z0)/L,.001,.999); float v=clamp(P.y/H,.004,.996);
+    vec2 sideAt=vec2(u,${f(LAYOUT.side[0])}+${f(LAYOUT.side[1])}*(1.-v)), topAt=vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-clamp(abs(P.x)/W*2.,.01,.99)));
+    float across=clamp(P.x/W,-.498,.498);
+    float isRear=step(0.,P.z-(z0+L*.5));
+    vec2 endAt=vec2(isRear>.5?.75+.5*across:.25-.5*across,${f(LAYOUT.ends[0])}+${f(LAYOUT.ends[1])}*(1.-v));
+    vec3 m=sideOr(tMaterial,sideAt,topAt,top).rgb, e=texture2D(tMaterial,endAt).rgb;
+    vec3 l=sideOr(tLamps,sideAt,topAt,top).rgb, le=texture2D(tLamps,endAt).rgb;
+    // The pictures of nose and tail reach a little way round the corners
+    float slant=(P.y-uReach.z)/(H*.09); float reach=isRear>.5?uReach.y:uReach.x-min(slant*slant*.05,uReach.x*.5)*uReach.w;
+    float fromEnd=isRear>.5?z0+L-P.z:P.z-z0; float near=smoothstep(reach+.006,reach-.006,fromEnd);
+    e=mix(vec3(1.,0.,1.),e,near); le*=near;
+    m=vec3(min(m.r,e.r),mix(m.g*e.r,e.g,1.-e.r),mix(m.b*mix(1.,e.b,e.r),e.b,1.-e.r)); l=max(l*e.r,le);
+    vec4 decal=texture2D(tDecal,endAt)*near;
+    if(top<.5){ vec4 d2=texture2D(tDecal,P.x<0.?sideAt:vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-v))); decal=mix(d2,decal,decal.a); }
+    // A stripe over bonnet, roof and boot
+    float band=uStripe.w*smoothstep(.008,.0,abs(abs(P.x)-.2)-.105)*max(top,near*step(.3*H,P.y));
+    paint=mix(paint,uStripe.rgb,band);
+    paint=mix(paint,decal.rgb/max(decal.a,.02),decal.a*step(.5,m.r));
+    float bare=1.-smoothstep(.3,.7,m.r);
+    vec3 trim=vec3(m.b*m.b*.62+.008); float chrome=smoothstep(.45,.75,m.b);
+    diffuseColor.rgb=mix(paint*m.b,trim,1.-m.r);
+    float plate=decal.a*(1.-m.r); diffuseColor.rgb=mix(diffuseColor.rgb,decal.rgb,plate);
+    float lens=max(l.r,max(l.g,l.b)); float gloss=smoothstep(.28,.34,m.b)*smoothstep(.5,.42,m.b);
+    float flat_=smoothstep(.0,.35,vPaint.r+vPaint.g+vPaint.b);
+    gRough=mix(.42,mix(mix(.6,.1,gloss),.18,chrome),1.-m.r); gMetal=mix(.32*flat_,chrome,1.-m.r); gCoat=m.r*(1.-m.g);
+    // Lamps: coloured lenses, lit from behind
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.006,.006),l.r*.9*step(.12,l.r)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.7),l.g*.85); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.17,.02),l.b*.9*step(.12,l.b));
+    if(lens>.1){ gRough=.08; gMetal=mix(gMetal,.6,l.g*.6); gCoat=1.; }
+    float blink=P.x>0.?vState.w:vState.z;
+    gGlow+=redLight*l.r*l.r*(on*1.15+brake*8.)+whiteLight*l.g*l.g*(on*15.+.45)+amberLight*l.b*l.b*blink*9.;
+    // Windows
+    if(m.g>.02){
+      vec3 d=normalize(vEye); vec3 w=normalize(vWorld-cameraPosition);
+      vec3 seen=inside(P,d,w,uTint)*uTint;
+      gGlow=mix(gGlow,seen,m.g); diffuseColor.rgb=mix(diffuseColor.rgb,uTint*.012,m.g); gRough=mix(gRough,.03,m.g); gMetal*=1.-m.g; gCoat=mix(gCoat,1.,m.g);
+    }
+  } else {
+    diffuseColor.rgb=vColour; gCoat=0.;
+    if(part>6.5&&part<7.5){ diffuseColor.rgb=paint; gRough=.42; gMetal=.32; gCoat=1.; }
+    else if(part>.5&&part<8.5){
+      float t=uTime; vec3 light=vColour*vColour; float k=0.;
+      if(part<1.5){ light=redLight; k=on*1.15+brake*8.; }
+      else if(part<2.5){ light=whiteLight; k=on*15.+.4; }
+      else if(part<3.5){ light=amberLight; k=vState.z*9.; }
+      else if(part<4.5){ light=amberLight; k=vState.w*9.; }
+      else { float c=fract(t*1.55+(part>5.5?.5:0.)); k=vExtra.x*step(c,.42)*step(.35,fract(c*9.))*16.; light=part>5.5?vec3(.05,.16,1.):vec3(1.,.03,.02); }
+      gGlow=light*k; gRough=.12; gCoat=1.;
+    } else if(part>8.5) gGlow=vColour*(.25+1.6*uNight);
+    else if(vSurface.z!=0.) gGlow=vColour*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);
+  }
+}`;
+
+/** Uniforms that belong to one kind of car, or to one car. */
+export function bodyUniforms(lines: Lines, sheets: BodySheets) {
+  const { body } = lines;
+  const { shape } = body;
+  const [cowl, brow, , deck] = shape.cabin;
+  const axles = Array.from({ length: MAX_AXLES }, (_, i) => (body.axles[i] && body.axles[i].z < body.z1 ? body.axles[i].z : 99));
+  const car = body.z1 - body.z0 < 7;
+  const seat = car ? lines.z(brow) + 0.32 : lines.z(Math.max(brow, 0.05)) + 0.5;
+  const second = seat + 0.86;
+  const hasSecond = car && !shape.bed && shape.windows.length > 1 && lines.z(deck) - second > 0.35;
+  return {
+    tMaterial: { value: sheets.material },
+    tLamps: { value: sheets.lamps },
+    tDecal: { value: sheets.decal },
+    uBox: { value: new Vector4(body.z1 - body.z0, body.width, body.height, body.z0) },
+    uCabin: { value: new Vector4(lines.z(cowl), lines.z(deck), lines.belt((brow + deck) / 2), lines.top(Math.min(0.9, brow + 0.08))) },
+    uSeats: { value: new Vector4(seat, hasSecond ? second : 99, body.width * 0.195, 0) },
+    uAxles: { value: axles },
+    uArch: { value: new Vector4(body.width / 2 - body.wheelWidth - 0.12, body.wheelRadius, lines.arch, 0) },
+    uReach: { value: new Vector4(shape.headWrap + (car ? 0 : 0.15), Math.max(shape.tailWrap, 0.12), shape.headAt * body.height, car ? 1 : 0) },
+    uTint: { value: new Color(0.34, 0.38, 0.38) },
+    uStripe: { value: new Vector4(1, 1, 1, 0) }
+  } satisfies Record<string, IUniform>;
+}
+
+export type BodyUniforms = ReturnType<typeof bodyUniforms>;
+
+/** Paint, glass, lamps and trim of a vehicle. Works for one car or for many at once. */
+export function vehicleMaterial(uniforms: BodyUniforms) {
+  return lit(new MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.03, roughness: 0.4, metalness: 0 }), {
+    key: 'vehicle',
+    uniforms,
+    vertexPars: `attribute vec4 aSurface; attribute vec3 aColour, aPaint; attribute vec4 aState; attribute vec2 aExtra;
+      varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra;`,
+    vertex: /* glsl */`
+      vP=position; vColour=aColour; vSurface=aSurface; vPaint=aPaint; vState=aState; vExtra=aExtra;
+      { mat4 M=modelMatrix*instanceMatrix; vEye=((M*vec4(position,1.)).xyz-cameraPosition)*mat3(M); }`,
+    fragmentPars: PARS,
+    color: COLOUR,
+    surface: 'roughnessFactor=clamp(gRough,.02,1.); metalnessFactor=gMetal;',
+    physical: 'material.clearcoat=gCoat;',
+    emissive: 'totalEmissiveRadiance+=gGlow;'
+  });
+}
+

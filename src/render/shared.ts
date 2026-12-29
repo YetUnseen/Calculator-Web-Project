@@ -48,6 +48,8 @@ export interface Patch {
   normal?: string;
   /** May add to `totalEmissiveRadiance`. */
   emissive?: string;
+  /** Runs once `material` is known, before any light reaches it. */
+  physical?: string;
   /** Runs after all light has been added to `reflectedLight`. */
   lit?: string;
   /** Runs last, on `gl_FragColor`, before the haze. */
@@ -110,6 +112,7 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${patch.surface ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${patch.normal ?? ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${patch.emissive ?? ''}`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${patch.physical ?? ''}`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${patch.lit ?? ''}`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.final ?? ''}`)
       .replace('#include <fog_fragment>', fog ? 'gl_FragColor.rgb=aerial(gl_FragColor.rgb,vWorld);' : '');
