@@ -136,7 +136,10 @@ export class View {
 
   private pixelRatio() {
     const { pixelRatio } = this.quality.tier;
-    return pixelRatio < 1 ? pixelRatio : Math.min(window.devicePixelRatio || 1, pixelRatio);
+    const screen = window.devicePixelRatio || 1;
+    // The garage is a small room, so even the lowest quality can afford to show the car sharply
+    if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, 1.5));
+    return pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio);
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
@@ -209,6 +212,7 @@ export class View {
       post.setLook(this.world.look);
       this.snap = true;
     }
+    if (this.width && this.renderer.getPixelRatio() !== this.pixelRatio()) this.resize(this.width, this.height, this.lift);
   }
 
   /** Puts a car in the garage. It is not the one on the road until `setCar()`. */

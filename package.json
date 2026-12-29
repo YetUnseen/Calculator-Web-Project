@@ -1,6 +1,6 @@
 {
   "name": "highway-drive-web",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Highway Drive, web edition. The built files in dist/ are committed, so playing or deploying needs no install.",
   "type": "module",

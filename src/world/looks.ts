@@ -61,7 +61,7 @@ export const LOOKS: readonly Look[] = [
     // Night
     sunHeight: 34, sunTurn: 34, sunColor: [0.55, 0.7, 1], sunPower: 0.55, sunDisc: 0.7, halo: [0.03, 0.045, 0.08],
     zenith: [0.006, 0.012, 0.034], horizon: [0.034, 0.05, 0.092], glow: [0.04, 0.034, 0.04], glowAmount: 0.4, skyFall: 3.6,
-    ground: [0.03, 0.028, 0.03], ambient: 1.6,
+    ground: [0.03, 0.028, 0.03], ambient: 2.3,
     sight: 3600, mist: 0.35,
     cloudCover: 0.24, cloudDensity: 0.8, cloudLight: [0.12, 0.15, 0.22], cloudShade: [0.018, 0.026, 0.05], stars: 1,
     exposure: 1.55, saturation: 1.05, contrast: 1.05, bloom: 0.85
@@ -77,9 +77,9 @@ export const LOOKS: readonly Look[] = [
   },
   {
     // Night rain
-    sunHeight: 50, sunTurn: 30, sunColor: [0.5, 0.65, 1], sunPower: 0.16, sunDisc: 0, halo: [0, 0, 0],
+    sunHeight: 50, sunTurn: 30, sunColor: [0.5, 0.65, 1], sunPower: 0.35, sunDisc: 0, halo: [0, 0, 0],
     zenith: [0.014, 0.02, 0.036], horizon: [0.058, 0.068, 0.092], glow: [0.032, 0.027, 0.027], glowAmount: 0.4, skyFall: 2.4,
-    ground: [0.022, 0.022, 0.026], ambient: 1.8,
+    ground: [0.03, 0.03, 0.036], ambient: 3,
     sight: 900, mist: 1.4,
     cloudCover: 0.94, cloudDensity: 1.4, cloudLight: [0.045, 0.052, 0.072], cloudShade: [0.016, 0.02, 0.032], stars: 0,
     exposure: 1.6, saturation: 1.05, contrast: 1.06, bloom: 1.0

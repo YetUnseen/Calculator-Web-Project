@@ -46,7 +46,7 @@ const FLOOR_SHADER = {
       float bay=abs(mod(vP.x+2.5,5.)-0.); bay=min(bay,5.-bay);
       float paint=line(bay,0.,.055)*step(abs(vP.z),3.4);
       paint=max(paint,line(abs(vP.z),3.4,.055)*step(abs(vP.x),2.5));
-      paint*=smoothstep(.18,.5,wear);
+      paint*=mix(.6,1.,smoothstep(.15,.55,wear));
       base=mix(base,vec3(.62,.6,.54),paint*.85);
       // Pools of light below the tubes
       float light=.05;
@@ -57,10 +57,10 @@ const FLOOR_SHADER = {
       // What the polish mirrors, blurred by the finish
       vec3 eye=normalize(cameraPosition-vP); float f=.045+.7*pow(1.-max(eye.y,0.),4.);
       vec2 uv=vUv.xy/vUv.w; float turn=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;
-      float spread=.0035+.009*wear; vec3 seen=vec3(0.);
-      for(int i=0;i<12;i++){ float r=sqrt((float(i)+.5)/12.)*spread, a=turn+float(i)*2.4;
-        seen+=min(texture2D(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r).rgb,vec3(6.)); }
-      c+=seen/12.*f*mix(1.,.55,wear)*(1.-paint*.5);
+      float spread=.008+.014*wear; vec3 seen=vec3(0.);
+      for(int i=0;i<20;i++){ float r=sqrt((float(i)+.5)/20.)*spread, a=turn+float(i)*2.4;
+        seen+=min(texture2D(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r).rgb,vec3(2.4)); }
+      c+=seen/20.*f*mix(1.,.55,wear)*(1.-paint*.5);
       gl_FragColor=vec4(c,1.); ${SAFE_GLSL}
     }`
 };
