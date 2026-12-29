@@ -11,6 +11,7 @@ import { Forest } from './Forest';
 import { Land } from './Land';
 import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
 import { RoadNetwork, type Strand } from './RoadNetwork';
+import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
 import { Water } from './Water';
 import { propMaterial, roadMaterial } from './materials';
@@ -36,6 +37,7 @@ export class World {
   look: Look = LOOKS[0];
   private readonly water = new Water();
   private readonly chunks = new Map<string, RoadChunk>();
+  private readonly roadsides = new Map<string, Roadside>();
   private readonly blocks = new Map<string, CityBlock>();
   private readonly materials: ChunkMaterials & CityMaterials;
   private readonly lamps: Lamp[] = [];
@@ -82,6 +84,8 @@ export class World {
     this.chunks.clear();
     for (const block of this.blocks.values()) block.dispose();
     this.blocks.clear();
+    for (const roadside of this.roadsides.values()) roadside.dispose();
+    this.roadsides.clear();
     this.land.reset();
     this.terrain.reset();
     this.forest.reset();
@@ -133,6 +137,8 @@ export class World {
       if (parentPart) continue;
       chunk.dispose();
       chunks.delete(key);
+      this.roadsides.get(key)?.dispose();
+      this.roadsides.delete(key);
       const block = this.blocks.get(key);
       if (block) {
         this.blocks.delete(key);
@@ -145,6 +151,9 @@ export class World {
       const chunk = new RoadChunk(strand, from, to, this.materials);
       chunks.set(key, chunk);
       this.group.add(chunk.group);
+      const roadside = new Roadside(strand, from, to, this.materials);
+      this.roadsides.set(key, roadside);
+      this.group.add(roadside.group);
       const { city, urban } = strand.row((from + to) / 2);
       if (!city || urban < 0.9) continue;
       const block = new CityBlock(strand, from, city, this.materials);
