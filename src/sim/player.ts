@@ -280,7 +280,7 @@ export class HighwayPlayer {
   }
 
   reset() {
-    this.s = 0;
+    this.s = this.route.startS ?? 0;
     this.d = 1.85; // Start centered in Lane 2
     this.speed = 0; // along the car, m/s
     this.accel = 0;

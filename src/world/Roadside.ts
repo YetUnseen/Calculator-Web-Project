@@ -63,6 +63,7 @@ export class Roadside {
         const row = strand.row(s);
         if (row.tunnel || row.urban > 0 || row.zone !== 'highway' || route.isNearInterchange(s, 520, 420) || route.getHighwayTunnelAt(s + 60) || route.getHighwayTunnelAt(s - 60)) return;
         const side = hash01(k * 9.1) < 0.7 ? 1 : -1;
+        if (route.map && [-6, 0, 6].some((k) => { const p = strand.path.point(s + k, side > 0 ? 21 : -38, 0, { x: 0, y: 0, z: 0 }); return route.map!.occupied(p.x, p.z, s, 5) || route.map!.bridgeAt(s); })) return;
         this.billboard(s, side > 0 ? 21 : -38, SIGNS.ad(hash01(k * 3.3 + 0.7) * SIGNS.ads));
       });
     }

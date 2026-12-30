@@ -322,7 +322,9 @@ export class Forest {
       if (random() > this.tier.trees) continue;
       land.ground(x, z, samples, 0, ground);
       const { biome, offRoad, height, urban } = ground;
-      if (offRoad < 11 || height < SEA_LEVEL + 2 || (urban > 0.05 && offRoad < 130)) continue;
+      if (offRoad < 11 || height < SEA_LEVEL + 2 || (!land.map && urban > 0.05 && offRoad < 130)) continue;
+      if (land.map && (chance > land.map.trees(x, z) * 0.9 + 0.035 || land.map.occupied(x, z, ground.s, 1.2))) continue;
+      if (land.map && ground.d > -50 && ground.d < 34 && ((ground.d > -36 && ground.d < 20 && land.map.bridgeAt(ground.s)) || land.map.sideRoad(ground.s, ground.d > 0 ? 1 : -1))) continue;
       let kind = 0;
       for (let b = 1, r = random() - biome[0]; b < 4 && r > 0; b++) {
         kind = b;
@@ -330,7 +332,7 @@ export class Forest {
       }
       const woods = fbm(x * 0.0062, z * 0.0062, 3, 91) + 0.5;
       const density = DENSITY[kind] * smoothstep(0.3, 0.68, woods + (kind === 3 ? 0.22 : 0)) + 0.1;
-      if (chance > density * (kind === 2 ? 1 : smoothstep(9, 30, offRoad) * 0.75 + 0.25)) continue;
+      if (!land.map && chance > density * (kind === 2 ? 1 : smoothstep(9, 30, offRoad) * 0.75 + 0.25)) continue;
       land.ground(x + 2, z + 2, samples, 0, slope);
       const steep = Math.abs(slope.height - height) / 2.8;
       if (steep > 0.75 || height > 330) continue;
@@ -497,7 +499,7 @@ export class Forest {
       const row = strand.row(s);
       const right = random() < 0.62;
       const out1 = 1.3 + random() * random() * 21;
-      if (row.urban > 0 || row.tunnel || (right ? !row.railRight : !row.railLeft && !row.opposing)) continue;
+      if (row.urban > 0 || row.tunnel || row.bridge || (right ? !row.railRight : !row.railLeft && !row.opposing)) continue;
       const d = right ? row.right + out1 : (row.opposing ? -25.9 : row.left) - out1;
       strand.path.point(s, d, 0, p);
       this.land.ground(p.x, p.z, samples, 0, this.ground);

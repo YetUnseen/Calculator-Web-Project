@@ -25,7 +25,6 @@ import { SkidMarks } from './SkidMarks';
 import { bakeTextures } from './textures';
 
 const RADAR_FLASH_SECONDS = 0.32;
-const START_S = 0;
 
 export interface DrawOptions {
   cameraMode: number;
@@ -100,7 +99,7 @@ export class View {
     yield;
     this.world.setWeather(0, this.weather, true);
     yield;
-    yield* this.world.prepare(START_S);
+    yield* this.world.prepare(this.route.startS);
     this.fleet = new Fleet(scene, 26, tier.surfaceSize >= 512 ? 1024 : 512);
     for (const type of TrafficView.types) {
       this.fleet.get(type);

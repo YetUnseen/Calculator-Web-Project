@@ -1,0 +1,529 @@
+import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
+import { hash01 } from '../core/math';
+import { Builder, type Point2 } from '../render/Builder';
+import { BLOCK_LENGTH, BuildingKind, SEA_Y, SIDE_ROAD, type Building, type D100Map } from '../sim/d100';
+import { BANDS, FLATS, GLASS, PLAIN, STONE, STUCCO } from './City';
+import type { IstanbulSigns } from './istanbulSigns';
+import type { Ground, Land } from './Land';
+import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
+import { randomFrom } from './noise';
+import { SignBuilder, type SignCell } from './signs';
+
+const STEEL = { color: 0x8d949a, rough: 0.45, metal: 0.8 };
+const CONCRETE = { color: 0xa19d94, rough: 0.9, grain: 1 };
+const ASPHALT = { color: 0x35363a, rough: 0.95, grain: 0.6 };
+const STONE_PALE = { color: 0xcfc7b6, rough: 0.85, grain: 1 };
+const LEAD = { color: 0x6f7a80, rough: 0.45, metal: 0.55 };
+
+/** The colours that flats in Istanbul are painted in. */
+const HOUSES = [0xe9dcc3, 0xe2c9a6, 0xd9b48f, 0xe8e4da, 0xd8a58a, 0xc9d2cf, 0xe6d6a8, 0xcfa98c, 0xf0ebe0, 0xc7b59d, 0xb9c4c9, 0xdcc0b0];
+const TILES = [0x8a4a36, 0x7b4232, 0x935442, 0x6f4538];
+const WALLS: Record<BuildingKind, { walls: number[]; colors: number[] }> = {
+  [BuildingKind.HOME]: { walls: [FLATS, FLATS, FLATS, FLATS, FLATS, STUCCO, STONE], colors: HOUSES },
+  [BuildingKind.SHOP]: { walls: [GLASS, BANDS, STONE, GLASS], colors: [0x7c9fb5, 0x8aa5b0, 0xa9adb0, 0xc6c0b4, 0x5f87a0] },
+  [BuildingKind.WORKS]: { walls: [BANDS, PLAIN, BANDS], colors: [0xc3c6c6, 0xaeb4b8, 0xd4d0c4, 0x8f9aa3, 0xb7a58f] },
+  [BuildingKind.MOSQUE]: { walls: [STONE], colors: [0xcfc7b6] },
+  [BuildingKind.PUBLIC]: { walls: [STUCCO, STONE, BANDS], colors: [0xe4d3a4, 0xd9c7b0, 0xc4cbd0, 0xe0dacb] }
+};
+const TOWER_WALLS = { walls: [GLASS, BANDS, STONE], colors: [0x6f9ab8, 0x86a9b8, 0x5f86a3, 0xa9b9bd, 0xc2c4c0] };
+/** Tall blocks of flats, as in every newer part of the city. */
+const FLAT_WALLS = { walls: [FLATS, FLATS, STUCCO, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
+/** The two tallest masts of the city are drawn as what they are. */
+const CAMLICA = 355, MASTS = 230;
+
+export interface RealMaterials {
+  facade: Material;
+  prop: Material;
+}
+
+/** Collects boxes with windows into one mesh. */
+class Facades {
+  private readonly matrices: Matrix4[] = [];
+  private readonly walls: number[] = [];
+  private readonly paints: number[] = [];
+  private static readonly unit = new BoxGeometry(1, 1, 1);
+
+  add(x: number, y: number, z: number, turn: number, w: number, h: number, d: number, kind: number, color: number, seed: number, busy: number, base: number) {
+    this.matrices.push(new Matrix4().compose(new Vector3(x, y + h / 2, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(w, h, d)));
+    this.walls.push(kind, seed, busy, base);
+    const c = new Color(color);
+    this.paints.push(c.r, c.g, c.b);
+  }
+
+  build(material: Material) {
+    if (!this.matrices.length) return null;
+    const mesh = new InstancedMesh(Facades.unit.clone(), material, this.matrices.length);
+    this.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+    mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
+    mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
+    mesh.computeBoundingSphere();
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+const UP = new Vector3(0, 1, 0);
+type Point = [number, number, number];
+
+/** A straight beam from `p` to `q`, `width` across and `thick` deep, whose top runs through both points. */
+function slab(b: Builder, p: Point, q: Point, width: number, thick: number) {
+  const dx = q[0] - p[0], dz = q[2] - p[2];
+  const length = Math.hypot(dx, dz) || 1;
+  const ox = (-dz / length) * width / 2, oz = (dx / length) * width / 2;
+  const at = ([x, y, z]: Point, side: number, down: number): Point => [x + ox * side, y - down, z + oz * side];
+  const [a, c, d, e] = [at(p, 1, 0), at(q, 1, 0), at(q, -1, 0), at(p, -1, 0)];
+  const [f, g, h, i] = [at(p, 1, thick), at(q, 1, thick), at(q, -1, thick), at(p, -1, thick)];
+  b.face(a, c, d, e);
+  b.face(i, h, g, f);
+  b.face(f, g, c, a);
+  b.face(h, i, e, d);
+  b.face(i, f, a, e);
+  b.face(g, h, d, c);
+}
+
+function drawMosque(b: Builder, { w, d, h }: Building, seed: number) {
+  const size = Math.min(w, d);
+  const wall = h * 0.62;
+  const r = size * 0.4;
+  b.use(STONE_PALE).at(0, wall / 2 - 1.5, 0, () => b.box(w, wall + 3, d, 0.2));
+  b.at(0, wall, 0, () => b.box(w * 1.03, 0.5, d * 1.03, 0.1));
+  const dome = (radius: number, drum: number) => {
+    b.use(STONE_PALE).lathe([[radius * 1.04, 0], [radius * 1.04, drum]], 20, true);
+    b.use(LEAD).lathe(Array.from({ length: 9 }, (_, k): Point2 => {
+      const t = (k / 8) * Math.PI / 2;
+      return [Math.cos(t) * radius, drum + Math.sin(t) * radius * 0.86];
+    }), 20);
+  };
+  b.at(0, wall, 0, () => {
+    dome(r, size * 0.13);
+    b.use({ color: 0xd8b04a, rough: 0.3, metal: 0.9 }).at(0, size * 0.13 + r * 0.84, 0, () => b.post(0.12, 0.04, 2.2, 6));
+  });
+  if (size > 15) {
+    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.at(x * w * 0.38, wall, z * d * 0.38, () => dome(size * 0.1, size * 0.04));
+  }
+  // Pointed windows that glow in the evening
+  b.use({ color: 0xffdf9e, rough: 0.4, glow: -1.6 });
+  for (const side of [-1, 1]) {
+    for (let k = -2; k <= 2; k++) {
+      b.at(k * w * 0.17, wall * 0.6, side * (d / 2 + 0.02), () => b.box(w * 0.055, wall * 0.36, 0.06));
+      b.at(side * (w / 2 + 0.02), wall * 0.6, k * d * 0.17, () => b.box(0.06, wall * 0.36, d * 0.055));
+    }
+  }
+  const count = size > 34 ? 4 : size > 20 ? 2 : 1;
+  const tall = Math.min(62, 17 + size * 1.05 + seed * 5);
+  const corners = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+  for (let k = 0; k < count; k++) {
+    const thick = Math.min(1.7, 0.75 + size * 0.02);
+    b.at(corners[k][0] * (w / 2 + thick * 0.6), 0, corners[k][1] * (d / 2 + thick * 0.6), () => {
+      b.use(STONE_PALE).at(0, -1.5, 0, () => b.box(thick * 2.5, tall * 0.2 + 3, thick * 2.5, 0.1));
+      b.lathe([[thick, tall * 0.1], [thick * 0.86, tall * 0.66], [thick * 1.7, tall * 0.7], [thick * 1.7, tall * 0.72], [thick * 0.76, tall * 0.72], [thick * 0.7, tall * 0.87]], 14, true);
+      b.use(LEAD).lathe([[thick * 0.92, tall * 0.87], [0, tall]], 14, true);
+      b.use({ color: 0xbfe6d0, rough: 0.4, glow: -3 }).at(0, tall * 0.735, 0, () => b.lathe([[thick * 1.72, 0], [thick * 1.72, 0.16]], 14, true));
+    });
+  }
+}
+
+/** The buildings, bridges and signs along one stretch of the real road. */
+export class IstanbulBlock {
+  readonly group = new Group();
+  readonly trees = [];
+  private readonly props = new Builder();
+  private readonly boards = new SignBuilder();
+  private readonly origin = new Vector3();
+  private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
+
+  constructor(
+    private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, signs: IstanbulSigns,
+    private readonly from: number, private readonly to: number, materials: RealMaterials
+  ) {
+    const middle = strand.path.frame((from + to) / 2);
+    this.origin.set(middle.x, 0, middle.z);
+    this.group.position.copy(this.origin);
+    const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
+    const random = randomFrom(block * 7919 + 17);
+    const facades = new Facades();
+    for (const building of map.buildings(block)) this.building(facades, building, random);
+    const mesh = facades.build(materials.facade);
+    if (mesh) this.group.add(mesh);
+
+    this.ownBridge();
+    this.sideRoad(1);
+    this.sideRoad(-1);
+    for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
+    map.places.forEach((place, i) => {
+      this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
+      this.when(place.s - 30, (s) => this.nameBoard(s, signs.name(i)));
+      this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
+    });
+
+    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true);
+    if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false);
+  }
+
+  private addMesh(mesh: Mesh, casts: boolean) {
+    mesh.castShadow = casts;
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  private when(s: number, draw: (s: number) => void) {
+    if (s >= this.from && s < this.to) draw(s);
+  }
+
+  private height(x: number, z: number) {
+    return this.land.ground(x, z, this.land.near(x, z, 1), 0, this.ground).height;
+  }
+
+  private building(facades: Facades, building: Building, random: () => number) {
+    const { x, z, turn, w, d, h, kind } = building;
+    const y = this.height(x, z);
+    if (y < SEA_Y - 0.4) return;
+    const px = x - this.origin.x, pz = z - this.origin.z;
+    const seed = random(), pick = random(), shade = random();
+    if (kind === BuildingKind.MOSQUE) {
+      this.props.at(px, y, pz, (b) => drawMosque(b, building, seed), 0, turn);
+      return;
+    }
+    const { walls, colors } = h <= 42 || kind === BuildingKind.WORKS ? WALLS[kind] : kind === BuildingKind.HOME ? FLAT_WALLS : TOWER_WALLS;
+    const wall = walls[Math.floor(pick * walls.length)];
+    const below = 3.5;
+    facades.add(px, y - below, pz, turn, w, h + below, d, wall, colors[Math.floor(shade * colors.length)], seed, 0.2 + random() * 0.3, -below);
+    if (kind === BuildingKind.HOME && h < 34 && w * d < 620 && random() < 0.72) this.roof(px, y + h, pz, turn, w, d, TILES[Math.floor(random() * TILES.length)]);
+    else if (w * d > 90) {
+      // Lift housings and tanks on the flat roofs
+      const c = Math.cos(turn), n = Math.sin(turn);
+      const ax = (random() - 0.5) * w * 0.5, az = (random() - 0.5) * d * 0.5;
+      const size = 2.4 + random() * 2.6;
+      facades.add(px + ax * c + az * n, y + h, pz - ax * n + az * c, turn, size, 1.6 + random() * 1.8, size * 0.8, PLAIN, 0x8d8b86, seed, 0, 60);
+    }
+  }
+
+  /** A roof of red tiles that slopes to all four sides. */
+  private roof(x: number, y: number, z: number, turn: number, w: number, d: number, color: number) {
+    const long = w > d;
+    const a = (long ? w : d) / 2 + 0.5, c = (long ? d : w) / 2 + 0.5;
+    const rise = Math.min(3.4, c * 0.42), ridge = Math.max(0, a - c);
+    this.props.use({ color, rough: 0.85, grain: 0.7 }).at(x, y, z, (b) => {
+      b.face([-a, 0, c], [a, 0, c], [ridge, rise, 0], [-ridge, rise, 0]);
+      b.face([a, 0, -c], [-a, 0, -c], [-ridge, rise, 0], [ridge, rise, 0]);
+      b.face([a, 0, c], [a, 0, -c], [ridge, rise, 0], [ridge, rise, 0]);
+      b.face([-a, 0, -c], [-a, 0, c], [-ridge, rise, 0], [-ridge, rise, 0]);
+    }, 0, long ? turn : turn + Math.PI / 2);
+  }
+
+  private place(s: number, d: number, up: number): Point {
+    const p = this.strand.path.point(s, d, up, { x: 0, y: 0, z: 0 });
+    return [p.x - this.origin.x, p.y, p.z - this.origin.z];
+  }
+
+  /** The street along the D-100 that its shops and flats open on to. */
+  private sideRoad(side: 1 | -1) {
+    const { map, props: b } = this;
+    const [near, far] = SIDE_ROAD[side];
+    const STEP = 6;
+    const at = (s: number, d: number, up: number): Point => {
+      const [x, , z] = this.place(s, d, 0);
+      return [x, this.height(x + this.origin.x, z + this.origin.z) + up, z];
+    };
+    for (let s = this.from; s < this.to - 0.01; s += STEP) {
+      if (!map.sideRoad(s + STEP / 2, side)) continue;
+      const [a, c] = side > 0 ? [near, far] : [far, near];
+      const band = (d0: number, d1: number, up: number) => b.face(at(s, d0, up), at(s, d1, up), at(s + STEP, d1, up), at(s + STEP, d0, up));
+      b.use(ASPHALT);
+      band(a, c, 0.16);
+      // Pavements on both sides
+      b.use(CONCRETE);
+      band(a - 1.8, a, 0.3);
+      band(c, c + 1.8, 0.3);
+      b.use({ color: 0x8b8880, rough: 0.9 });
+      b.face(at(s, a, 0.3), at(s, a, 0.1), at(s + STEP, a, 0.1), at(s + STEP, a, 0.3));
+      b.face(at(s, c, 0.1), at(s, c, 0.3), at(s + STEP, c, 0.3), at(s + STEP, c, 0.1));
+      if (Math.round(s / STEP) % 2 === 0) {
+        const middle = (a + c) / 2;
+        b.use({ color: 0xd8d8d2, rough: 0.7 });
+        b.face(at(s, middle - 0.06, 0.18), at(s, middle + 0.06, 0.18), at(s + 3, middle + 0.06, 0.18), at(s + 3, middle - 0.06, 0.18));
+      }
+    }
+  }
+
+  /** What holds the road up where it is a bridge itself. */
+  private ownBridge() {
+    const { strand, map, props: b } = this;
+    const STEP = 6;
+    const rows: number[] = [];
+    const flush = () => {
+      if (rows.length > 1) {
+        const outline: Point2[] = [[-27.2, 0.9], [-27.2, -1.1], [-21, -2.6], [4, -2.6], [11.6, -1.1], [11.6, 0.9]];
+        const list = [...rows];
+        b.use(CONCRETE).sweep(outline, list.length, (i, x, y) => this.place(list[i], x, y));
+        b.sweep([...outline].reverse(), list.length, (i, x, y) => this.place(list[i], x + (x < -10 ? 0.35 : -0.35) * (y > 0 ? 1 : 0), y));
+      }
+      rows.length = 0;
+    };
+    for (let s = this.from; s <= this.to + 0.01; s += STEP) {
+      if (map.bridgeAt(s)) rows.push(s);
+      else flush();
+    }
+    flush();
+    const [a, z] = map.meta.bosphorus;
+    for (let s = Math.ceil(this.from / 48) * 48; s < this.to; s += 48) {
+      if (!map.bridgeAt(s) || (s > a + 10 && s < z - 10)) continue;
+      const f = strand.path.frame(s);
+      for (const d of [-20, 3]) {
+        const p = strand.path.point(s, d, -2.4, { x: 0, y: 0, z: 0 });
+        const foot = Math.max(this.height(p.x, p.z), SEA_Y - 4) - 1.5;
+        if (p.y - foot < 3) continue;
+        b.use(CONCRETE).at(p.x - this.origin.x, (p.y + foot) / 2, p.z - this.origin.z, () => b.box(5.4, p.y - foot, 2.2, 0.25), 0, -f.heading);
+      }
+    }
+  }
+
+  /** A street or footbridge across the road. */
+  private overpass(s: number, turn: number, width: number) {
+    const { props: b } = this;
+    const foot = width < 5;
+    const up = foot ? 5.7 : 6.5;
+    const skew = Math.tan(turn);
+    const at = (d: number, y: number): Point => this.place(s + (d - MEDIAN_D) * skew, d, y);
+    const left = OPPOSING_OUTER - 3.2, right = 14.2;
+    const thick = foot ? 0.5 : 1.25;
+    const level = Math.max(at(left, 0)[1], at(right, 0)[1], at(MEDIAN_D, 0)[1]) + up;
+    const high = (d: number, y = level): Point => { const p = at(d, 0); return [p[0], y, p[2]]; };
+    const a = high(left), z = high(right);
+    b.use(foot ? { color: 0x6d7f8c, rough: 0.5, metal: 0.5 } : CONCRETE);
+    slab(b, a, z, width, thick);
+    const rails = (p: Point, q: Point) => {
+      const dx = q[0] - p[0], dz = q[2] - p[2], length = Math.hypot(dx, dz);
+      const ox = (-dz / length) * (width / 2 - 0.12), oz = (dx / length) * (width / 2 - 0.12);
+      for (const side of [-1, 1]) {
+        const P: Point = [p[0] + ox * side, p[1], p[2] + oz * side], Q: Point = [q[0] + ox * side, q[1], q[2] + oz * side];
+        if (foot) {
+          b.use(STEEL);
+          for (const y of [0.55, 1.15]) b.bar([P[0], P[1] + y, P[2]], [Q[0], Q[1] + y, Q[2]], 0.05, 5);
+          const posts = Math.max(1, Math.round(length / 2.4));
+          for (let k = 0; k <= posts; k++) {
+            const t = k / posts;
+            const x = P[0] + (Q[0] - P[0]) * t, y = P[1] + (Q[1] - P[1]) * t, w = P[2] + (Q[2] - P[2]) * t;
+            b.bar([x, y - 0.1, w], [x, y + 1.15, w], 0.035, 4);
+          }
+        } else {
+          b.use(CONCRETE);
+          slab(b, [P[0], P[1] + 0.95, P[2]], [Q[0], Q[1] + 0.95, Q[2]], 0.28, 1.7);
+        }
+      }
+    };
+    rails(a, z);
+    if (!foot) {
+      b.use(ASPHALT);
+      slab(b, [a[0], a[1] + 0.03, a[2]], [z[0], z[1] + 0.03, z[2]], width - 0.7, 0.03);
+    }
+    // Piers beside the road and in its middle
+    b.use(CONCRETE);
+    for (const d of [left + 0.8, MEDIAN_D, right - 0.8]) {
+      const p = at(d, -1);
+      const top = level - thick;
+      const across = foot ? [0] : Array.from({ length: Math.max(2, Math.round(width / 6)) }, (_, k, n = Math.max(2, Math.round(width / 6))) => ((k + 0.5) / n - 0.5) * width * 0.86);
+      const heading = this.strand.route.getHeading(s);
+      for (const along of across) b.at(p[0] + Math.sin(heading) * along, p[1], p[2] - Math.cos(heading) * along, () => b.post(foot ? 0.32 : 0.5, foot ? 0.32 : 0.5, top - p[1], 12));
+    }
+    // Down to the ground at both ends
+    for (const [end, away] of [[left, -1], [right, 1]]) {
+      const start = high(end);
+      if (foot) {
+        // Stairs turn along the road
+        const heading = this.strand.route.getHeading(s);
+        const run = 11.5;
+        const x = start[0] + Math.sin(heading) * run, w = start[2] - Math.cos(heading) * run;
+        const bottom = this.height(x + this.origin.x, w + this.origin.z) + 0.1;
+        const foot0: Point = [x, bottom, w];
+        b.use({ color: 0x7d8488, rough: 0.7, metal: 0.2 });
+        slab(b, start, foot0, width * 0.85, 0.35);
+        rails(start, foot0);
+        // And a glazed lift
+        const lift = at(end + away * 2.6, 0);
+        b.use({ color: 0x7fa3b5, rough: 0.15, metal: 0.3 }).at(lift[0], (level + 3 + lift[1]) / 2 - 0.5, lift[2], () => b.box(2.2, level + 4 - lift[1], 2.2, 0.08), 0, -heading);
+      } else {
+        const outer = at(end + away * 34, 0);
+        const bottom = Math.min(level, this.height(outer[0] + this.origin.x, outer[2] + this.origin.z) + 0.15);
+        const far: Point = [outer[0], bottom, outer[2]];
+        b.use(CONCRETE);
+        slab(b, start, far, width, 1.1);
+        b.use(ASPHALT);
+        slab(b, [start[0], start[1] + 0.03, start[2]], [far[0], far[1] + 0.03, far[2]], width - 0.7, 0.03);
+        rails(start, far);
+        // The wall of earth it rests on
+        b.use(CONCRETE);
+        for (let k = 1; k < 6; k++) {
+          const t = k / 6;
+          const x = start[0] + (far[0] - start[0]) * t, w = start[2] + (far[2] - start[2]) * t, y = start[1] + (far[1] - start[1]) * t - 1;
+          const base = this.height(x + this.origin.x, w + this.origin.z) - 1;
+          if (y > base + 1) b.at(x, base, w, () => b.post(0.7, 0.7, y - base, 10));
+        }
+      }
+    }
+  }
+
+  private picture(s: number, d: number, up: number, w: number, h: number, cell: SignCell, glow: number) {
+    this.boards.add(cell, [this.place(s, d, up), this.place(s, d + w, up), this.place(s, d + w, up + h), this.place(s, d, up + h)], glow);
+  }
+
+  private nameBoard(s: number, cell: SignCell) {
+    if (this.map.bridgeAt(s) || this.map.tunnelAt(s)) return;
+    const d = this.strand.row(s).right + 1.2, w = 3.6, h = 1.8, up = 2.2;
+    this.picture(s, d, up, w, h, cell, 0.5);
+    const [x, y, z] = this.place(s, d + w / 2, 0);
+    this.props.at(x, y, z, (b) => {
+      b.use(STEEL).at(0, up + h / 2, -0.06, () => b.box(w + 0.08, h + 0.08, 0.08, 0.02));
+      for (const side of [-1, 1]) b.at(side * w * 0.36, -1, -0.16, () => b.post(0.07, 0.07, up + h * 0.8 + 1, 8));
+    }, 0, -this.strand.route.getHeading(s));
+  }
+
+  /** Boards on a steel arm across our side of the road. */
+  private gantry(s: number, main: SignCell, second: SignCell) {
+    if (this.map.tunnelAt(s) || this.map.meta.over.some(([at]) => Math.abs(at - s) < 40)) return;
+    const left = MEDIAN_D, right = this.strand.row(s).right + 1.1;
+    const [x, y, z] = this.place(s, (left + right) / 2, 0);
+    const width = right - left;
+    this.props.at(x, y, z, (b) => {
+      b.use(STEEL);
+      for (const side of [-1, 1]) b.at((side * width) / 2, -0.5, 0, () => b.post(0.24, 0.2, 8.6, 12));
+      for (const up of [6.7, 7.9]) b.bar([-width / 2, up, 0], [width / 2, up, 0], 0.12, 8);
+      const bays = Math.round(width / 1.6);
+      for (let i = 0; i < bays; i++) {
+        const a = -width / 2 + (width * i) / bays, c = a + width / bays;
+        b.bar([a, i % 2 ? 7.9 : 6.7, 0], [c, i % 2 ? 6.7 : 7.9, 0], 0.045, 5);
+      }
+    }, 0, -this.strand.route.getHeading(s));
+    const w = 5.6, h = 2.8;
+    [main, second].forEach((cell, k) => {
+      const d = right - 0.8 - w - k * (w + 0.7);
+      this.picture(s - 0.3, d, 5.9, w, h, cell, 0.7);
+      const [px, py, pz] = this.place(s - 0.2, d + w / 2, 5.9 + h / 2);
+      this.props.use(STEEL).at(px, py, pz, (b) => b.box(w + 0.08, h + 0.08, 0.06, 0.02), 0, -this.strand.route.getHeading(s));
+    });
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    for (const child of this.group.children) if (child instanceof Mesh) child.geometry.dispose();
+  }
+}
+
+/** What stands so tall that it is seen from far away: skyscrapers, masts and the bridge over the Bosphorus. */
+export class IstanbulSkyline {
+  readonly group = new Group();
+
+  constructor(map: D100Map, strand: Strand, materials: RealMaterials) {
+    const facades = new Map<string, { origin: Vector3; facades: Facades; props: Builder }>();
+    const cell = (x: number, z: number) => {
+      const key = `${Math.round(x / 3000)},${Math.round(z / 3000)}`;
+      let found = facades.get(key);
+      if (!found) facades.set(key, found = { origin: new Vector3(Math.round(x / 3000) * 3000, 0, Math.round(z / 3000) * 3000), facades: new Facades(), props: new Builder() });
+      return found;
+    };
+    for (const tower of map.towers()) {
+      const { x, z, turn, h } = tower;
+      const { origin, facades: walls, props } = cell(x, z);
+      const y = map.ground(x, z);
+      const px = x - origin.x, pz = z - origin.z;
+      const r = (k: number) => hash01(x * 0.13 + z * 0.07 + k * 7.7);
+      if (h > CAMLICA || (h > MASTS && h < 240)) {
+        this.mast(props, px, y, pz, h);
+        continue;
+      }
+      const w = Math.min(tower.w, 62), d = Math.min(tower.d, 62);
+      const { walls: kinds, colors } = h < 150 && (tower.kind === BuildingKind.HOME || r(5) < 0.3) ? FLAT_WALLS : TOWER_WALLS;
+      const wall = kinds[Math.floor(r(1) * kinds.length)], color = colors[Math.floor(r(2) * colors.length)];
+      const steps = h > 110 && r(3) < 0.55 ? 2 : 1;
+      const first = steps === 1 ? h : h * 0.7;
+      walls.add(px, y - 4, pz, turn, w, first + 4, d, wall, color, r(4), 0.35, -4);
+      if (steps > 1) walls.add(px, y + first, pz, turn, w * 0.76, h - first, d * 0.76, wall, color, r(4), 0.35, first);
+      walls.add(px, y + h, pz, turn, w * 0.4, 4.5, d * 0.4, PLAIN, 0x5a5e62, 0, 0, 90);
+      props.use({ color: 0xff2a1f, glow: -14 }).at(px, y + h + 5, pz, () => props.box(1, 1, 1, 0.2));
+    }
+    const bridge = new Builder();
+    const middle = strand.path.frame((map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2);
+    const at = new Vector3(Math.round(middle.x), 0, Math.round(middle.z));
+    this.bosphorus(bridge, map, strand, at);
+    this.add(new Mesh(bridge.build(), materials.prop), at);
+    for (const { origin, facades: walls, props } of facades.values()) {
+      const mesh = walls.build(materials.facade);
+      if (mesh) this.add(mesh, origin);
+      if (props.vertexCount) this.add(new Mesh(props.build(), materials.prop), origin);
+    }
+  }
+
+  private add(mesh: Mesh, origin: Vector3) {
+    mesh.position.copy(origin);
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
+  /** A television tower: a slim shaft that swells around its decks. */
+  private mast(b: Builder, x: number, y: number, z: number, h: number) {
+    b.at(x, y - 3, z, () => {
+      b.use({ color: 0xd9dcdc, rough: 0.5, metal: 0.1 }).lathe([
+        [h * 0.045, 0], [h * 0.024, h * 0.16], [h * 0.02, h * 0.38], [h * 0.05, h * 0.47], [h * 0.056, h * 0.55], [h * 0.034, h * 0.62], [h * 0.018, h * 0.66], [h * 0.012, h * 0.7]
+      ], 24);
+      b.use({ color: 0x2a3b46, rough: 0.12, metal: 0.4, glow: -0.8 }).lathe([[h * 0.0535, h * 0.485], [h * 0.0572, h * 0.53]], 24, true);
+      b.use({ color: 0xb8382e, rough: 0.6 }).lathe([[h * 0.01, h * 0.7], [h * 0.003, h]], 10);
+      b.use({ color: 0xff2a1f, glow: -16 }).at(0, h, 0, () => b.box(1.4, 1.4, 1.4, 0.3));
+    });
+  }
+
+  /** The suspension bridge between Asia and Europe. */
+  private bosphorus(b: Builder, map: D100Map, strand: Strand, origin: Vector3) {
+    const [start, end] = map.meta.bosphorus;
+    const towers = [start + 20, end - 20];
+    const TOP = SEA_Y + 165;
+    const SIDES = [-28.6, 13];
+    const grey = { color: 0xa9b2b8, rough: 0.5, metal: 0.4 };
+    const place = (s: number, d: number, y: number): Point => {
+      const p = strand.path.point(s, d, 0, { x: 0, y: 0, z: 0 });
+      return [p.x - origin.x, y, p.z - origin.z];
+    };
+    for (const s of towers) {
+      const turn = -strand.route.getHeading(s);
+      for (const d of SIDES) {
+        const [x, , z] = place(s, d, 0);
+        const foot = Math.min(map.ground(x + origin.x, z + origin.z), SEA_Y) - 6;
+        b.use(grey).at(x, (TOP + foot) / 2, z, () => b.box(3.6, TOP - foot, 6, 0.4), 0, turn);
+        b.use({ color: 0xff2a1f, glow: -14 }).at(x, TOP + 1.4, z, () => b.box(1, 1, 1, 0.2));
+      }
+      const [x, , z] = place(s, (SIDES[0] + SIDES[1]) / 2, 0);
+      const deck = strand.route.getElevation(s);
+      for (const y of [TOP - 4, (TOP + deck) / 2 + 6, deck - 6]) b.use(grey).at(x, y, z, () => b.box(SIDES[1] - SIDES[0], 5.5, 4, 0.4), 0, turn);
+    }
+    const cable = (from: number, to: number, height: (s: number, t: number) => number, hang: boolean) => {
+      const count = Math.round((to - from) / 14);
+      for (const d of SIDES) {
+        let before: Point | null = null;
+        for (let k = 0; k <= count; k++) {
+          const t = k / count, s = from + (to - from) * t;
+          const p = place(s, d, height(s, t));
+          if (before) b.use({ color: 0x8f989e, rough: 0.5, metal: 0.5 }).bar(before, p, 0.34, 6);
+          b.use({ color: LIGHTS[k % LIGHTS.length], rough: 0.4, glow: -11 }).at(p[0], p[1] + 0.45, p[2], () => b.box(0.3, 0.3, 0.3, 0.05));
+          if (hang && k > 0 && k < count) {
+            const deck = strand.route.getElevation(s) + 0.6;
+            if (p[1] - deck > 1) b.use({ color: 0x9aa2a7, rough: 0.5, metal: 0.5 }).bar([p[0], deck, p[2]], p, 0.075, 4);
+          }
+          before = p;
+        }
+      }
+    };
+    const [a, z] = towers;
+    const lowest = strand.route.getElevation((a + z) / 2) + 4;
+    cable(a, z, (_, t) => lowest + (TOP - lowest) * (2 * t - 1) ** 2, true);
+    const backA = a - 235, backZ = z + 255;
+    cable(backA, a, (s, t) => { const deck = strand.route.getElevation(backA) + 0.5; void s; return deck + (TOP - deck) * t ** 1.15; }, false);
+    cable(z, backZ, (s, t) => { const deck = strand.route.getElevation(backZ) + 0.5; void s; return deck + (TOP - deck) * (1 - t) ** 1.15; }, false);
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    this.group.traverse((child) => { if (child instanceof Mesh) child.geometry.dispose(); });
+  }
+}
+
+const LIGHTS = [0x5a6cff, 0x7a4dff, 0xb23cff, 0xff3c8e];

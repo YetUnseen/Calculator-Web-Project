@@ -6,6 +6,8 @@ import { Gamepad } from '../input/Gamepad';
 import { Keyboard } from '../input/Keyboard';
 import { TouchControls } from '../input/TouchControls';
 import { keyName } from '../input/actions';
+import { readD100, type D100Map } from '../sim/d100';
+import type { RoadChoice } from '../save/saveData';
 import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
@@ -88,6 +90,9 @@ export class Game {
   private padBrake = 0;
   private readonly holds = new Map<string, number>();
   private readonly drawOptions: DrawOptions;
+  private readonly map: D100Map | null;
+  /** The drive reached the end of the road, and starts over once this step is done. */
+  private roadEnded = false;
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false };
 
@@ -100,6 +105,8 @@ export class Game {
     const { settings } = this.economy;
     this.drawOptions = { cameraMode: settings.camera, seat: this.economy.getSeatConfig() };
     this.view = new View(byId<HTMLCanvasElement>('game-canvas'), settings.quality);
+    this.map = readD100();
+    this.chooseRoad();
   }
 
   /** Gets everything ready, piece by piece. Yields how far it is, from 0 to 1. */
@@ -144,6 +151,7 @@ export class Game {
       isMetric: () => economy.settings.metric,
       clutchName: () => (this.usesTouch ? 'the clutch' : `${keyName(economy.settings.bindings.clutch)} (clutch)`),
       onCrash: ({ unlockedCar }) => this.showCrash(unlockedCar),
+      onRoadEnd: () => { this.roadEnded = true; },
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
@@ -248,12 +256,36 @@ export class Game {
     this.dashboard.refresh();
   }
 
-  private restart() {
+  /** Puts the chosen road under the car. The drive has to start over afterwards. */
+  private chooseRoad() {
+    const { road, start } = this.economy.settings;
+    const map = road === 'D100' ? this.map : null;
+    this.view.route.useMap(map, map ? map.startFrom(start) : 0);
+  }
+
+  private setRoad(road: RoadChoice, start: number) {
+    this.economy.changeSetting('road', road);
+    this.economy.changeSetting('start', start);
+    this.chooseRoad();
+    const { map } = this.view.route;
+    this.restart(map ? `D-100 from ${map.places[start]?.name ?? 'Tuzla'}` : 'Coast highway');
+  }
+
+  private restart(message = '') {
+    const { map } = this.view.route;
+    const { player } = this.drive;
+    if (map) {
+      // After a crash the drive goes on from the last place, or nobody would ever see the end of this road
+      const { start } = this.economy.settings;
+      const place = player.crashed ? Math.max(start, map.nextPlace(player.s) - 1) : start;
+      this.view.route.startS = map.startFrom(place);
+      message ||= player.crashed ? `Back to ${map.places[place].name}` : '';
+    }
     this.restartDrive();
     this.setState('driving');
     this.syncSettings();
     this._redraw();
-    this.toasts.message('Back at the start', 1.4);
+    this.toasts.message(message || 'Back at the start', 1.8);
   }
 
   // --- Running ------------------------------------------------------------------------------
@@ -261,6 +293,10 @@ export class Game {
   private step(dt: number) {
     if (this.state === 'garage') return;
     this.drive.step(dt);
+    if (this.roadEnded) {
+      this.roadEnded = false;
+      this.restart('End of the road, back to the start');
+    }
     if (this.state !== 'crashed') return;
     this.crashedFor += dt;
     if (this.crashedFor >= CRASH_SCREEN_DELAY) this.crashMenu.open();
@@ -363,6 +399,9 @@ export class Game {
       setCamera: (index) => this.setCamera(index),
       setTransmission: (mode) => this.setTransmission(mode),
       setWeather: (index) => this.setWeather(index),
+      places: this.map?.places.map(({ name }) => name) ?? [],
+      setRoad: (road) => this.setRoad(road, this.economy.settings.start),
+      setStart: (place) => this.setRoad('D100', place),
       setAssist: (mode) => this.drive.assist.setMode(mode, this.drive.radar.limitKmh),
       adjustAssist: (delta) => this.drive.assist.adjust(delta, this.drive.radar.limitKmh),
       toggle: (setting) => this.toggle(setting),
@@ -835,6 +874,8 @@ export class Game {
       camera: settings.camera,
       transmission,
       weather: settings.weather,
+      road: this.view.route.map ? 'D100' : 'COAST',
+      start: settings.start,
       assist: drive.assist,
       metric: settings.metric,
       analog,

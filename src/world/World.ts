@@ -14,6 +14,8 @@ import { RoadNetwork, type Strand } from './RoadNetwork';
 import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
 import { Water } from './Water';
+import { IstanbulBlock, IstanbulSkyline } from './Istanbul';
+import { IstanbulSigns } from './istanbulSigns';
 import { propMaterial, roadMaterial } from './materials';
 import { signMaterial } from './signs';
 
@@ -38,11 +40,13 @@ export class World {
   private readonly water = new Water();
   private readonly chunks = new Map<string, RoadChunk>();
   private readonly roadsides = new Map<string, Roadside>();
-  private readonly blocks = new Map<string, CityBlock>();
+  private readonly blocks = new Map<string, CityBlock | IstanbulBlock>();
+  private skyline: IstanbulSkyline | null = null;
+  private boards: IstanbulSigns | null = null;
   private readonly materials: ChunkMaterials & CityMaterials;
   private readonly lamps: Lamp[] = [];
 
-  constructor(renderer: WebGLRenderer, private readonly scene: Scene, route: CityRouteController, private tier: Tier) {
+  constructor(renderer: WebGLRenderer, private readonly scene: Scene, private readonly route: CityRouteController, private tier: Tier) {
     this.network = new RoadNetwork(route, tier.viewDistance);
     this.terrain = new Terrain(this.land, tier.terrainDetail);
     this.forest = new Forest(renderer, this.land, tier);
@@ -97,15 +101,28 @@ export class World {
     for (const roadside of this.roadsides.values()) roadside.dispose();
     this.roadsides.clear();
     this.land.reset();
+    this.land.map = this.route.map;
     this.terrain.reset();
     this.forest.reset();
     this.network.reset();
     this.origin.set(0, 0, 0);
     this.group.position.set(0, 0, 0);
+    if (!this.route.map) {
+      this.skyline?.dispose();
+      this.skyline = null;
+    }
   }
 
   /** Makes everything near the start at once. Yields between parts, so the page stays alive. */
   * prepare(playerS: number) {
+    const { map } = this.route;
+    this.land.map = map;
+    if (map && !this.skyline) {
+      this.boards ??= new IstanbulSigns(map);
+      this.skyline = new IstanbulSkyline(map, this.network.current, this.materials);
+      this.group.add(this.skyline.group);
+      yield;
+    }
     this.network.update(playerS);
     this.updateLand(playerS);
     yield;
@@ -164,6 +181,13 @@ export class World {
       const roadside = new Roadside(strand, from, to, this.materials);
       this.roadsides.set(key, roadside);
       this.group.add(roadside.group);
+      const { map } = strand.route;
+      if (map) {
+        const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
+        this.blocks.set(key, real);
+        this.group.add(real.group);
+        continue;
+      }
       const { city, urban } = strand.row((from + to) / 2);
       if (!city || urban < 0.9) continue;
       const block = new CityBlock(strand, from, city, this.materials);
@@ -209,7 +233,7 @@ export class World {
     shared.uTunnel.value += (inTunnel - shared.uTunnel.value) * Math.min(1, dt * 4);
     this.scene.environmentIntensity = this.look.ambient * (1 - shared.uTunnel.value * 0.9);
     const nextExit = network.current.route.findNextExit(playerS - 200).exitS - playerS;
-    this.sky.update(dt, shared.uNight.value * (zone.city ? 1.2 : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
+    this.sky.update(dt, shared.uNight.value * (zone.city ? 1.2 : this.land.map ? 0.25 + this.land.map.built(at.x, at.z) : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
   }
 
   /** Gives the shaders the street lamps nearest to the camera. */

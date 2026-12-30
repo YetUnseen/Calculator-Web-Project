@@ -4,7 +4,7 @@ import type { Dashboard } from './Dashboard';
 import { Live, byId } from './dom';
 
 const FLASH_SECONDS = 0.085;
-const NAV_STATES = ['exit', 'city', 'ramp'] as const;
+const NAV_STATES = ['exit', 'city', 'ramp', 'real'] as const;
 
 export interface HudOptions {
   /** In the driver's seat, where the car's own instruments show. */

@@ -1,4 +1,5 @@
 import { clamp, lerp, smoothstep } from '../core/math';
+import { SEA_Y, type D100Map } from '../sim/d100';
 import type { Frame } from './RoadPath';
 import type { Row, Strand } from './RoadNetwork';
 import { fbm, noise, ridges } from './noise';
@@ -8,7 +9,7 @@ const BIOME_BLEND = 420;
 const SAMPLE_STEP = 12;
 /** How far ahead of the car the land knows about the road. */
 export const LAND_AHEAD = 4200;
-export const SEA_LEVEL = -13;
+export const SEA_LEVEL = SEA_Y;
 
 export type BiomeName = 'valley' | 'coast' | 'mesa' | 'alpine';
 export const BIOMES: readonly BiomeName[] = ['valley', 'coast', 'mesa', 'alpine'];
@@ -43,10 +44,15 @@ interface Sample {
   bored: boolean;
   urban: number;
   cut: number;
+  bridge: boolean;
 }
 
 /** How far into a biome a distance is: which two biomes meet there and how they mix. */
-export function biomeAt(s: number, out: [number, number, number, number]) {
+export function biomeAt(s: number, out: [number, number, number, number], real = false) {
+  if (real) {
+    for (let i = 0; i < 4; i++) out[i] = MARMARA[i];
+    return out;
+  }
   const at = Math.max(0, s + 700) / BIOME_LENGTH;
   const index = Math.floor(at);
   const into = (at - index) * BIOME_LENGTH;
@@ -57,12 +63,17 @@ export function biomeAt(s: number, out: [number, number, number, number]) {
   return out;
 }
 
+/** The shores of the Sea of Marmara: green valleys and dry coast. */
+const MARMARA: Ground['biome'] = [0.6, 0.4, 0, 0];
+
 const frame = {} as Frame;
 const row = {} as Row;
 
 /** The shape of the land: hills and mountains, laid flat around every road. */
 export class Land {
   private readonly samples = new Map<Strand, Sample[]>();
+  /** The real land, when a real road is followed. */
+  map: D100Map | null = null;
   /** Stretches of road added since the last look, for whoever has drawn the land there already. */
   changes: { x: number; z: number }[] = [];
 
@@ -105,7 +116,7 @@ export class Land {
     return {
       strand, s, x: frame.x, y: frame.y, z: frame.z, cos: Math.cos(frame.heading), sin: Math.sin(frame.heading),
       bank: Math.tan(frame.bank), slope: frame.slope,
-      left: row.opposing ? -26 : row.left, right: row.right, hill, bored, urban: row.urban, cut: 0
+      left: row.opposing ? -26 : row.left, right: row.right, hill, bored, urban: row.urban, cut: 0, bridge: row.bridge
     };
   }
 
@@ -141,8 +152,9 @@ export class Land {
         best = p;
       }
     }
+    const { map } = this;
     if (!best) {
-      out.height = 0;
+      out.height = map ? map.ground(x, z) : 0;
       out.offRoad = 9999;
       return out;
     }
@@ -150,10 +162,11 @@ export class Land {
     const dz = z - best.z;
     const d = dx * best.cos + dz * best.sin;
     const { biome } = out;
-    biomeAt(best.s, biome);
+    if (map) MARMARA.forEach((share, i) => { biome[i] = share; });
+    else biomeAt(best.s, biome);
     out.d = d;
     out.s = best.s;
-    out.urban = best.urban;
+    out.urban = map ? map.built(x, z) : best.urban;
 
     // Roads close enough to shape the ground here
     let off = 1e9;
@@ -176,6 +189,11 @@ export class Land {
         const past = Math.max(0, Math.abs(ex * p.sin - ez * p.cos) - SAMPLE_STEP);
         const gap = Math.hypot(beyond, past);
         const roadY = p.y + p.slope * along - p.bank * clamp(across, p.left, p.right);
+        if (p.bridge) {
+          // The land under a bridge stays as it is, but never reaches the deck
+          if (gap < 8 + margin) ceiling = Math.min(ceiling, roadY - 4.4);
+          return;
+        }
         off = Math.min(off, gap);
         const w = 1 / (1 + gap * gap * 0.02);
         level += roadY * w;
@@ -201,12 +219,20 @@ export class Land {
       if (nearest && lastDist < 300 * 300) consider(nearest);
     }
     if (off > 1e8) {
-      off = Math.max(0, Math.sqrt(bestDist) - 26);
+      off = Math.max(best.bridge ? 60 : 0, Math.sqrt(bestDist) - 26);
       level = best.y;
       weights = 1;
     }
     out.offRoad = off;
     const base = level / weights;
+    if (map) {
+      const real = map.ground(x, z);
+      const wide = Math.min(1, Math.abs(real - base) / 14) * 70;
+      let height = lerp(base - 1.1, real, smoothstep(4, 34 + wide, off));
+      if (ceiling < Infinity && height > ceiling) height = ceiling;
+      out.height = height + fbm(x * 0.03, z * 0.03, 3, 3) * 0.9 * smoothstep(12, 60, off) * (1 - out.urban) * (real > SEA_LEVEL + 2 ? 1 : 0);
+      return out;
+    }
 
     // Hills start gently beside the road and grow with distance; towns stand on level ground
     const town = 1 - out.urban * 0.92 * (1 - smoothstep(160, 420, off));

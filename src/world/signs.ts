@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, SRGBColorSpace } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, SRGBColorSpace, type Texture } from 'three';
 import { lit } from '../render/shared';
 import { CITIES } from '../sim/route';
 import { RADAR_LIMITS_KMH } from '../sim/roadFeatures';
@@ -380,8 +380,11 @@ export class SignBuilder {
   }
 }
 
-export function signMaterial() {
-  return lit(new MeshStandardMaterial({ map: paintSheet(), roughness: 0.55 }), {
+export const signMaterial = () => signSurface(paintSheet());
+
+/** Boards with pictures from a sheet, lit up at night. */
+export function signSurface(map: Texture) {
+  return lit(new MeshStandardMaterial({ map, roughness: 0.55 }), {
     key: 'sign',
     vertexPars: 'attribute float aGlow; varying float vGlow;',
     vertex: 'vGlow=aGlow;',

@@ -303,6 +303,11 @@
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
     <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset data-road-choice><legend>Road</legend>
+      <div class="seg"><button type="button" data-set-road="D100">D-100 Istanbul</button><button type="button" data-set-road="COAST">Coast highway</button></div>
+      <label class="pick"><span>Start from</span><select data-start></select></label>
+      <p class="credit">Map data © OpenStreetMap contributors, Overture Maps Foundation</p>
+    </fieldset>
     <fieldset><legend>Weather</legend><div class="seg seg-3"><button type="button" data-set-weather="0">Afternoon</button><button type="button" data-set-weather="1">Sunset</button><button type="button" data-set-weather="2">Night</button><button type="button" data-set-weather="3">Rain</button><button type="button" data-set-weather="4">Night rain</button><button type="button" data-set-weather="5">Snow</button></div></fieldset>
     <fieldset><legend>Speed assist</legend>
       <div class="seg"><button type="button" data-set-assist="off">Off</button><button type="button" data-set-assist="cruise">Cruise</button><button type="button" data-set-assist="limit">Limiter</button></div>

@@ -4,7 +4,7 @@ import type { AssistMode } from '../sim/SpeedAssist';
 import type { HighwayEconomy } from '../sim/economy';
 import type { BeamMode, TransmissionMode, UpcomingExit } from '../sim/types';
 import { formatMoney, speedDialMax, speedUnit, toDisplaySpeed } from './format';
-import { describeRoute, type NavInfo } from './navigation';
+import { describeD100, describeRoute, type NavInfo } from './navigation';
 
 const WORDS_SECONDS = 0.1;
 
@@ -121,6 +121,7 @@ export class Dashboard {
       : `${this.assistMode === 'limit' ? 'Limit' : 'Cruise'} ${toDisplaySpeed(assist.targetKmh, metric)}`;
     this.wiperMode = drive.wiperMode;
     this.weatherName = drive.weather.name;
-    describeRoute(drive.zone, route.getUpcomingExitInfo(player.s, this._exit), route.getCurvature(player.s), metric, this.nav);
+    if (route.map) describeD100(route.map, drive.zone, player.s, route.getCurvature(player.s), this.nav);
+    else describeRoute(drive.zone, route.getUpcomingExitInfo(player.s, this._exit), route.getCurvature(player.s), metric, this.nav);
   }
 }

@@ -1,0 +1,374 @@
+import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { clamp, lerp } from '../core/math';
+
+/** A stretch of the road, in metres along it. */
+export type Span = [number, number];
+
+/** A bridge over the road: where, how far it is turned from square, and how wide it is. */
+export type Overpass = [s: number, turn: number, width: number];
+
+interface Meta {
+  s0: number;
+  knot: number;
+  n: number;
+  start: [number, number, number, number];
+  y0: number;
+  cell: number;
+  tile: number;
+  tiles: [number, number][];
+  /** Cell size, first column, first row, columns, rows. */
+  far: [number, number, number, number, number];
+  k0: number;
+  chunks: number;
+  buildings: number;
+  bridges: Span[];
+  tunnels: Span[];
+  speeds: [number, number][];
+  over: Overpass[];
+  bosphorus: Span;
+  places: [string, number][];
+}
+
+export const BuildingKind = { HOME: 0, SHOP: 1, WORKS: 2, MOSQUE: 3, PUBLIC: 4 } as const;
+export type BuildingKind = (typeof BuildingKind)[keyof typeof BuildingKind];
+
+export interface Building {
+  x: number;
+  z: number;
+  /** Turn about the vertical, for `rotation.y`. */
+  turn: number;
+  /** Size along its own x and z, and height. */
+  w: number;
+  d: number;
+  h: number;
+  kind: BuildingKind;
+}
+
+export interface Place {
+  name: string;
+  s: number;
+}
+
+/** Length of the stretches that buildings are sorted by. */
+export const BLOCK_LENGTH = 144;
+/** Metres of the real sea level in the game's world. */
+export const SEA_Y = -13;
+const TOWER_HEIGHT = 62;
+/** Where the side roads run, as metres from the middle of our side. */
+export const SIDE_ROAD = { [1]: [23.6, 30.4], [-1]: [-39.4, -46.2] } as const;
+const SIDE_STEP = 24;
+const SIDE_MIN = 9;
+
+const heading = { x: 0, z: 0, y: 0, dx: 0, dz: 0, dy: 0, ddx: 0, ddz: 0 };
+
+/**
+ * The real D-100 through Istanbul, from Tuzla to Silivri: its line, height and bridges, the land and sea
+ * around it, and the buildings beside it. Made from open map data by `tools/d100`.
+ */
+export class D100Map {
+  readonly meta: Meta;
+  readonly places: Place[];
+  /** Where a drive may start and must end. */
+  readonly startS: number;
+  readonly endS: number;
+  private readonly xs: Float64Array;
+  private readonly zs: Float64Array;
+  private readonly ys: Float64Array;
+  private readonly turns: Float64Array;
+  private readonly tiles = new Map<number, number>();
+  private readonly heights: Int16Array;
+  private readonly covers: Uint8Array;
+  private readonly farHeights: Int16Array;
+  private readonly farCovers: Uint8Array;
+  private readonly firsts: Uint32Array;
+  private readonly boxes: { x: Int16Array; z: Int16Array; turn: Uint8Array; w: Uint8Array; d: Uint8Array; h: Uint8Array; kind: Uint8Array };
+  private readonly blocks = new Map<number, Building[]>();
+  private readonly rooms = new Map<number, boolean>();
+
+  constructor(packed: Uint8Array) {
+    const bytes = unzlibSync(packed);
+    const metaLength = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24);
+    const meta = this.meta = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + metaLength))) as Meta;
+    let at = 4 + metaLength;
+    const take8 = (count: number) => bytes.slice(at, at += count);
+    // Low bytes first, then high bytes: they pack better that way
+    const take16 = (count: number) => {
+      const out = new Int16Array(count);
+      for (let i = 0; i < count; i++) out[i] = bytes[at + i] | (bytes[at + count + i] << 8);
+      at += count * 2;
+      return out;
+    };
+    const undelta = <T extends Int16Array | Uint8Array>(list: T, width: number) => {
+      for (let i = 0; i < list.length; i++) if (i % width) list[i] += list[i - 1];
+      return list;
+    };
+
+    const { n, start } = meta;
+    const line = (bends: Int16Array, first: number, step: number) => {
+      const out = new Float64Array(n);
+      let value = first, d = step;
+      for (let i = 0; i < n; i++) {
+        out[i] = value / 100;
+        value += d;
+        if (i < bends.length) d += bends[i];
+      }
+      return out;
+    };
+    this.xs = line(take16(n - 2), start[0], start[2]);
+    this.zs = line(take16(n - 2), start[1], start[3]);
+    const climbs = take16(n - 1);
+    this.ys = new Float64Array(n);
+    for (let i = 0, y = meta.y0; i < n; i++) {
+      this.ys[i] = y / 100 + SEA_Y;
+      y += climbs[i] ?? 0;
+    }
+    this.turns = new Float64Array(n);
+    for (let i = 1; i < n - 1; i++) {
+      const turn = Math.atan2(this.xs[i + 1] - this.xs[i - 1], this.zs[i - 1] - this.zs[i + 1]);
+      const before = i > 1 ? this.turns[i - 1] : turn;
+      this.turns[i] = turn + Math.round((before - turn) / (Math.PI * 2)) * Math.PI * 2;
+    }
+    this.turns[0] = this.turns[1];
+    this.turns[n - 1] = this.turns[n - 2];
+
+    const { tile, tiles, far, chunks, buildings } = meta;
+    tiles.forEach(([ix, iy], i) => this.tiles.set(ix * 4096 + iy, i));
+    this.heights = undelta(take16(tiles.length * tile * tile), tile * tile);
+    this.covers = undelta(take8(tiles.length * tile * tile), tile * tile);
+    this.farHeights = undelta(take16(far[3] * far[4]), far[3]);
+    this.farCovers = undelta(take8(far[3] * far[4]), far[3]);
+    const counts = take16(chunks);
+    this.firsts = new Uint32Array(chunks + 1);
+    for (let i = 0; i < chunks; i++) this.firsts[i + 1] = this.firsts[i] + counts[i];
+    const x = take16(buildings), z = take16(buildings);
+    this.boxes = { x, z, turn: take8(buildings), w: take8(buildings), d: take8(buildings), h: take8(buildings), kind: take8(buildings) };
+
+    this.places = meta.places.map(([name, s]) => ({ name, s }));
+    this.startS = 0;
+    this.endS = meta.s0 + (n - 1) * meta.knot - 3200;
+  }
+
+  /** Position and its changes, on a smooth curve through the surveyed points. */
+  private curve(s: number) {
+    const { xs, zs, ys, meta } = this;
+    const at = clamp((s - meta.s0) / meta.knot, 0, meta.n - 1.001);
+    const i = Math.floor(at);
+    const t = at - i;
+    const a = Math.max(0, i - 1), c = i + 1, d = Math.min(meta.n - 1, i + 2);
+    const u = 1 - t;
+    const wa = (u * u * u) / 6, wb = (3 * t * t * t - 6 * t * t + 4) / 6, wc = (3 * u * u * u - 6 * u * u + 4) / 6, wd = (t * t * t) / 6;
+    const va = -u * u / 2, vb = (3 * t * t - 4 * t) / 2, vc = -(3 * u * u - 4 * u) / 2, vd = (t * t) / 2;
+    heading.x = xs[a] * wa + xs[i] * wb + xs[c] * wc + xs[d] * wd;
+    heading.z = zs[a] * wa + zs[i] * wb + zs[c] * wc + zs[d] * wd;
+    heading.y = ys[a] * wa + ys[i] * wb + ys[c] * wc + ys[d] * wd;
+    heading.dx = xs[a] * va + xs[i] * vb + xs[c] * vc + xs[d] * vd;
+    heading.dz = zs[a] * va + zs[i] * vb + zs[c] * vc + zs[d] * vd;
+    heading.dy = ys[a] * va + ys[i] * vb + ys[c] * vc + ys[d] * vd;
+    heading.ddx = xs[a] * u + xs[i] * (3 * t - 2) + xs[c] * (3 * u - 2) + xs[d] * t;
+    heading.ddz = zs[a] * u + zs[i] * (3 * t - 2) + zs[c] * (3 * u - 2) + zs[d] * t;
+    return heading;
+  }
+
+  /** The middle of our side of the road. */
+  position(s: number, out: { x: number; z: number }) {
+    const { x, z } = this.curve(s);
+    out.x = x;
+    out.z = z;
+  }
+
+  heading(s: number) {
+    const { dx, dz } = this.curve(s);
+    const turn = Math.atan2(dx, -dz);
+    const { turns, meta } = this;
+    const near = turns[clamp(Math.round((s - meta.s0) / meta.knot), 0, meta.n - 1)];
+    return turn + Math.round((near - turn) / (Math.PI * 2)) * Math.PI * 2;
+  }
+
+  curvature(s: number) {
+    const { dx, dz, ddx, ddz } = this.curve(s);
+    return (dx * ddz - ddx * dz) / Math.pow(dx * dx + dz * dz, 1.5);
+  }
+
+  elevation(s: number) {
+    return this.curve(s).y;
+  }
+
+  slope(s: number) {
+    const { dx, dz, dy } = this.curve(s);
+    return dy / Math.hypot(dx, dz);
+  }
+
+  /** The bridge or viaduct that carries the road here. */
+  bridgeAt(s: number): Span | null {
+    return this.meta.bridges.find(([a, b]) => s > a && s < b) ?? null;
+  }
+
+  tunnelAt(s: number): Span | null {
+    return this.meta.tunnels.find(([a, b]) => s >= a && s <= b) ?? null;
+  }
+
+  limitAt(s: number) {
+    let limit = 90;
+    for (const [from, kmh] of this.meta.speeds) if (s >= from) limit = kmh;
+    return limit;
+  }
+
+  /** Where a drive begins that starts from a place: just before its first signs. */
+  startFrom(place: number) {
+    const chosen = this.places[place];
+    return chosen && place > 0 ? chosen.s - 1200 : this.startS;
+  }
+
+  /** Index of the first place at or beyond `s`. */
+  nextPlace(s: number) {
+    const i = this.places.findIndex((place) => place.s > s);
+    return i < 0 ? this.places.length - 1 : i;
+  }
+
+  /** Reads a grid between its points. Returns NaN outside the finely surveyed strip. */
+  private fine(x: number, z: number, list: Int16Array | Uint8Array, pick: (value: number) => number) {
+    const { cell, tile } = this.meta;
+    const u = x / cell, v = -z / cell;
+    const i = Math.floor(u), j = Math.floor(v);
+    const at = (a: number, b: number) => {
+      const ta = Math.floor(a / tile), tb = Math.floor(b / tile);
+      const index = this.tiles.get(ta * 4096 + tb);
+      return index === undefined ? NaN : pick(list[index * tile * tile + (b - tb * tile) * tile + a - ta * tile]);
+    };
+    const fu = u - i, fv = v - j;
+    return lerp(lerp(at(i, j), at(i + 1, j), fu), lerp(at(i, j + 1), at(i + 1, j + 1), fu), fv);
+  }
+
+  private coarse(x: number, z: number, list: Int16Array | Uint8Array, pick: (value: number) => number) {
+    const [cell, x0, y0, columns, rows] = this.meta.far;
+    const u = clamp(x / cell - x0, 0, columns - 1.001), v = clamp(-z / cell - y0, 0, rows - 1.001);
+    const i = Math.floor(u), j = Math.floor(v);
+    const at = (a: number, b: number) => pick(list[b * columns + a]);
+    return lerp(lerp(at(i, j), at(i + 1, j), u - i), lerp(at(i, j + 1), at(i + 1, j + 1), u - i), v - j);
+  }
+
+  /** Height of the land, or of the sea bed, in the game's world. */
+  ground(x: number, z: number) {
+    const near = this.fine(x, z, this.heights, quarter);
+    return (Number.isNaN(near) ? this.coarse(x, z, this.farHeights, half) : near) + SEA_Y;
+  }
+
+  /** 0 to 1: how wooded a place is. */
+  trees(x: number, z: number) {
+    const near = this.fine(x, z, this.covers, high);
+    return Number.isNaN(near) ? this.coarse(x, z, this.farCovers, high) : near;
+  }
+
+  /** 0 to 1: how much of a place is built over. */
+  built(x: number, z: number) {
+    const near = this.fine(x, z, this.covers, low);
+    return Number.isNaN(near) ? this.coarse(x, z, this.farCovers, low) : near;
+  }
+
+  /** The buildings nearest to one stretch of the road, but for the towers. */
+  buildings(k: number): Building[] {
+    let list = this.blocks.get(k);
+    if (!list) {
+      if (this.blocks.size > 90) this.blocks.clear();
+      this.blocks.set(k, list = this.read(k).filter(({ h }) => h < TOWER_HEIGHT));
+    }
+    return list;
+  }
+
+  /** Everything tall enough to be seen from far away. */
+  towers(): Building[] {
+    const { k0, chunks } = this.meta;
+    const out: Building[] = [];
+    for (let k = k0; k < k0 + chunks; k++) for (const box of this.read(k)) if (box.h >= TOWER_HEIGHT) out.push(box);
+    return out;
+  }
+
+  private read(k: number): Building[] {
+    const { boxes, firsts, meta } = this;
+    const i = k - meta.k0;
+    if (i < 0 || i >= meta.chunks) return [];
+    // Places are kept relative to the straight line between the surveyed points
+    const at = clamp((k * BLOCK_LENGTH + BLOCK_LENGTH / 2 - meta.s0) / meta.knot, 0, meta.n - 1.001);
+    const j = Math.floor(at);
+    const x = lerp(this.xs[j], this.xs[j + 1], at - j), z = lerp(this.zs[j], this.zs[j + 1], at - j);
+    const size = (byte: number) => (byte / 12.75) ** 2;
+    const out: Building[] = [];
+    for (let b = firsts[i]; b < firsts[i + 1]; b++) {
+      // Walls and kiosks that were traced as buildings
+      if (size(boxes.w[b]) < 2.5 || size(boxes.d[b]) < 2.5) continue;
+      out.push({
+        x: x + boxes.x[b] / 4, z: z + boxes.z[b] / 4, turn: (boxes.turn[b] / 256) * Math.PI,
+        w: size(boxes.w[b]), d: size(boxes.d[b]), h: size(boxes.h[b]), kind: boxes.kind[b] as BuildingKind
+      });
+    }
+    return out;
+  }
+
+  /** Whether a side road runs along the D-100 here, on its right (1) or left (-1). There is one wherever the town leaves room. */
+  sideRoad(s: number, side: 1 | -1): boolean {
+    const k = Math.floor(s / SIDE_STEP);
+    // Short pieces would lead from nowhere to nowhere
+    let run = 1;
+    if (!this.sideRoom(k, side)) return false;
+    for (let i = k + 1; run < SIDE_MIN && this.sideRoom(i, side); i++) run++;
+    for (let i = k - 1; run < SIDE_MIN && this.sideRoom(i, side); i--) run++;
+    return run >= SIDE_MIN;
+  }
+
+  private sideRoom(k: number, side: 1 | -1): boolean {
+    const key = k * side + (side < 0 ? -0.5 : 0);
+    let room = this.rooms.get(key);
+    if (room === undefined) {
+      if (this.rooms.size > 4000) this.rooms.clear();
+      this.rooms.set(key, room = this.findRoom((k + 0.5) * SIDE_STEP, side));
+    }
+    return room;
+  }
+
+  private findRoom(s: number, side: 1 | -1) {
+    if (this.bridgeAt(s) || this.bridgeAt(s - 40) || this.bridgeAt(s + 40) || this.tunnelAt(s - 40) || this.tunnelAt(s + 40)) return false;
+    if (this.meta.over.some(([at, , width]) => width >= 5 && Math.abs(at - s) < width / 2 + 26)) return false;
+    const { x, z } = this.curve(s);
+    const h = this.heading(s);
+    const [from, to] = SIDE_ROAD[side];
+    let built = 0;
+    for (const d of [from, (from + to) / 2, to]) {
+      for (const along of [-SIDE_STEP / 3, SIDE_STEP / 3]) {
+        const px = x + Math.cos(h) * d + Math.sin(h) * along, pz = z + Math.sin(h) * d - Math.cos(h) * along;
+        if (this.occupied(px, pz, s, 1.6) || this.ground(px, pz) < SEA_Y + 1.5) return false;
+        built += this.built(px + Math.cos(h) * side * 14, pz + Math.sin(h) * side * 14);
+      }
+    }
+    return built / 6 > 0.28;
+  }
+
+  /** Whether a building stands here, or closer than `margin`. */
+  occupied(x: number, z: number, nearS: number, margin: number) {
+    const k = Math.floor(nearS / BLOCK_LENGTH);
+    for (let i = k - 1; i <= k + 1; i++) {
+      for (const b of this.buildings(i)) {
+        const dx = x - b.x, dz = z - b.z;
+        if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
+        const c = Math.cos(b.turn), n = Math.sin(b.turn);
+        if (Math.abs(dx * c - dz * n) < b.w / 2 + margin && Math.abs(dx * n + dz * c) < b.d / 2 + margin) return true;
+      }
+    }
+    return false;
+  }
+}
+
+const quarter = (value: number) => value / 4;
+const half = (value: number) => value / 2;
+const high = (value: number) => (value >> 4) / 15;
+const low = (value: number) => (value & 15) / 15;
+
+/** Unpacks the map from the script it travels in, if there is one. */
+export function readD100(): D100Map | null {
+  const text = (globalThis as { HIGHWAY_D100?: string }).HIGHWAY_D100;
+  if (!text) return null;
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  delete (globalThis as { HIGHWAY_D100?: string }).HIGHWAY_D100;
+  return new D100Map(bytes);
+}

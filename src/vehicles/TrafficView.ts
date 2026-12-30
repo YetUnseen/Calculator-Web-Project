@@ -309,7 +309,7 @@ export class TrafficView {
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : 1) * dt;
+      } else car.s -= car.v * (town ? 0.52 : car.strand.route.map ? 0.78 : 1) * dt;
       const gone = car.s < playerS + BEHIND || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);

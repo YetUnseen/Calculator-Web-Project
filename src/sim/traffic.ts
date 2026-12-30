@@ -1186,7 +1186,10 @@ export class HighwayTraffic {
       // Effective desired speed calculation across highway, radar, move-over, exits, curves & city
       const boostV = npc.passingBoostTimer > 0 ? 1.18 : 1.0;
       const boostA = npc.passingBoostTimer > 0 ? 1.35 : 1.0;
-      let effV0 = npc.desiredSpeed * weatherMod.speedScale * boostV;
+      const { map } = this.route;
+      // Other drivers go by the posted limit of the real road, more or less
+      const local = map ? map.limitAt(npc.s) / 104 : 1;
+      let effV0 = npc.desiredSpeed * weatherMod.speedScale * boostV * local;
       const effT = npc.timeHeadway * weatherMod.headwayScale;
       const effA = npc.maxAccel * weatherMod.accelScale * boostA;
       const effB = npc.comfortDecel * weatherMod.decelScale;

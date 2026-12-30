@@ -1,3 +1,4 @@
+import type { D100Map } from '../sim/d100';
 import type { UpcomingExit, ZoneInfo } from '../sim/types';
 import { toDisplaySpeed } from './format';
 
@@ -10,7 +11,7 @@ export interface NavInfo {
   /** Number of the next exit, or nothing. */
   exit: string;
   caution: string;
-  state: '' | 'exit' | 'city' | 'ramp';
+  state: '' | 'exit' | 'city' | 'ramp' | 'real';
   inCity: boolean;
   cityMult: number;
 }
@@ -20,6 +21,22 @@ export function roughDistance(meters: number) {
   const m = Math.max(0, meters);
   if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
   return `${m >= 200 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10} m`;
+}
+
+/** What the route display says on the real D-100. */
+export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature: number, out: NavInfo) {
+  const next = map.places[map.nextPlace(s)];
+  const here = map.places[map.nextPlace(s) - 1];
+  out.inCity = false;
+  out.cityMult = 1;
+  out.exit = '';
+  out.state = 'real';
+  const [from, to] = map.meta.bosphorus;
+  out.road = zone.inTunnel ? 'D-100 underpass' : s > from && s < to ? '15 July Martyrs Bridge' : `D-100 ${here?.name ?? ''}`.trim();
+  const left = next.s - s;
+  out.next = left > 0 ? next.name : 'End of the road';
+  out.distance = roughDistance(left > 0 ? left : map.endS - s);
+  out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : '';
 }
 
 /** What the route display says at this point of the road. */

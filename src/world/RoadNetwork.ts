@@ -31,6 +31,8 @@ export interface Row {
   tunnel: Tunnel | null;
   /** 0 to 1: how much of a street this is rather than a highway. */
   urban: number;
+  /** Whether a bridge carries the road here. */
+  bridge: boolean;
 }
 
 export const OPPOSING_OUTER = -25.9;
@@ -79,6 +81,7 @@ export class Strand {
     out.tunnel = route.getHighwayTunnelAt(s);
     out.opposing = zone.zone !== 'ramp_in';
     out.urban = 0;
+    out.bridge = !!route.map?.bridgeAt(s);
     const { visit } = this;
     const city = zone.city ? route.visits[route.visits.length - 1] : null;
     if (city && zone.zone !== 'ramp_in') {

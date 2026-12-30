@@ -1,4 +1,4 @@
-import type { SeatConfig } from '../save/saveData';
+import type { RoadChoice, SeatConfig } from '../save/saveData';
 import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
 import type { TransmissionMode } from '../sim/types';
 import { all, byId } from './dom';
@@ -21,6 +21,10 @@ export interface SettingsActions {
   setCamera(index: number): void;
   setTransmission(mode: TransmissionMode): void;
   setWeather(index: number): void;
+  /** The places on the D-100 that a drive can start from. */
+  readonly places: readonly string[];
+  setRoad(road: RoadChoice): void;
+  setStart(place: number): void;
   setAssist(mode: AssistMode): void;
   adjustAssist(delta: number): void;
   toggle(setting: Toggle): void;
@@ -32,6 +36,8 @@ export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
   weather: number;
+  road: RoadChoice;
+  start: number;
   assist: SpeedAssist;
   metric: boolean;
   analog: boolean;
@@ -58,6 +64,17 @@ export class SettingsPanels {
     choose('data-set-camera', (value) => actions.setCamera(Number(value)));
     choose('data-set-trans', (value) => actions.setTransmission(value as TransmissionMode));
     choose('data-set-weather', (value) => actions.setWeather(Number(value)));
+    choose('data-set-road', (value) => actions.setRoad(value as RoadChoice));
+    for (const list of all<HTMLSelectElement>('[data-start]')) {
+      list.append(...actions.places.map((name, i) => new Option(name, String(i))));
+      list.addEventListener('change', () => {
+        // Otherwise the arrow keys would move through the list instead of steering
+        list.blur();
+        actions.setStart(Number(list.value));
+      });
+    }
+    // Without the map there is no choice
+    if (!actions.places.length) for (const part of all('[data-road-choice]')) part.hidden = true;
     choose('data-set-assist', (value) => actions.setAssist(value as AssistMode));
     choose('data-assist-step', (value) => actions.adjustAssist(Number(value)));
     choose('data-toggle', (value) => actions.toggle(value as Toggle));
@@ -77,10 +94,15 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, weather, assist, metric, analog, mirror, muted, quality, seat }: SettingsState) {
+  sync({ camera, transmission, weather, road, start, assist, metric, analog, mirror, muted, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-weather', weather);
+    this.mark('data-set-road', road);
+    for (const list of all<HTMLSelectElement>('[data-start]')) {
+      list.value = String(start);
+      (list.closest('.pick') as HTMLElement).hidden = road !== 'D100';
+    }
     this.mark('data-set-assist', assist.mode);
     for (const readout of all('[data-assist-readout]')) readout.textContent = formatSpeed(assist.targetKmh, metric);
 

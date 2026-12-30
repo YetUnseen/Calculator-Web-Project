@@ -1,4 +1,5 @@
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
+import type { D100Map } from './d100';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
 
 export const FIRST_EXIT_S = 950;
@@ -73,6 +74,10 @@ export interface RouteEvent {
   type: 'city_enter' | 'city_complete';
   city: City;
 }
+
+/** No exit can be taken on the real road, so the next one is always out of reach. */
+const NO_EXIT: ExitSlot = Object.freeze({ slot: 0, exitS: Infinity, get city() { return CITIES[0]; } });
+const UNDERPASS_SLOT = 5000;
 
 export const CITIES: readonly City[] = [
   {
@@ -357,10 +362,21 @@ export class CityRouteController {
   activeVisit: Visit | null;
   _slip: { info: ExitSlot; committedVisit: Visit | null };
   version: number;
+  /** The real road that is followed instead of the made-up one, if any. */
+  map: D100Map | null = null;
+  /** Where a drive begins. */
+  startS = 0;
 
   constructor() {
     this.version = 0;
     this._slip = { info: getRawExitSlot(0), committedVisit: null };
+    this.resetRoute();
+  }
+
+  /** Changes to another road. The drive has to start over afterwards. */
+  useMap(map: D100Map | null, startS = 0) {
+    this.map = map;
+    this.startS = startS;
     this.resetRoute();
   }
 
@@ -375,6 +391,7 @@ export class CityRouteController {
 
   /** The same road, but going on to this visit, if one is given. */
   fork(visit: Visit | null): CityRouteController {
+    if (this.map) return this;
     const other = new CityRouteController();
     other.pastHeading = this.pastHeading;
     other.completedVisits = this.visits.filter((past) => past !== visit);
@@ -419,7 +436,8 @@ export class CityRouteController {
   }
 
   /** First exit at or after `minS` that is not swallowed by a city visit. */
-  findNextExit(minS: number) {
+  findNextExit(minS: number): ExitSlot {
+    if (this.map) return NO_EXIT;
     let slot = minS <= FIRST_EXIT_S - 300
       ? 0
       : Math.max(0, Math.floor((minS - FIRST_EXIT_S) / EXIT_STEP_S) - 1);
@@ -436,6 +454,7 @@ export class CityRouteController {
   }
 
   _findActiveOrRecentExitForMerge(s: number) {
+    if (this.map) return null;
     // Check if s falls in a highway on-ramp merge window [exitS + 180, exitS + 430]
     // for a non-suppressed highway interchange that the player drove past
     const slot = firstExitSlotNear(s);
@@ -450,6 +469,7 @@ export class CityRouteController {
   }
 
   _findExitSlipWindowAt(s: number) {
+    if (this.map) return null;
     // Check if s is inside a highway exit slip-lane window [exitS - 280, exitS + 20]
     const slot = firstExitSlotNear(s);
     for (let k = Math.max(0, slot - 1); k <= slot + 2; k++) {
@@ -496,6 +516,7 @@ export class CityRouteController {
 
   getCurvature(s: number) {
     const currS = s || 0;
+    if (this.map) return this.map.curvature(currS);
     let k = baseCurvature(currS);
     const visits = this.visits;
     for (let i = 0; i < visits.length; i++) {
@@ -510,6 +531,7 @@ export class CityRouteController {
 
   getHeading(s: number) {
     const currS = s || 0;
+    if (this.map) return this.map.heading(currS);
     let h = baseHeading(currS) + this.pastHeading;
     const visits = this.visits;
     for (let i = 0; i < visits.length; i++) {
@@ -524,6 +546,7 @@ export class CityRouteController {
 
   getElevation(s: number) {
     const currS = s || 0;
+    if (this.map) return this.map.elevation(currS);
     let e = baseElevation(currS);
     const visits = this.visits;
     for (let i = 0; i < visits.length; i++) {
@@ -536,6 +559,7 @@ export class CityRouteController {
 
   getSlope(s: number) {
     const currS = s || 0;
+    if (this.map) return this.map.slope(currS);
     let sl = baseSlope(currS);
     const visits = this.visits;
     for (let i = 0; i < visits.length; i++) {
@@ -558,6 +582,7 @@ export class CityRouteController {
   }
 
   isNearInterchange(s: number, beforeM?: number, afterM?: number) {
+    if (this.map) return null;
     const b = beforeM !== undefined ? beforeM : 360;
     const a = afterM !== undefined ? afterM : 480;
     const slot = firstExitSlotNear(s);
@@ -571,6 +596,10 @@ export class CityRouteController {
 
   getHighwayTunnelAt(s: number): Tunnel | null {
     const currS = s || 0;
+    if (this.map) {
+      const span = this.map.tunnelAt(currS);
+      return span && { startS: span[0], endS: span[1], urban: true, slot: UNDERPASS_SLOT + span[0] };
+    }
     if (currS < HIGHWAY_TUNNEL_FIRST_S - 200) return null;
     const visit = this._findVisitAt(currS);
     if (visit) {
@@ -600,6 +629,12 @@ export class CityRouteController {
     const ahead = rangeAhead || 700;
     const behind = rangeBehind || 180;
     const res: Tunnel[] = [];
+    if (this.map) {
+      for (const [a, b] of this.map.meta.tunnels) {
+        if (b >= currS - behind && a <= currS + ahead) res.push({ startS: a, endS: b, urban: true, slot: UNDERPASS_SLOT + a });
+      }
+      return res;
+    }
     const minSlot = Math.max(0, Math.floor((currS - behind - HIGHWAY_TUNNEL_FIRST_S) / HIGHWAY_TUNNEL_STEP_S) - 1);
     const maxSlot = Math.max(0, Math.floor((currS + ahead - HIGHWAY_TUNNEL_FIRST_S) / HIGHWAY_TUNNEL_STEP_S) + 1);
     for (let k = minSlot; k <= maxSlot; k++) {

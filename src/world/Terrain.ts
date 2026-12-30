@@ -61,7 +61,14 @@ export function groundMaterial(key = 'ground') {
       vec4 k=relief(CONCRETE,p/8.); vec3 kf=finish(CONCRETE,p/8.).xyz;
       vec2 slab=abs(fract(p/4.)-.5); float joint=smoothstep(.49,.5,max(slab.x,slab.y))*fine;
       vec3 paving=vec3(.27,.262,.25)*(.5+k.b*.8)*(.75+.4*m.g)*(1.-.4*joint);
-      c=mix(c,paving,vGround.z); gBump=mix(gBump,slope(k)*.4,vGround.z); gRough=mix(gRough,kf.y,vGround.z); gOpen=mix(gOpen,kf.x,vGround.z);
+      // Between the houses of a real town lie streets, yards and worn earth. It is marked by a value below zero
+      float town=clamp(-vGround.z,0.,1.), paved=max(vGround.z,0.);
+      if(town>0.){
+        vec4 y=texture2D(tMacro,p/210.+.13); float yard=smoothstep(.52,.72,y.g), worn=smoothstep(.42,.75,y.b);
+        paving=mix(vec3(.155,.153,.15),vec3(.2,.178,.145),worn)*(.6+k.b*.7)*(.85+.3*m.r);
+        town*=1.-yard*.7; paved=town;
+      }
+      c=mix(c,paving,paved); gBump=mix(gBump,slope(k)*.4,paved); gRough=mix(gRough,kf.y,paved); gOpen=mix(gOpen,kf.x,paved);
 
       float cap=max(vGround.y,uSnow*1.2);
       float snow=smoothstep(.35,.6,cap+(m.r-.5)*.5-steep*1.5+(g.a-.5)*.25*(1.-uSnow));
@@ -288,7 +295,7 @@ export class Terrain {
         const beach = coast * smoothstep(SEA_LEVEL + 6, SEA_LEVEL + 1, y);
         grounds[v * 4] = beach > 0 ? -beach : 0;
         grounds[v * 4 + 1] = cap;
-        grounds[v * 4 + 2] = ground.urban * smoothstep(70, 45, ground.offRoad);
+        grounds[v * 4 + 2] = this.land.map ? -smoothstep(0.12, 0.5, ground.urban) : ground.urban * smoothstep(70, 45, ground.offRoad);
         grounds[v * 4 + 3] = clamp(mesa * 1.0 + coast * 0.35, 0, 1);
       }
     }

@@ -24,12 +24,19 @@ export interface SeatConfig {
   fov: number;
 }
 
+/** The real D-100 through Istanbul, or the highway made up for this game. */
+export const ROADS = ['D100', 'COAST'] as const;
+export type RoadChoice = (typeof ROADS)[number];
+
 export interface Settings {
   metric: boolean;
   camera: number;
   mirror: boolean;
   weather: number;
   quality: QualityMode;
+  road: RoadChoice;
+  /** Which place on the D-100 a drive starts from. */
+  start: number;
   muted: boolean;
   bindings: Bindings;
 }
@@ -73,6 +80,8 @@ function makeDefaultSettings(): Settings {
     mirror: true,
     weather: 0,
     quality: 'AUTO',
+    road: 'D100',
+    start: 0,
     muted: false,
     bindings: { ...DEFAULT_BINDINGS }
   };
@@ -142,6 +151,8 @@ function sanitizeSettings(raw: unknown): Settings {
     mirror: bool(raw.mirror, def.mirror),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
     quality: oneOf(raw.quality, QUALITY_MODES, def.quality),
+    road: oneOf(raw.road, ROADS, def.road),
+    start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
     muted: bool(raw.muted, def.muted),
     bindings
   };

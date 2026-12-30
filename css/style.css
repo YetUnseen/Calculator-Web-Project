@@ -227,7 +227,7 @@ kbd {
 .guide-road { font: 600 12px/1.3 var(--road); opacity: .85; }
 .guide-line { display: flex; align-items: baseline; justify-content: center; gap: 14px; font: 700 19px/1.35 var(--road); white-space: nowrap; }
 .guide-line span { font-size: 16px; font-variant-numeric: tabular-nums; }
-.guide.city .guide-face { background: #1d4f91; box-shadow: inset 0 0 0 2px #1d4f91, inset 0 0 0 3.5px var(--ink); }
+.guide.city .guide-face, .guide.real .guide-face { background: #1d4f91; box-shadow: inset 0 0 0 2px #1d4f91, inset 0 0 0 3.5px var(--ink); }
 .guide.city .guide-line, .guide.ramp .guide-line { font-size: 15px; }
 .guide-only { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: stretch; margin-top: -4px; padding: 7px 12px 5px; border-radius: 0 0 7px 7px; background: var(--amber); color: #15130c; font: 800 14px/1 var(--road); }
 .guide-only .icon { width: 15px; height: 15px; stroke-width: 3; }
@@ -327,6 +327,10 @@ html.analog .limit { display: none; }
 .seg button.active { background: var(--ink); color: var(--asphalt); }
 @media (hover: hover) { .seg button:not(.active):hover { background: #31373a; } }
 .seg button:focus-visible { outline-offset: -3px; }
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 6px; font-weight: 500; }
+.pick[hidden] { display: none; }
+.pick select { min-height: 38px; max-width: 62%; padding: 0 10px; border: 0; border-radius: 5px; background: #24292b; color: inherit; font: 600 16px/1 var(--narrow); }
+.credit { margin: 4px 0 0; font-size: 12px; opacity: 0.6; }
 .stepper { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
 .stepper button { width: 44px; height: 36px; border-radius: 5px; background: #24292b; font-size: 19px; }
 .stepper output { font: 600 20px/1 var(--narrow); font-variant-numeric: tabular-nums; }

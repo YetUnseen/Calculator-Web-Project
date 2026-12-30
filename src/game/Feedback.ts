@@ -19,6 +19,7 @@ interface FeedbackParts {
   clutchName(): string;
   onCrash(crash: DriveEvents['crash']): void;
   /** Cruise control or the speed limiter changed. */
+  onRoadEnd(): void;
   onAssist(): void;
 }
 
@@ -91,6 +92,16 @@ export class Feedback implements DriveListener {
     this.parts.audio.playCityChime(true);
     this.parts.toasts.message(`Leaving ${city.name}`, 3);
     this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
+  }
+
+  placeReached({ name, bonus }: DriveEvents['placeReached']) {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message(name, 2.6);
+    this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
+  }
+
+  roadEnd() {
+    this.parts.onRoadEnd();
   }
 
   radarFine({ slot, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {

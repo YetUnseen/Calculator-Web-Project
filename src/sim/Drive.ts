@@ -43,6 +43,10 @@ export interface DriveEvents {
   turboRelease: { boost: number };
   cityEnter: { city: City; bonus: number };
   cityComplete: { city: City; bonus: number };
+  /** A place on the real road. */
+  placeReached: { name: string; bonus: number };
+  /** The end of the real road. */
+  roadEnd: void;
   radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
   radarPass: { speedKmh: number; limitKmh: number };
   radarBeep: { urgency: number };
@@ -63,6 +67,8 @@ export class Drive {
   lastFine: number;
   _radarBeepPause: number;
   _lastRadarSlot: number;
+  _nextPlace: number;
+  _atEnd: boolean;
   _blindSpotPause: number;
   blindSpot: Readonly<BlindSpot>;
   _flashTime: number;
@@ -136,6 +142,8 @@ export class Drive {
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
     this._lastRadarSlot = -1;
+    this._nextPlace = this.route.map?.nextPlace(this.player.s) ?? 0;
+    this._atEnd = false;
     this._radarBeepPause = 0;
     this.lastFine = 0;
     this._fineTime = 0;
@@ -381,6 +389,19 @@ export class Drive {
 
   _followRoute() {
     const { player, economy } = this;
+    const { map } = this.route;
+    if (map) {
+      const place = map.places[this._nextPlace];
+      if (place && player.s >= place.s) {
+        this._nextPlace++;
+        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace() });
+      }
+      if (!this._atEnd && player.s >= map.endS) {
+        this._atEnd = true;
+        this._emit('roadEnd');
+      }
+      return;
+    }
     this.route.checkExitCommit(player.s, player.d);
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
       if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });

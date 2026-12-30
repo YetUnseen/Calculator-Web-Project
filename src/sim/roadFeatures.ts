@@ -19,7 +19,8 @@ export interface HazardSlot {
 const RADAR_FIRST_S = 1850;
 const RADAR_STEP = 2850;
 const RADAR_WARN_DIST = 380;
-export const RADAR_LIMITS_KMH = [110, 130, 100, 120, 90, 140];
+export const RADAR_LIMITS_KMH = [110, 130, 100, 120, 90, 140, 80, 70];
+const INVENTED_LIMITS = 6;
 const RAMP_LIMIT_KMH = 80;
 
 const HAZARD_FIRST_S = 680;
@@ -56,7 +57,8 @@ export class RoadFeatures {
     return !!(
       this.route.isNearInterchange(s, 360, 480) ||
       this.route.isInsideAnyVisit(s, 140, 140) ||
-      this.route.getHighwayTunnelAt(s)
+      this.route.getHighwayTunnelAt(s) ||
+      this.route.map?.bridgeAt(s)
     );
   }
 
@@ -68,7 +70,8 @@ export class RoadFeatures {
       const jitter = k === 0 ? 0 : Math.round((hash01(k * 17.3 + 5.1) - 0.5) * 600);
       let radarS = RADAR_FIRST_S + k * RADAR_STEP + jitter;
       for (let guard = 0; guard < 12 && this._isBlocked(radarS); guard++) radarS += 460;
-      radar = Object.freeze({ slot: k, radarS, limitKmh: RADAR_LIMITS_KMH[k % RADAR_LIMITS_KMH.length] });
+      const limitKmh = this.route.map?.limitAt(radarS) ?? RADAR_LIMITS_KMH[k % INVENTED_LIMITS];
+      radar = Object.freeze({ slot: k, radarS, limitKmh });
       this.radars.set(k, radar);
     }
     return radar;
@@ -90,7 +93,7 @@ export class RoadFeatures {
     out.radarS = radar.radarS;
     out.distToRadar = radar.radarS - currS;
     if (zoneInfo.zone === 'highway') {
-      out.limitKmh = radar.limitKmh;
+      out.limitKmh = this.route.map?.limitAt(currS) ?? radar.limitKmh;
       out.nearby = out.distToRadar <= RADAR_WARN_DIST;
     } else {
       out.limitKmh = zoneInfo.zone === 'city' ? zoneInfo.city.speedLimitKmh : RAMP_LIMIT_KMH;

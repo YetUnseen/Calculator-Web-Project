@@ -1,0 +1,114 @@
+import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
+import type { D100Map } from '../sim/d100';
+import { signSurface, type SignCell } from './signs';
+
+const COLUMNS = 8;
+const CELL_W = 320;
+const CELL_H = 160;
+const BLUE = '#0b4a9e';
+
+/** The road signs of the real D-100: blue boards with the places ahead. */
+export class IstanbulSigns {
+  readonly material;
+  private readonly rows: number;
+
+  constructor(private readonly map: D100Map) {
+    this.rows = Math.ceil((map.places.length * 3) / COLUMNS);
+    this.material = signSurface(this.paint());
+  }
+
+  private cell(index: number): SignCell {
+    const c = index % COLUMNS, r = Math.floor(index / COLUMNS);
+    return [c / COLUMNS, r / this.rows, (c + 1) / COLUMNS, (r + 1) / this.rows];
+  }
+
+  /** The exit to a place, one kilometre ahead of it. */
+  exit(place: number) {
+    return this.cell(place * 3);
+  }
+
+  /** The next three places and how far away they are, as seen from this one. */
+  distances(place: number) {
+    return this.cell(place * 3 + 1);
+  }
+
+  /** The name of a place where it begins. */
+  name(place: number) {
+    return this.cell(place * 3 + 2);
+  }
+
+  private paint() {
+    const { places } = this.map;
+    const sheet = document.createElement('canvas');
+    sheet.width = COLUMNS * CELL_W;
+    sheet.height = this.rows * CELL_H;
+    const g = sheet.getContext('2d')!;
+    g.textBaseline = 'middle';
+    const text = (words: string, x: number, y: number, size: number, width: number, weight = 700) => {
+      let px = size;
+      do g.font = `${weight} ${px}px Overpass, "Arial Narrow", Arial, sans-serif`;
+      while (g.measureText(words).width > width && --px > 8);
+      g.fillText(words, x, y + px * 0.06);
+    };
+    const board = (index: number, back: string, ink: string, draw: () => void) => {
+      g.save();
+      g.translate((index % COLUMNS) * CELL_W, Math.floor(index / COLUMNS) * CELL_H);
+      g.fillStyle = back;
+      g.fillRect(0, 0, CELL_W, CELL_H);
+      g.strokeStyle = g.fillStyle = ink;
+      g.lineWidth = 5;
+      g.beginPath();
+      g.roundRect(7, 7, CELL_W - 14, CELL_H - 14, 14);
+      g.stroke();
+      draw();
+      g.restore();
+    };
+    const arrow = (x: number, y: number, turn: number, size: number) => {
+      g.save();
+      g.translate(x, y);
+      g.rotate(turn);
+      g.fillRect(-size * 0.12, -size * 0.3, size * 0.24, size * 0.8);
+      g.beginPath();
+      g.moveTo(-size * 0.42, -size * 0.2);
+      g.lineTo(0, -size * 0.72);
+      g.lineTo(size * 0.42, -size * 0.2);
+      g.fill();
+      g.restore();
+    };
+    places.forEach(({ name, s }, i) => {
+      board(i * 3, BLUE, '#ffffff', () => {
+        g.textAlign = 'left';
+        text(name, 24, 62, 52, 210);
+        text('1000 m', 24, 118, 36, 150, 600);
+        arrow(266, 84, 0.75, 74);
+      });
+      board(i * 3 + 1, BLUE, '#ffffff', () => {
+        const ahead = places.slice(i + 1, i + 3);
+        const last = places[places.length - 1];
+        if (!ahead.includes(last)) ahead.push(last);
+        ahead.forEach((place, k) => {
+          const y = 80 + (k - (ahead.length - 1) / 2) * 44;
+          g.textAlign = 'left';
+          text(place.name, 22, y, 34, 200);
+          g.textAlign = 'right';
+          text(String(Math.max(1, Math.round((place.s - s) / 1000))), CELL_W - 22, y, 34, 70);
+        });
+      });
+      board(i * 3 + 2, '#f4f5f1', '#15181b', () => {
+        g.textAlign = 'center';
+        text(name.toLocaleUpperCase('tr'), CELL_W / 2, 66, 50, CELL_W - 44, 800);
+        g.fillStyle = BLUE;
+        g.fillRect(CELL_W / 2 - 62, 100, 124, 40);
+        g.fillStyle = '#ffffff';
+        text('D 100', CELL_W / 2, 120, 32, 110, 800);
+      });
+    });
+    const texture = new CanvasTexture(sheet);
+    texture.colorSpace = SRGBColorSpace;
+    texture.flipY = false;
+    texture.anisotropy = 8;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.magFilter = LinearFilter;
+    return texture;
+  }
+}

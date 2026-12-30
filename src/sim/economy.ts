@@ -356,6 +356,12 @@ export class HighwayEconomy {
     return this._earn(earned);
   }
 
+  /** For reaching the next place on the D-100. */
+  awardPlace() {
+    const { earningsMult } = this._getEarningsMultipliers();
+    return this._earn(Math.round(160 * this.streakMult * earningsMult));
+  }
+
   awardCityComplete() {
     const { earningsMult } = this._getEarningsMultipliers();
     const earned = Math.round(950 * this.streakMult * earningsMult);

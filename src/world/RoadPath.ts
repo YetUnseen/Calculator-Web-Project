@@ -61,13 +61,23 @@ export class RoadPath {
   }
 
   frame(s: number, out: Frame = {} as Frame): Frame {
+    const { map } = this.route;
+    if (map) {
+      map.position(s, out);
+      return this.lean(s, out);
+    }
     const at = Math.max(0, (s - START_S) / STEP);
     this.reach(s);
     const i = Math.floor(at);
     const t = at - i;
-    const { xs, zs, route } = this;
+    const { xs, zs } = this;
     out.x = xs[i] + (xs[i + 1] - xs[i]) * t;
     out.z = zs[i] + (zs[i + 1] - zs[i]) * t;
+    return this.lean(s, out);
+  }
+
+  private lean(s: number, out: Frame) {
+    const { route } = this;
     out.y = route.getElevation(s);
     out.heading = route.getHeading(s);
     out.slope = route.getSlope(s);

@@ -9,6 +9,7 @@ export interface LoadableGame {
 export type CreateGame = (onLock: () => void) => LoadableGame;
 
 const SCRIPT_URL = new URL('game.js', (document.currentScript as HTMLScriptElement).src).href;
+const MAP_URL = new URL('d100.js', SCRIPT_URL).href;
 const SCRIPT_SHARE = 0.15;
 /** Milliseconds of work between two moments for the page: to move the bar, or to answer the calculator. */
 const BUSY_WANTED = 60;
@@ -106,7 +107,7 @@ export class GameLoader {
   }
 
   async _load() {
-    this._createGame ??= await this._loadScript();
+    if (!this._createGame) [this._createGame] = await Promise.all([this._loadScript(), this._loadMap()]);
     this._built = 0;
     const game = this._game = this._createGame(this.onLock);
     let since = performance.now();
@@ -118,6 +119,17 @@ export class GameLoader {
       since = performance.now();
     }
     this._ready = true;
+  }
+
+  /** The map of the real road. Without it the game still has its own. */
+  _loadMap(): Promise<void> {
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = MAP_URL;
+      script.addEventListener('load', () => resolve());
+      script.addEventListener('error', () => resolve());
+      document.head.append(script);
+    });
   }
 
   _loadScript(): Promise<CreateGame> {

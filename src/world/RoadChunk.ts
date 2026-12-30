@@ -25,6 +25,9 @@ export interface ChunkMaterials {
   prop: Material;
 }
 
+/** Up to here the real road runs through one town after another and is lit all the way. */
+const CITY_LIGHTS_END = 86000;
+
 const CONCRETE = { color: 0x9b978e, rough: 0.9, grain: 1 };
 const STEEL = { color: 0xa9afb4, rough: 0.42, metal: 0.85 };
 const DARK_STEEL = { color: 0x3a4046, rough: 0.5, metal: 0.7 };
@@ -35,6 +38,7 @@ export function lampPower(strand: Strand, slot: number): number {
   const { route } = strand;
   if (route.getHighwayTunnelAt(s) || route.getHighwayTunnelAt(s + 14) || route.getHighwayTunnelAt(s - 14)) return 0;
   if (route.getZoneInfo(s).zone !== 'highway') return 1;
+  if (route.map) return s < CITY_LIGHTS_END || hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
   if (route.isNearInterchange(s, 520, 420)) return 1;
   return hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.5 ? 1 : 0;
 }
@@ -341,7 +345,7 @@ export class RoadChunk {
   private verges() {
     const { stretch } = this;
     const ground = new GroundStrip();
-    const outside = (row: Row) => !row.tunnel && row.urban < 0.98;
+    const outside = (row: Row) => !row.tunnel && !row.bridge && row.urban < 0.98;
     const shape = [[-0.05, 0.01], [0.9, -0.05], [3, -0.32], [9, -2.4]];
     stretch.runs((row) => outside(row), (a, z) => ground.strip(stretch, a, z, shape, (row) => row.right, 1));
     stretch.runs((row) => outside(row) && row.opposing, (a, z) => ground.strip(stretch, a, z, shape, () => OPPOSING_OUTER, -1));
@@ -462,6 +466,7 @@ class GroundStrip {
   strip(stretch: Stretch, first: number, last: number, shape: number[][], edge: (row: Row) => number, side: 1 | -1) {
     const base = this.position.length / 3;
     const width = shape.length;
+    const { map } = stretch.strand.route;
     for (let i = first; i <= last; i++) {
       const row = stretch.rows[i];
       const f = stretch.frames[i];
@@ -476,9 +481,10 @@ class GroundStrip {
         const length = Math.hypot(slope, 1);
         this.normal.push((-slope * right[0]) / length, 1 / length, (-slope * right[1]) / length);
         const gravel = Math.max(0, 1 - out / 1.6);
-        const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome), out);
+        const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome, !!map), out);
         for (let k = 0; k < 3; k++) this.color.push(colour[k] + ([0.2, 0.18, 0.15][k] - colour[k]) * gravel);
-        this.ground.push(-0.4 * gravel, 0, 0, 0);
+        const paved = map ? smoothstep(0.12, 0.5, map.built(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z)) : 0;
+        this.ground.push(-0.4 * gravel, 0, -paved * 0.7, 0);
         if (i > first && c > 0) {
           const v = base + (i - first) * width + c;
           const b = v - width;

@@ -10,7 +10,7 @@ import { SignBuilder, SIGNS } from './signs';
 import type { PlantName } from './plants';
 
 /** What a wall is made of. Kept in step with the shader. */
-const GLASS = 0, STONE = 1, BRICK = 2, BANDS = 3, TIMBER = 4, STUCCO = 5, PLAIN = 6;
+export const GLASS = 0, STONE = 1, BRICK = 2, BANDS = 3, TIMBER = 4, STUCCO = 5, FLATS = 6, PLAIN = 7;
 
 interface Theme {
   walls: [number, number][];
@@ -90,9 +90,9 @@ export function facadeMaterial() {
       gGlow=vec3(0.); gMetal=0.; gTilt=vec2(0.); gBump=vec2(0.); gAt=vAt.xy;
       float kind=vWall.x, seed=vWall.y, busy=vWall.z, base=vWall.w; float dist=length(vWorld-cameraPosition);
       vec3 paint=vPaint;
-      if(vFace.y>.5||kind>5.5){
+      if(vFace.y>.5||kind>6.5){
         gAt=(vFace.y>.5?vAt.xz:vAt.xy+vAt.z)/3.; vec4 k=relief(CONCRETE,gAt); vec3 kf=finish(CONCRETE,gAt).xyz; gBump=slope(k); gOpen=kf.x;
-        diffuseColor.rgb=(kind>5.5?paint:vec3(.2,.2,.205))*(.55+.7*k.b); gRough=kf.y;
+        diffuseColor.rgb=(kind>6.5?paint:vec3(.2,.2,.205))*(.55+.7*k.b); gRough=kf.y;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.86,.92),uSnow*step(.5,vFace.y)*.95);
       } else {
         bool side=abs(vFace.x)>.5;
@@ -100,7 +100,7 @@ export function facadeMaterial() {
         vec3 e=normalize(side?vec3(vEye.z*-vFace.x,vEye.y,vEye.x*vFace.x):vec3(vEye.x*vFace.z,vEye.y,vEye.z*vFace.z));
         u+=width*.5; float v=vAt.y+vSize.y*.5+base;
         bool street=v<4.6&&base<1.;
-        vec2 bay=kind<.5?vec2(1.55,3.7):kind<1.5?vec2(3.1,3.5):kind<2.5?vec2(2.7,3.3):kind<3.5?vec2(5.2,3.6):kind<4.5?vec2(2.5,3.1):vec2(3.7,3.3);
+        vec2 bay=kind<.5?vec2(1.55,3.7):kind<1.5?vec2(3.1,3.5):kind<2.5?vec2(2.7,3.3):kind<3.5?vec2(5.2,3.6):kind<4.5?vec2(2.5,3.1):kind<5.5?vec2(3.7,3.3):vec2(3.1,3.);
         bay.x=width/max(1.,floor(width/bay.x+.5));
         if(street) bay=vec2(width/max(1.,floor(width/5.4+.5)),4.6);
         else v-=base<1.?4.6:0.;
@@ -112,7 +112,10 @@ export function facadeMaterial() {
         else if(kind<2.5) open=vec4(.24,.22,.76,.78);
         else if(kind<3.5) open=vec4(.0,.36,1.,.88);
         else if(kind<4.5) open=vec4(.16,.16,.84,.84);
-        else open=vec4(.28,.18,.72,.8);
+        else if(kind<5.5) open=vec4(.28,.18,.72,.8);
+        // Every third column of a block of flats has balconies
+        bool flats=kind>5.5, balcony=flats&&!street&&mod(id.x+floor(seed*3.),3.)<.5;
+        if(flats&&!street) open=balcony?vec4(.05,.3,.95,.88):vec4(.24,.26,.76,.8);
         vec2 aa=fwidth(vec2(u,v)/bay)*.75+1e-4;
         vec2 in0=smoothstep(open.xy-aa,open.xy+aa,f)*(1.-smoothstep(open.zw-aa,open.zw+aa,f));
         // Far away the windows shrink to an even mix
@@ -129,6 +132,19 @@ export function facadeMaterial() {
         else if(boards) wall=paint*(.25+1.6*k.b)*(.72+.5*m.r);
         else if(kind<.5){ wall=paint*.55; gRough=.35; gMetal=.4; }
         if(street) wall=mix(vec3(.12,.12,.125),paint*.7,step(.8,f.y));
+        if(flats&&!street){
+          float near2=1.-blur; float hue=h11(seed*71.);
+          if(balcony){
+            float rail=step(f.y,.3)*step(.02,f.y); vec3 front=hue<.4?paint*1.12:hue<.7?vec3(.62,.63,.62):paint*vec3(.62,.6,.58);
+            float bars=hue<.4?1.:.55+.45*step(.5,fract(f.x*bay.x*7.)); wall=mix(wall,front*mix(1.,bars,near2),rail*.9);
+            wall*=1.-.45*smoothstep(.86,.9,f.y)*step(f.y,.985)*near2;
+          } else {
+            // White frames, and air conditioners under some windows
+            vec2 q=abs(vec2(f.x-.5,f.y-.53)*bay)-vec2(.92,.93); wall=mix(wall,vec3(.7),smoothstep(.02,-.02,max(q.x,q.y))*near2*.8);
+            vec2 a=abs((f-vec2(.7,.12))*bay)-vec2(.4,.26); float unit=smoothstep(.02,-.02,max(a.x,a.y))*step(.72,h11(cellId*43.))*near2;
+            wall=mix(wall,vec3(.66,.66,.63)*(.75+.25*step(.2,length((f-vec2(.66,.12))*bay))),unit);
+          }
+        }
         // Sills, ledges and shade under each floor
         if(!street&&kind>.5){
           float ledge=smoothstep(.05,.0,abs(f.y-.03))*(1.-blur); wall*=1.+.22*ledge;
