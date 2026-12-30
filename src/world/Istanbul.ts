@@ -270,7 +270,9 @@ export class IstanbulBlock {
         const ax = points[p * 2], az = points[p * 2 + 1], dx = points[p * 2 + 2] - ax, dz = points[p * 2 + 3] - az;
         const length = Math.hypot(dx, dz);
         if (length < 0.4) continue;
-        const parts = Math.max(1, Math.round(length / 13));
+        // The land is steepest right beside the D-100
+        const aside = Math.abs((ax + dx / 2 - middle.x) * cos + (az + dz / 2 - middle.z) * sin);
+        const parts = Math.max(1, Math.round(length / (aside < 90 ? 6 : 13)));
         for (let i = 0; i < parts + (p === last - 1 ? 1 : 0); i++) {
           const t = i / parts;
           rows.push({ x: ax + dx * t, z: az + dz * t, ox: -dz / length, oz: dx / length, along: along + length * t });
@@ -316,6 +318,11 @@ export class IstanbulBlock {
         }
         // The road lies a little above the pavements, so that they do not cross it at corners
         const now = [spot(row, -half, 0.05), spot(row, half, 0.05)];
+        if (!bridge && Math.abs(d) < 90) {
+          // Never lower than the land under its middle
+          const rise = Math.min(2.5, spot(row, 0, 0.05)[1] - (now[0][1] + now[1][1]) / 2);
+          if (rise > 0) for (const p of now) p[1] += rise;
+        }
         if (walk) now.push(spot(row, -half - walk, 0), spot(row, half + walk, 0));
         if (before) {
           b.use(LANE).face(before[0], before[1], now[1], now[0]);
@@ -345,16 +352,20 @@ export class IstanbulBlock {
           b.face(at(0.1, -0.07), at(0.1, 0.07), at(0.5, 0.07), at(0.5, -0.07));
         }
       }
+      let lamp = -20;
       for (let i = 1; i < rows.length; i++) {
         const row = rows[i];
         const d = off(row.x, row.z);
-        if (main && i % 3 === 1) {
-          const side = i % 2 ? 1 : -1;
-          if (taken(row, side * (half + 0.7), 0.5)) continue;
+        // Nothing may stick up through a viaduct
+        const under = d > -29 && d < 13.5;
+        if (main && row.along - lamp > 36) {
+          lamp = row.along;
+          const side = 1;
+          if (under || taken(row, side * (half + 0.7), 0.5)) continue;
           const [x, y, z] = spot(row, side * (half + 0.7), 0);
           if (Math.abs(d) < 160) props.use(STEEL).at(x, y, z, () => props.post(0.09, 0.06, 7.6, 6));
           props.use(STREET_LIGHT).at(x - row.ox * side * 0.9, y + 7.6, z - row.oz * side * 0.9, () => props.box(0.5, 0.16, 0.5));
-        } else if (!main && Math.abs(d) < 170 && random() < 0.6 && !taken(row, 0, 2.5)) this.parked(row, spot, half, random);
+        } else if (!main && Math.abs(d) < 170 && random() < (Math.abs(d) < 90 ? 0.3 : 0.6) && !taken(row, 0, 2.5)) this.parked(row, spot, half, random);
       }
     }
   }

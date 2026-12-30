@@ -122,3 +122,33 @@ test('traffic comes in waves and follows the chosen level', () => {
   assert.ok(flowAt(36000, 3, 0.3, map, out).pace < 0.75, 'jams at the bridge in the rush hour');
   assert.equal(flowAt(100000, 1, 0.3, map, out).pace, 1);
 });
+
+test('no house stands in a street or on the road, and no two bridges over it overlap', () => {
+  let inStreet = 0, onRoad = 0, checked = 0;
+  for (let k = 0; k * 144 < map.endS; k += 5) {
+    const s = k * 144 + 72;
+    for (const { points, bridge } of map.streetsAt(k)) {
+      if (bridge) continue;
+      for (let i = 0; i < points.length; i += 2) {
+        checked++;
+        if (map.occupied(points[i], points[i + 1], s, 0)) inStreet++;
+      }
+    }
+    if (map.bridgeAt(s)) continue;
+    map.position(s, spot);
+    const h = map.heading(s);
+    for (let d = -26; d <= 10; d += 4) if (map.occupied(spot.x + Math.cos(h) * d, spot.z + Math.sin(h) * d, s, 0)) onRoad++;
+  }
+  assert.ok(checked > 10000);
+  assert.ok(inStreet < checked * 0.002, `${inStreet} of ${checked}`);
+  assert.equal(onRoad, 0);
+  const { over } = map.meta;
+  for (let i = 1; i < over.length; i++) assert.ok(over[i][0] > over[i - 1][0] + 1);
+});
+
+test('the edge of the road opens only where a street joins', () => {
+  let open = 0;
+  for (let s = 0; s < map.endS; s += 10) if (map.opening(s, 1) > 0) open++;
+  const share = open / (map.endS / 10);
+  assert.ok(share > 0.05 && share < 0.5, `${share}`);
+});

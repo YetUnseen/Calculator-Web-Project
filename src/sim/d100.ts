@@ -180,6 +180,16 @@ export class D100Map {
     const x = take16(buildings), z = take16(buildings);
     this.boxes = { x, z, turn: take8(buildings), w: take8(buildings), d: take8(buildings), h: take8(buildings), kind: take8(buildings) };
 
+    // Two bridges over the road that would lie in each other become the wider one
+    const across = (over: Meta['over'][number], d: number) => over[0] + (d + 9.45) * Math.tan(over[1]);
+    const kept: Meta['over'] = [];
+    for (const over of [...meta.over].sort((a, b) => b[2] - a[2])) {
+      const meets = kept.some((other) => [-72, -38, -10, 22, 56].some((d) => (
+        Math.abs(across(over, d) - across(other, d)) < over[2] / 2 / Math.cos(over[1]) + other[2] / 2 / Math.cos(other[1]) + 1.5)));
+      if (!meets) kept.push(over);
+    }
+    meta.over = kept.sort((a, b) => a[0] - b[0]);
+
     this.places = meta.places.map(([name, s]) => ({ name, s }));
     this.startS = 0;
     this.endS = meta.s0 + (n - 1) * meta.knot - 3200;

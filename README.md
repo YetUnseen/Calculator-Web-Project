@@ -7,6 +7,9 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 
 `steam/` is a separate native edition in C++ and shares no code with this one.
 
+There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
+highway with exits into cities. Settings also has the traffic, from light to rush hour, and the place to start from.
+
 ## Working on it
 
 Needs Node 22 or newer.
@@ -38,7 +41,24 @@ minutes.
 | `ui/` | Gauges, garage menu, settings, messages |
 | `audio/`, `radio/`, `input/` | Synthesised sound, YouTube radio, keyboard, touch and gamepad |
 
-All shapes and textures are made by code when the game starts; there are no model or image files. The fonts are Barlow
+### The D-100
+
+`data/d100.bin` holds the line and height of the road, the land, 83,000 buildings, bridges and signs; `data/streets.bin`
+holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
+`src/world/Istanbul.ts` draws them.
+
+The game's road is wider than the real one, so streets beside it are moved out, and buildings that reached into a street
+are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
+fronts, colours and rooms are invented, and the 500T bus is drawn from imagination.
+
+The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
+scipy and rasterio, and run from the top folder with a `work/` folder for downloads. `streets.py` runs last, on a fresh
+`d100.bin` from `pack.py`. `check.ts` looks along the whole road for mistakes.
+
+Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
+Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.
+
+All shapes and textures of the cars, plants and buildings are made by code when the game starts; there are no model or image files. The fonts are Barlow
 and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
