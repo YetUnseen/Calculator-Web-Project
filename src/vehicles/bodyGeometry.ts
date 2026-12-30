@@ -1,6 +1,6 @@
 import { clamp, smoothstep } from '../core/math';
 import { Builder } from '../render/Builder';
-import type { Body, Curve } from './shapes';
+import type { Body, Curve, Design } from './shapes';
 
 /** What a fragment of a vehicle is, in the fourth number of `aSurface`. */
 export const PART = {
@@ -69,6 +69,8 @@ export class Lines {
 
   /** Half the width of the roof, or of the flat of the bonnet. */
   roofHalf(t: number) {
+    const { design } = this.body.shape;
+    if (design) return curveAt(design.roofHalf, t * (this.body.z1 - this.body.z0));
     const c = this.cabin(t);
     return this.half(t) * (0.8 + (this.body.shape.roof - 0.8) * c);
   }
@@ -79,10 +81,28 @@ export class Lines {
     return this.belt(t) + rise * (0.7 + 0.18 * this.cabin(t));
   }
 
+  /** Half the width covered by the picture of one half of the nose or tail, laid out flat. */
+  get span() {
+    return this.body.width / 2 + (this.body.shape.design ? 0.6 : 0.02);
+  }
+
   /** Radius of the holes for the wheels. */
   get arch() {
-    return this.body.wheelRadius * 1.07 + 0.02;
+    return this.body.wheelRadius * (this.body.shape.design ? 1.05 : 1.07) + (this.body.shape.design ? 0.014 : 0.02);
   }
+}
+
+/** How far the folds of a design stand out at a place on its side. */
+export function foldAt({ folds = [] }: Design, along: number, y: number) {
+  let sum = 0;
+  for (const [[z0, y0], [z1, y1], out, wide] of folds) {
+    const w = (along - z0) / (z1 - z0);
+    if (w < 0 || w > 1) continue;
+    const off = (y - (y0 + (y1 - y0) * w)) / wide;
+    // Sharp above, fading below
+    sum += out * Math.min(1, w * 6, (1 - w) * 6) * (off > 0 ? Math.exp(-off * off * 4) : Math.exp(-off * off));
+  }
+  return sum;
 }
 
 /** Which part of the ring around a cross-section is which. */
@@ -96,7 +116,8 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
   const { body } = lines;
   const { shape } = body;
   const length = body.z1 - body.z0;
-  const SIDE = 8 * detail, RISE = 5 * detail, BEND = 3 * detail, ROOF = 5 * detail;
+  const { design } = shape;
+  const SIDE = (design ? 11 : 8) * detail, RISE = 5 * detail, BEND = 3 * detail, ROOF = 5 * detail;
   const ringSize = UNDER + SIDE + RISE + BEND + ROOF;
 
   // Sections stand closer together at the ends and around the wheels
@@ -114,7 +135,8 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     return 1 - Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
   };
 
-  type Point = { x: number; y: number; z: number; top: number };
+  type Point = { x: number; y: number; z: number; top: number; wrap: number };
+  const lip = design?.lip ?? 0.075;
   const rings: Point[][] = [];
   const addRing = (t: number, shrink: number, push: number) => {
     const z = lines.z(t);
@@ -123,7 +145,7 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const round = Math.max(roundF, roundR);
     const half = lines.half(t) - round * (roundF > roundR ? shape.nose * 0.9 : shape.tail * 0.8);
     const floor = lines.floor(t) + round * 0.07;
-    const top = lines.top(t) - round * 0.075;
+    const top = lines.top(t) - round * lip;
     // Low cars have fenders that stand up over the wheels
     let fender = 0;
     if (length < 7) {
@@ -137,26 +159,28 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const rail = Math.max(Math.min(lines.rail(t), top - 0.004), fender > 0 && belt === fender ? belt + 0.014 : 0);
     const cabin = lines.cabin(t);
     const ring: Point[] = [];
-    const add = (x: number, y: number, onTop: number) => ring.push({ x: Math.max(0, x), y, z, top: onTop });
+    const add = (x: number, y: number, onTop: number) => ring.push({ x: Math.max(0, x), y, z, top: design && shrink < 1 ? 0 : onTop, wrap: 0 });
 
     for (let k = 0; k < UNDER; k++) add((half * 0.88 * k) / (UNDER - 1), floor, 0);
     // Up the side: a rounded sill, a slight hollow, the shoulder
     for (let k = 1; k <= SIDE; k++) {
       const u = k / SIDE;
       const y = floor + (belt - floor) * u;
-      const sill = Math.pow(1 - Math.min(1, u / 0.2), 2) * 0.12;
-      const shoulder = Math.pow(Math.max(0, (u - 0.72) / 0.28), 2) * 0.03;
+      const sill = Math.pow(1 - Math.min(1, u / 0.2), 2) * (design ? design.tuck / 0.55 : 0.12);
+      const shoulder = Math.pow(Math.max(0, (u - 0.72) / 0.28), 2) * (design?.shoulder ?? 0.03);
       let hollow = 0;
       let flare = 0;
       for (const { z: at } of body.axles) {
         const dist = Math.hypot(z - at, y - body.wheelRadius);
-        flare = Math.max(flare, Math.exp(-(((dist - lines.arch * 1.02) / 0.105) ** 2)));
+        const swell = Math.exp(-(((dist - lines.arch * 1.02) / 0.105) ** 2));
+        flare = Math.max(flare, swell * (design ? design.flares[z < 0 ? 0 : 1] : shape.flare));
       }
       const between = smoothstep(0.24, 0.4, t) * (1 - smoothstep(0.66, 0.78, t));
       hollow = shape.waist * between * Math.exp(-(((u - 0.42) / 0.24) ** 2));
       // A crease along the doors
-      const crease = 0.009 * Math.exp(-(((u - 0.8) / 0.055) ** 2)) * smoothstep(0.1, 0.25, t) * (1 - smoothstep(0.9, 1, t));
-      add(half * (1 - sill * 0.55 - shoulder) - hollow + flare * shape.flare + crease, y, 0);
+      const crease = (design ? 0 : 0.009) * Math.exp(-(((u - 0.8) / 0.055) ** 2)) * smoothstep(0.1, 0.25, t) * (1 - smoothstep(0.9, 1, t));
+      const fold = design ? foldAt(design, z - body.z0, y) : 0;
+      add(half * (1 - sill * 0.55 - shoulder) - hollow + flare + crease + fold, y, 0);
     }
     // Over the shoulder and up the side windows
     const foot = ring[ring.length - 1].x - 0.012 - 0.035 * cabin;
@@ -184,6 +208,17 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const screen = smoothstep(cowl - 0.02, cowl + 0.04, t) * (1 - smoothstep(brow - 0.02, brow + 0.12, t));
     const back = smoothstep(crown - 0.1, crown + 0.02, t) * (1 - smoothstep(deck, deck + 0.03, t));
     const middleY = (floor + top) / 2;
+    if (design) {
+      const along = z - body.z0;
+      for (const { from, to, across, wide, high } of design.humps ?? []) {
+        const k = smoothstep(from, from + (to - from) * 0.35, along) * (1 - smoothstep(to - (to - from) * 0.3, to, along));
+        if (k <= 0) continue;
+        for (const p of ring) {
+          const off = (p.x - across) / wide;
+          if (p.y > belt - 0.02) p.y += high * k * Math.exp(-off * off) * smoothstep(belt - 0.02, belt + 0.02, p.y);
+        }
+      }
+    }
     for (const p of ring) {
       if (shrink < 1) {
         p.x *= shrink;
@@ -191,17 +226,51 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
       }
       const across = p.x / (body.width / 2);
       const high = clamp((p.y - belt) / (body.height * 0.3), 0, 1);
-      p.z += shape.bow * across * across * wF - shape.bow * 0.7 * across * across * wR;
-      p.z += shape.rake * (p.y / body.height - 0.3) * wF - shape.rake * 0.5 * (p.y / body.height - 0.4) * wR;
+      if (design) {
+        p.z += (design.bow[0] * across * across + curveAt(design.nose, p.y)) * wF - (design.bow[1] * across * across + curveAt(design.tail, p.y)) * wR;
+      } else {
+        p.z += shape.bow * across * across * wF - shape.bow * 0.7 * across * across * wR;
+        p.z += shape.rake * (p.y / body.height - 0.3) * wF - shape.rake * 0.5 * (p.y / body.height - 0.4) * wR;
+      }
       if (length < 7) p.z += (screen - back) * 0.15 * across * across * high;
       p.z += push;
     }
     rings.push(ring);
   };
 
-  for (const s of [0.002, 0.15, 0.4, 0.7, 0.9]) addRing(0, s, -0.02 * (1 - s * s));
+  const shrinks = design && detail > 1 ? [0.002, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.95] : [0.002, 0.15, 0.4, 0.7, 0.9];
+  for (const s of shrinks) addRing(0, s, -0.02 * (1 - s * s));
   for (const t of ts) addRing(t, 1, 0);
-  for (const s of [0.9, 0.7, 0.4, 0.15, 0.002]) addRing(1, s, 0.015 * (1 - s * s));
+  for (const s of [...shrinks].reverse()) addRing(1, s, 0.015 * (1 - s * s));
+  unroll();
+
+  /**
+   * How far each point is from the middle of the bumper along the surface, so that lamps drawn on
+   * the picture of the nose or tail run round the corner without being stretched.
+   */
+  function unroll() {
+    const middle = (list: Point[][], sign: number) => {
+      const caps = shrinks.length;
+      const line: [number, number][] = [];
+      for (let i = caps; i >= 0; i--) line.push([list[i][0].y, list[i][0].z]);
+      for (let i = 0; i < Math.floor(list.length * 0.45); i++) line.push([list[i][ringSize - 1].y, list[i][ringSize - 1].z]);
+      const rising: [number, number][] = [];
+      for (const p of line) if (!rising.length || p[0] > rising[rising.length - 1][0] + 0.004) rising.push(p);
+      return (y: number) => {
+        if (y <= rising[0][0]) return rising[0][1] * sign;
+        for (let i = 1; i < rising.length; i++) {
+          const [y1, z1] = rising[i], [y0, z0] = rising[i - 1];
+          if (y <= y1) return (z0 + ((z1 - z0) * (y - y0)) / (y1 - y0)) * sign;
+        }
+        return rising[rising.length - 1][1] * sign;
+      };
+    };
+    const front = middle(rings, 1), rear = middle([...rings].reverse(), -1);
+    const centre = (body.z0 + body.z1) / 2;
+    for (const ring of rings) {
+      for (const p of ring) p.wrap = design ? p.x + Math.max(0, p.z < centre ? p.z - front(p.y) : -p.z - rear(p.y)) : p.x;
+    }
+  }
 
   const at = (i: number, k: number) => rings[clamp(i, 0, rings.length - 1)][k];
   b.use({ color: 0xffffff, rough: 0.4, grain: PART.shell });
@@ -219,13 +288,14 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
         let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax;
         const l = Math.hypot(nx, ny, nz) || 1;
         nx /= l; ny /= l; nz /= l;
-        if (i < 2 || i > rings.length - 3) {
+        if (design ? i < 1 || i > rings.length - 2 : i < 2 || i > rings.length - 3) {
           nx = 0;
           ny = 0;
           nz = i < 2 ? -1 : 1;
         }
         b.vertex(p.x * side, p.y, p.z, nx * side, ny, nz);
         b.surfaces[b.surfaces.length - 1] = PART.shell + p.top;
+        b.colors[b.colors.length - 3] = p.wrap;
       }
     }
     for (let i = 1; i < rings.length; i++) {
@@ -263,7 +333,7 @@ export function buildWells(b: Builder, lines: Lines, sides: number) {
         const p = [y0 + Math.sin(a) * r, z + Math.cos(a) * r], q = [y0 + Math.sin(c) * r, z + Math.cos(c) * r];
         const face = [[outer * side, p[0], p[1]], [inner * side, p[0], p[1]], [inner * side, q[0], q[1]], [outer * side, q[0], q[1]]];
         if (side < 0) face.reverse();
-        b.face(face[3], face[2], face[1], face[0]);
+        b.face(face[0], face[1], face[2], face[3]);
         const wall = [[inner * side, y0, z], [inner * side, p[0], p[1]], [inner * side, q[0], q[1]]];
         if (side > 0) b.face(wall[0], wall[2], wall[1], wall[1]);
         else b.face(wall[0], wall[1], wall[2], wall[2]);

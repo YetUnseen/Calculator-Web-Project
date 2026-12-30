@@ -1,0 +1,143 @@
+import type { ArchetypeId } from '../data/archetypes';
+
+/** Colours of the instruments. */
+export interface ClusterStyle {
+  /** Face and marks of the dials, their needles, and the colour that stands out. */
+  face: string;
+  ink: string;
+  needle: string;
+  accent: string;
+  /** Older cars only ever had needles. */
+  analog?: boolean;
+  /** The rev counter stands in the middle and is the biggest. */
+  centre?: boolean;
+}
+
+/** How the inside of a car is laid out, after the car it is modelled on. */
+export interface CabinDesign {
+  leather: number;
+  /** Second colour of the seats: their middle. */
+  insert: number;
+  lining: number;
+  stitch: number;
+  /** Top of the dashboard. */
+  dash: number;
+  accent: 'carbon' | 'wood' | 'metal' | 'gloss' | 'colour';
+  accentColor?: number;
+  /** The screen in the middle: standing on the dash, or set into it below the vents. */
+  screen: { form: 'float' | 'set'; w: number; x?: number; up?: number; turn?: number };
+  vents: 'slots' | 'round' | 'band' | 'hex';
+  wheel: { form: 'round' | 'flat' | 'yoke' | 'square'; spokes: 2 | 3 | 4; r?: number; color?: number; metal?: number };
+  lever: 'stick' | 'selector' | 'pistol' | 'none';
+  handbrake?: boolean;
+  /** Small round gauges on top of the dashboard. */
+  pods?: number;
+  seats: 'comfort' | 'sport' | 'bucket';
+  belts?: number;
+  cage?: boolean;
+  cluster: ClusterStyle;
+}
+
+const BLACK = 0x17181a, TAN = 0x7a4a2a, RED = 0x5a0f0d;
+const MODERN: ClusterStyle = { face: '#0b0e12', ink: '#f2f5f7', needle: '#ff5a3c', accent: '#4aa8ff' };
+
+const PLAIN: CabinDesign = {
+  leather: 0x2b2d30, insert: 0x3a3d41, lining: 0x86837c, stitch: 0x9b9184, dash: 0x1a1b1d, accent: 'metal',
+  screen: { form: 'float', w: 0.27 }, vents: 'slots', wheel: { form: 'round', spokes: 3 }, lever: 'selector', seats: 'comfort', cluster: MODERN
+};
+
+const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
+  // Toyota Corolla: a wide pad of a dash with the screen standing on it
+  corolla: { ...PLAIN, leather: 0x232529, insert: 0x34383d, lining: 0x9c9990, stitch: 0x8e9aa6, accent: 'gloss', screen: { form: 'float', w: 0.235, up: 0.045, turn: 0 }, handbrake: false },
+  // BMW M3 F80: screen turned away from no one, carbon trim, thick wheel
+  player_gt: {
+    ...PLAIN, leather: 0x8a4a22, insert: 0x8a4a22, lining: 0x1f2023, stitch: 0x1a1a1a, accent: 'carbon', screen: { form: 'float', w: 0.25, up: 0.03, turn: -0.06 },
+    wheel: { form: 'flat', spokes: 3 }, lever: 'pistol', seats: 'sport', cluster: { face: '#0b0c0e', ink: '#f4f4f0', needle: '#ff5a1f', accent: '#ff7a2a' }
+  },
+  // Ford Focus RS: blue stitches and three gauges on the dash
+  rally_hatch: {
+    ...PLAIN, leather: 0x1a1b1e, insert: 0x24272c, lining: 0x55585c, stitch: 0x2f7df0, accent: 'gloss', screen: { form: 'set', w: 0.225 }, pods: 3,
+    wheel: { form: 'flat', spokes: 3 }, lever: 'stick', handbrake: true, seats: 'bucket', cluster: { face: '#0a0d12', ink: '#eef4ff', needle: '#4aa8ff', accent: '#4aa8ff' }
+  },
+  // Volvo V70 R: blue-faced dials and light leather
+  wagon: {
+    ...PLAIN, leather: 0x9c7650, insert: 0x9c7650, lining: 0xa39d92, stitch: 0x5e4630, dash: 0x202226, screen: { form: 'set', w: 0.2 }, wheel: { form: 'round', spokes: 3 },
+    lever: 'stick', handbrake: true, seats: 'sport', cluster: { face: '#123a6b', ink: '#f4f7fa', needle: '#ffffff', accent: '#7ec0ff', analog: true }
+  },
+  // Nissan Skyline GT-R R34: its display of boost and temperatures on top of the middle
+  jdm_coupe: {
+    ...PLAIN, leather: 0x1b1c1f, insert: 0x3b3e44, lining: 0x4b4d50, stitch: 0xa4a9af, accent: 'metal', accentColor: 0x3c4045, screen: { form: 'float', w: 0.19, x: 0, up: -0.005, turn: -0.12 },
+    wheel: { form: 'round', spokes: 3, r: 0.186 }, lever: 'stick', handbrake: true, seats: 'bucket',
+    cluster: { face: '#0c0c0d', ink: '#f6f6f2', needle: '#ff3b26', accent: '#ff5a3c', analog: true, centre: true }
+  },
+  // Ford F-150 Raptor R
+  sport_pickup: {
+    ...PLAIN, leather: 0x1a1c1f, insert: 0x2a2d31, lining: 0x5a5d60, stitch: 0xd1661f, accent: 'carbon', screen: { form: 'set', w: 0.3 }, vents: 'slots',
+    wheel: { form: 'round', spokes: 4, r: 0.19 }, lever: 'pistol', seats: 'sport', cluster: { ...MODERN, accent: '#ff8a2a', needle: '#ff8a2a' }
+  },
+  // BMW M3 E46: everything leans towards the driver
+  coupe: {
+    ...PLAIN, leather: 0x6a1512, insert: 0x6a1512, lining: 0x2a2b2e, stitch: 0x1c1c1c, accent: 'metal', accentColor: 0x8d9398, screen: { form: 'set', w: 0.19 },
+    wheel: { form: 'round', spokes: 3, r: 0.184 }, lever: 'stick', handbrake: true, seats: 'sport',
+    cluster: { face: '#c9cdd0', ink: '#14171a', needle: '#e2231a', accent: '#ff5a2a', analog: true }
+  },
+  // Nissan Silvia S15: boost gauge, bucket seats
+  drift_coupe: {
+    ...PLAIN, leather: 0x15161a, insert: 0x8a1f24, lining: 0x3b3d40, stitch: 0xc7332b, accent: 'metal', accentColor: 0x51565c, screen: { form: 'set', w: 0.18 }, pods: 2,
+    wheel: { form: 'round', spokes: 3, r: 0.172, metal: 0x1b1d20 }, lever: 'stick', handbrake: true, seats: 'bucket', belts: 0xc01818,
+    cluster: { face: '#0c0c0d', ink: '#ffe9d8', needle: '#ff4a26', accent: '#ff6a3c', analog: true, centre: true }
+  },
+  // Jeep Grand Cherokee Trackhawk
+  sport_suv: {
+    ...PLAIN, leather: 0x4a100e, insert: 0x4a100e, lining: 0x2f3033, stitch: 0xb9b9b9, accent: 'carbon', screen: { form: 'set', w: 0.24 }, wheel: { form: 'flat', spokes: 3, r: 0.19 },
+    lever: 'pistol', seats: 'sport', cluster: { ...MODERN, accent: '#ff4a3d' }
+  },
+  // Ford Mustang Shelby GT500: round vents, two brows, gauges over the middle
+  muscle: {
+    ...PLAIN, leather: 0x17181b, insert: 0x26282c, lining: 0x1d1e21, stitch: 0xc9402f, accent: 'carbon', screen: { form: 'set', w: 0.235 }, vents: 'round', pods: 2,
+    wheel: { form: 'flat', spokes: 3, r: 0.186 }, lever: 'none', seats: 'sport', cluster: { ...MODERN, needle: '#ff4a3d', accent: '#ff4a3d' }
+  },
+  // Mercedes-AMG GT: four round vents, high console
+  gt_v8: {
+    ...PLAIN, leather: RED, insert: RED, lining: 0x17181a, stitch: 0x18181a, accent: 'gloss', screen: { form: 'float', w: 0.23, up: 0.05, turn: 0 }, vents: 'round',
+    wheel: { form: 'flat', spokes: 3 }, lever: 'none', seats: 'sport', cluster: { ...MODERN, needle: '#ffcf3a', accent: '#ffcf3a' }
+  },
+  // Dodge Charger Pursuit
+  police: {
+    ...PLAIN, leather: 0x1c1d20, insert: 0x26282c, lining: 0x86857f, stitch: 0x44474b, accent: 'gloss', screen: { form: 'set', w: 0.25 },
+    wheel: { form: 'round', spokes: 3, r: 0.19 }, lever: 'pistol', seats: 'comfort', cluster: { ...MODERN, needle: '#ff4a3d' }
+  },
+  // Lamborghini Huracan: six-sided vents, start button under a flap
+  supercar: {
+    ...PLAIN, leather: BLACK, insert: 0xc4700f, lining: 0x141517, stitch: 0xe08a1a, accent: 'carbon', screen: { form: 'set', w: 0.22 }, vents: 'hex',
+    wheel: { form: 'flat', spokes: 3, r: 0.176 }, lever: 'none', seats: 'bucket', cluster: { face: '#08090b', ink: '#f4f6f8', needle: '#ff8a1a', accent: '#ffb01a', centre: true }
+  },
+  // Tesla Model S Plaid: the yoke, one wide screen, hardly a button
+  ev_hyper: {
+    ...PLAIN, leather: 0xc9c5bc, insert: 0xc9c5bc, lining: 0xa8a59d, stitch: 0xffffff, dash: 0x1c1d1f, accent: 'wood', screen: { form: 'float', w: 0.36, up: -0.01, turn: 0 },
+    vents: 'band', wheel: { form: 'yoke', spokes: 3, r: 0.18 }, lever: 'none', seats: 'sport', cluster: { ...MODERN, accent: '#e9eef2', needle: '#e9eef2' }
+  },
+  // Porsche 911 GT3 RS: rev counter in the middle, cage behind the seats
+  gt3: {
+    ...PLAIN, leather: BLACK, insert: 0x24262a, lining: 0x141517, stitch: 0xe2261c, accent: 'carbon', screen: { form: 'set', w: 0.24 }, vents: 'band',
+    wheel: { form: 'round', spokes: 3, r: 0.178, color: 0x1c1d20 }, lever: 'selector', seats: 'bucket', belts: 0xc01818, cage: true,
+    cluster: { face: '#08090a', ink: '#ffffff', needle: '#ffe14a', accent: '#ffe14a', centre: true }
+  },
+  // Koenigsegg Agera RS
+  hypercar: {
+    ...PLAIN, leather: 0x1a2a44, insert: 0x10131a, lining: 0x16171a, stitch: 0x6fa8ff, accent: 'metal', accentColor: 0xb9bfc4, screen: { form: 'set', w: 0.2 }, vents: 'round',
+    wheel: { form: 'flat', spokes: 3, r: 0.172 }, lever: 'none', seats: 'bucket', cluster: { face: '#07090d', ink: '#e8f0ff', needle: '#6fa8ff', accent: '#6fa8ff', centre: true }
+  },
+  // Aston Martin Valkyrie AMR Pro: hardly a cabin at all, and a wheel like a race car's
+  prototype: {
+    ...PLAIN, leather: 0x121315, insert: 0x1c1e21, lining: 0x101113, stitch: 0xb8e02a, dash: 0x111214, accent: 'carbon', screen: { form: 'set', w: 0.18 }, vents: 'band',
+    wheel: { form: 'square', spokes: 2, r: 0.158 }, lever: 'none', seats: 'bucket', belts: 0xb8e02a, cage: true, cluster: { face: '#050607', ink: '#ffffff', needle: '#b8e02a', accent: '#b8e02a', centre: true }
+  },
+  // Peterbilt 379: wood, dials, and a big thin wheel
+  big_rig: {
+    ...PLAIN, leather: TAN, insert: 0x8f5a34, lining: 0x8a8172, stitch: 0xe0bd8c, accent: 'wood', screen: { form: 'set', w: 0.22 }, wheel: { form: 'round', spokes: 4, r: 0.225, metal: 0xc3cacf },
+    lever: 'stick', seats: 'comfort', cluster: { face: '#101010', ink: '#f7f1e0', needle: '#ff6a2a', accent: '#ffb02e', analog: true }
+  }
+};
+
+export const cabinOf = (id: ArchetypeId): CabinDesign => CABINS[id] ?? PLAIN;

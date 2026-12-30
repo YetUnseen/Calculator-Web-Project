@@ -95,7 +95,7 @@ export class Game {
   /** The drive reached the end of the road, and starts over once this step is done. */
   private roadEnded = false;
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
-  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false };
+  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
 
   /**
    * @param onLock called when the player asks for the calculator
@@ -327,6 +327,7 @@ export class Game {
     scene.raining = drive.weather.precip === 'rain';
     scene.inTunnel = drive.zone.inTunnel;
     scene.inCity = drive.zone.zone === 'city';
+    scene.inside = economy.settings.camera === CAMERA_INTERIOR;
     this.audio.update(dt, drive.player, scene);
 
     if (this.hintLeft > 0) {
@@ -427,7 +428,7 @@ export class Game {
       show: (specs) => view.setGarageCar(specs),
       carChanged: (message) => {
         this.drive.changeCar();
-        this.audio.setEngineTone(this.drive.player.engineTone);
+        this.audio.setCar(economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
         this.carIsOld = true;
         this.toasts.message(message, 1.5);
       },
@@ -477,7 +478,7 @@ export class Game {
     });
 
     this.bindButtons();
-    this.audio.setEngineTone(this.drive.player.engineTone);
+    this.audio.setCar(this.economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
     this.syncSettings();
   }
 
@@ -907,7 +908,7 @@ export class Game {
   private changeCar() {
     this.drive.changeCar();
     this.view.setCar(this.economy.getActiveCarSpecs());
-    this.audio.setEngineTone(this.drive.player.engineTone);
+    this.audio.setCar(this.economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
     this._redraw();
   }
 

@@ -1,6 +1,7 @@
-import { BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, type BufferGeometry } from 'three';
+import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, Vector4, type BufferGeometry } from 'three';
 import { Builder, type Point2 } from '../render/Builder';
 import { lit } from '../render/shared';
+import { buildSpokes, type RimDesign } from './rims';
 
 const RUBBER = { color: 0x121314, rough: 0.9 };
 
@@ -8,8 +9,22 @@ const RUBBER = { color: 0x121314, rough: 0.9 };
  * A wheel of radius 1 and width 1, turning about x, with its outside towards +x. The spokes are
  * painted by the shader, which can smear them when the wheel spins fast.
  */
-function wheelGeometry(sides: number): BufferGeometry {
+function wheelGeometry(sides: number, rim?: RimDesign): BufferGeometry {
   const b = new Builder();
+  if (rim) {
+    // A wheel with the rim of a real car, its spokes standing in front of the brake
+    const { size: s } = rim;
+    const tyre: Point2[] = [[s - 0.03, -0.46], [s + 0.05, -0.5], [0.92, -0.485], [0.968, -0.45], [0.994, -0.37], [1, 0], [0.994, 0.37], [0.968, 0.45], [0.92, 0.487], [s + 0.075, 0.5], [s + 0.012, 0.47]];
+    b.at(0, 0, 0, () => {
+      b.use(RUBBER).lathe(tyre, sides);
+      b.use({ color: 0xffffff, rough: 0.22, metal: 0.95, grain: 2 }).lathe([[s + 0.012, 0.465], [s + 0.006, 0.492], [s - 0.012, 0.492], [s - 0.03, 0.44], [s - 0.045, 0.3], [s - 0.05, -0.1]], sides);
+      b.use({ color: 0x0c0c0d, rough: 0.9 }).lathe([[0, -0.4], [s - 0.03, -0.46]], sides);
+      // The brake disc with its caliper, and a haze in place of the spokes at speed
+      b.use({ color: 0xffffff, rough: 0.4, metal: 0.8, grain: 5 }).lathe([[s - 0.05, -0.02], [0, -0.02]], sides, true);
+    }, 0, 0, -Math.PI / 2);
+    buildSpokes(b, rim, sides > 30);
+    return b.build();
+  }
   // Outline as [radius, distance outwards]
   const tyre: Point2[] = [[0.62, -0.46], [0.74, -0.5], [0.9, -0.485], [0.965, -0.44], [0.995, -0.34], [1, 0], [0.995, 0.34], [0.965, 0.44], [0.9, 0.485], [0.74, 0.5], [0.685, 0.485]];
   b.at(0, 0, 0, () => {
@@ -24,7 +39,7 @@ function wheelGeometry(sides: number): BufferGeometry {
 
 /** Spokes drawn at an angle and distance from the hub, blurred by how fast the wheel turns. */
 const SPOKES = /* glsl */`
-varying vec3 vP; varying vec4 vSurface; varying vec3 vColour; varying vec3 vRim; varying vec3 vSpin;
+varying vec3 vP; varying vec4 vSurface; varying vec3 vColour; varying vec3 vRim; varying vec3 vSpin; varying vec2 vUp; uniform vec4 uRim;
 float gR, gM; vec2 gBump, gAt;
 float bars(float a, float n, float width, float blur){
   float x=abs(fract(a*n/6.28318+.5)-.5)/n*6.28318; float w=fwidth(a)+.012;
@@ -35,7 +50,17 @@ float bars(float a, float n, float width, float blur){
 const FACE = /* glsl */`
 {
   gR=vSurface.x; gM=vSurface.y; gBump=vec2(0.); gAt=vP.xy; diffuseColor.rgb=vColour; float grain=vSurface.w;
-  if(grain>1.5) diffuseColor.rgb=vRim;
+  if(grain>4.5){
+    // Behind the spokes. The caliper stays where it is while the disc turns
+    float r=length(vP.yz), a=atan(vP.z,vP.y)-atan(vUp.y,vUp.x); a=mod(a*vSpin.z+3.14159,6.28318)-3.14159;
+    float edge=uRim.w*.86; float disc=smoothstep(edge+.012,edge,r)*smoothstep(.24,.26,r); float holes=smoothstep(.02,.012,length(vec2(fract(r*11.)-.5,(fract(a*4.+floor(r*11.)*.37)-.5)*r*2.2)*.09));
+    vec3 behind=mix(vec3(.009),vec3(.23,.225,.22)*(.85+.15*sin(r*170.)),disc); behind*=1.-.75*holes*disc*(1.-vSpin.x);
+    float cal=smoothstep(.5,.47,abs(a-1.25))*smoothstep(uRim.w*.52,uRim.w*.54,r)*smoothstep(uRim.w*.98,uRim.w*.95,r);
+    float haze=vSpin.x*.42*smoothstep(uRim.w,uRim.w*.9,r); behind=mix(behind,uRim.rgb*(.8+.3*smoothstep(.35,.2,abs(a-1.25))),cal);
+    diffuseColor.rgb=mix(behind,vRim*.6,haze); gR=mix(mix(.6,.3,disc),.35,cal); gM=mix(disc*.85*(1.-cal),.7,haze);
+  }
+  else if(grain>2.5){ if(vSpin.x>.55) discard; diffuseColor.rgb=grain>3.5?vColour:vRim; gAt=vP.yz*1.6; vec4 metal=relief(STEEL,gAt); gBump=slope(metal)*.25; gR=vSurface.x*(.8+.4*metal.z); }
+  else if(grain>1.5) diffuseColor.rgb=vRim;
   else if(grain>.5){
     float r=length(vP.yz), a=atan(vP.z,vP.y); float blur=vSpin.x, style=vSpin.y; float side=vSpin.z;
     float spoke;
@@ -80,8 +105,8 @@ export class Wheels {
   private readonly spin: InstancedBufferAttribute;
   count = 0;
 
-  constructor(readonly capacity: number, sides: number) {
-    const geometry = wheelGeometry(sides);
+  constructor(readonly capacity: number, sides: number, rimDesign?: RimDesign) {
+    const geometry = wheelGeometry(sides, rimDesign);
     geometry.setAttribute('aColour', geometry.getAttribute('color') as BufferAttribute);
     geometry.deleteAttribute('color');
     this.rim = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
@@ -90,10 +115,12 @@ export class Wheels {
     this.spin.setUsage(DynamicDrawUsage);
     geometry.setAttribute('aRim', this.rim);
     geometry.setAttribute('aSpin', this.spin);
+    const brake = new Color(rimDesign?.brake ?? 0x3a3d40);
     const material = lit(new MeshStandardMaterial(), {
       key: 'wheel',
-      vertexPars: 'attribute vec4 aSurface; attribute vec3 aColour, aRim, aSpin; varying vec3 vP; varying vec4 vSurface; varying vec3 vColour, vRim, vSpin;',
-      vertex: 'vP=position; vSurface=aSurface; vColour=aColour; vRim=aRim; vSpin=aSpin;',
+      uniforms: { uRim: { value: new Vector4(brake.r, brake.g, brake.b, rimDesign?.size ?? 0.7) } },
+      vertexPars: 'attribute vec4 aSurface; attribute vec3 aColour, aRim, aSpin; varying vec3 vP; varying vec4 vSurface; varying vec3 vColour, vRim, vSpin; varying vec2 vUp;',
+      vertex: 'vP=position; vSurface=aSurface; vColour=aColour; vRim=aRim; vSpin=aSpin; { mat3 R=mat3(instanceMatrix); vUp=vec2(R[1].y,R[2].y); }',
       fragmentPars: SPOKES,
       color: FACE,
       normal: 'normal=tilted(normal,gAt,gBump);',

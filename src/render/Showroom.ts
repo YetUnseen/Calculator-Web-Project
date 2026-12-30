@@ -205,6 +205,7 @@ export class Showroom {
     this.car?.dispose();
     const car = this.car = new PlayerCar(this.scene, specs, sheetSize);
     const { shape } = car;
+    car.setInside(false, false);
     car.ground.makeTranslation(0, 0, -(shape.z0 + shape.z1) / 2);
     this.near.visible = shape.length < 8;
     const uniforms = (this.floor.material as unknown as typeof FLOOR_SHADER).uniforms;

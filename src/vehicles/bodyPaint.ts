@@ -68,6 +68,28 @@ const box = (g: G, x: number, y: number, w: number, h: number, style: string, r 
   g.fill();
 };
 
+// Istanbul's plates begin with 34; Q, W and X are not used
+const plateLetter = (i: number) => 'ABCDEFGHJKLMNPRSTUVYZ'[i % 21];
+/** Every kind of car has its own number. */
+export function plateNumber(id: string) {
+  const a = id.charCodeAt(0), b = id.charCodeAt(id.length - 1);
+  return `34 ${plateLetter(a)}${plateLetter(a * b)}${plateLetter(b * 5)} ${100 + ((a * 37 + b * 91) % 899)}`;
+}
+
+/** Turns the finished pictures into textures. */
+export function finishSheets(material: HTMLCanvasElement, lamps: HTMLCanvasElement, decal: HTMLCanvasElement): BodySheets {
+  const finish = (canvas: HTMLCanvasElement, color: boolean) => {
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = color ? SRGBColorSpace : NoColorSpace;
+    texture.flipY = false;
+    texture.anisotropy = 8;
+    texture.minFilter = LinearMipmapLinearFilter;
+    texture.magFilter = LinearFilter;
+    return texture;
+  };
+  return { material: finish(material, false), lamps: finish(lamps, false), decal: finish(decal, true) };
+}
+
 /** Paints one kind of car. */
 export function paintBody(lines: Lines, size: number): BodySheets {
   const { body } = lines;
@@ -622,10 +644,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
     words(g, text, 0.022, y, 0.092, '#15181c', '700', 0.76);
     words(g, 'TR', -0.2335, y - 0.028, 0.034, '#e9ecec', '700', 0.9);
   };
-  const [a, b] = [body.id.charCodeAt(0), body.id.charCodeAt(body.id.length - 1)];
-  // Istanbul's plates begin with 34; Q, W and X are not used
-  const letter = (i: number) => 'ABCDEFGHJKLMNPRSTUVYZ'[i % 21];
-  const number = `34 ${letter(a)}${letter(a * b)}${letter(b * 5)} ${100 + ((a * 37 + b * 91) % 899)}`;
+  const number = plateNumber(body.id);
   if (!box1 || shape.livery !== 'freight') {
     rear(k, (g) => plate(g, car ? plateY() : H * 0.21, number));
     if (car && shape.grille !== 'none') front(k, (g) => plate(g, lines.floor(0) + 0.14, number));
@@ -698,14 +717,5 @@ export function paintBody(lines: Lines, size: number): BodySheets {
     rear(k, (g) => words(g, '500T', 0, H * 0.805, 0.36, LED, '800', 1.1));
   }
 
-  const finish = (canvas: HTMLCanvasElement, color: boolean) => {
-    const texture = new CanvasTexture(canvas);
-    texture.colorSpace = color ? SRGBColorSpace : NoColorSpace;
-    texture.flipY = false;
-    texture.anisotropy = 8;
-    texture.minFilter = LinearMipmapLinearFilter;
-    texture.magFilter = LinearFilter;
-    return texture;
-  };
-  return { material: finish(materialCanvas, false), lamps: finish(lampCanvas, false), decal: finish(decalCanvas, true) };
+  return finishSheets(materialCanvas, lampCanvas, decalCanvas);
 }

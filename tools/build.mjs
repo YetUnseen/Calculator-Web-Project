@@ -1,6 +1,6 @@
 // Bundles src/ into two classic scripts in dist/. Classic scripts (rather than modules) are what
 // lets the game run by opening index.html directly from disk.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { build, context } from 'esbuild';
 
 const options = {
@@ -19,6 +19,10 @@ const options = {
 // The map of the real road travels as text in a script of its own, because a page opened from disk may not read files
 const packed = ['d100', 'streets'].map((name) => readFileSync(`data/${name}.bin`).toString('base64'));
 writeFileSync('dist/d100.js', `window.HIGHWAY_D100=${JSON.stringify(packed)};\n`);
+
+// So do the recorded sounds
+const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => name.endsWith('.mp3')).map((name) => [name, readFileSync(`data/sounds/${name}`).toString('base64')]));
+writeFileSync('dist/sounds.js', `window.HIGHWAY_SOUNDS=${JSON.stringify(sounds)};\n`);
 
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });

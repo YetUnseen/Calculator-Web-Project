@@ -1,5 +1,8 @@
 import { clamp } from '../core/math';
 import type { EngineTone } from '../data/cars';
+import { EngineVoice } from './EngineVoice';
+import { Recordings, type ShotKind } from './recordings';
+import { voiceOf, type Voice } from './voices';
 import type { HighwayPlayer } from '../sim/player';
 
 interface Tone {
@@ -101,11 +104,13 @@ export interface AudioScene {
   raining: boolean;
   inTunnel: boolean;
   inCity: boolean;
+  /** Heard from the driver's seat. */
+  inside: boolean;
 }
 
 /**
- * All game sound, generated on the fly: a running mix of engine, road and weather, plus short
- * effects. Nothing is created until `start()`, which must come from a tap or key press.
+ * All game sound: engines, tyres and rain from recordings, the rest generated on the fly. A
+ * synthesiser stands in for the recordings until they have loaded. Nothing is created until `start()`, which must come from a tap or key press.
  */
 export class GameAudio {
   _hornHigh: OscillatorNode;
@@ -130,8 +135,20 @@ export class GameAudio {
   _effectNoise: AudioBuffer;
   _effects: GainNode | null;
   _master: GainNode;
+  /** Sends sound through a tunnel's echo. */
+  _echo: GainNode;
+  _recordings: Recordings;
+  _voice: EngineVoice | null;
+  _voiceSpec: Voice;
+  /** Which car's sound was asked for last; earlier ones that arrive late are dropped. */
+  _wanted: string;
+  _shots: Partial<Record<ShotKind, AudioBuffer[]>>;
+  _squeal: AudioParam | null;
+  _rainfall: AudioParam | null;
+  _started: boolean;
   _suspendTimer: number;
   _sinceUpdate: number;
+  _elapsed: number;
   _lastPlayed: Map<string, number>;
   _hornOn: boolean;
   _running: boolean;
@@ -142,10 +159,18 @@ export class GameAudio {
   constructor({ muted = false } = {}) {
     this.muted = muted;
     this.engineTone = 'i4';
+    this._voice = null;
+    this._voiceSpec = voiceOf('');
+    this._wanted = '';
+    this._shots = {};
+    this._squeal = null;
+    this._rainfall = null;
+    this._started = false;
     this._running = false;
     this._hornOn = false;
     this._lastPlayed = new Map();
     this._sinceUpdate = 0;
+    this._elapsed = 0;
     this._suspendTimer = 0;
   }
 
@@ -159,6 +184,7 @@ export class GameAudio {
       this._effects = this._gain(1, this._master);
     }
     this._applyVolume(0.04);
+    if (!this._started && this._voice) this._turnKey();
   }
 
   /** Fades out, then puts the audio hardware to sleep. */
@@ -248,6 +274,11 @@ export class GameAudio {
     compressor.release.value = 0.14;
     compressor.connect(this.ctx.destination);
     this._master = this._gain(0, compressor);
+    const hall = this.ctx.createConvolver();
+    hall.buffer = this._tunnel();
+    hall.connect(this._master);
+    this._echo = this._gain(0, hall);
+    this._recordings = new Recordings(this.ctx);
 
     // Separate recordings, because layering one with itself makes a hollow, phasing sound
     const roadNoise = this._noise(4, fillBrownNoise);
@@ -280,15 +311,97 @@ export class GameAudio {
     this._hornLow = this._oscillator('sawtooth', 405, this._gain(0.5, this._hornFilter));
     this._hornHigh = this._oscillator('sawtooth', 505, this._gain(0.5, this._hornFilter));
 
-    this.setEngineTone(this.engineTone);
+    this.setCar(this._wanted, this.engineTone);
+    this._loadExtras().catch(() => {});
+    return true;
+  }
+
+  /** The echo of a concrete tube: many reflections that die away, the high ones first. */
+  _tunnel() {
+    const { sampleRate } = this.ctx;
+    const buffer = this.ctx.createBuffer(2, Math.floor(sampleRate * 1.5), sampleRate);
+    for (const channel of [0, 1]) {
+      const data = buffer.getChannelData(channel);
+      let soft = 0;
+      for (let i = 0; i < data.length; i++) {
+        const t = i / sampleRate;
+        const k = 0.5 * Math.exp(-t * 3.2) + 0.03;
+        soft += (Math.random() * 2 - 1 - soft) * k;
+        data[i] = t < 0.012 ? 0 : soft * Math.exp(-t * 4.2) * 0.9;
+      }
+    }
+    return buffer;
+  }
+
+  async _loadExtras() {
+    const { _recordings: recordings, ctx } = this;
+    const bed = async (kind: 'squeal' | 'rain') => {
+      const { buffer, loop } = await recordings.bed(kind);
+      const gain = this._gain(0, this._master);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      [source.loopStart, source.loopEnd] = loop;
+      source.connect(gain);
+      source.start(0, loop[0]);
+      return gain.gain;
+    };
+    [this._squeal, this._rainfall] = await Promise.all([bed('squeal'), bed('rain')]);
+    for (const kind of ['blowoff', 'backfire', 'overrun'] as const) this._shots[kind] = await recordings.shots(kind);
+  }
+
+  /** Plays one of the takes of a recorded effect. Tells whether there was one. */
+  _shot(kind: ShotKind, volume: number, rate = 1, at = 0) {
+    const takes = this._shots[kind];
+    if (!takes?.length || !this._effects) return false;
+    const source = this.ctx.createBufferSource();
+    source.buffer = takes[Math.floor(Math.random() * takes.length)];
+    source.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    source.connect(this._gain(volume, this._effects));
+    if (this._echo.gain.value > 0.01) source.connect(this._gain(volume, this._echo));
+    source.start(this.ctx.currentTime + at);
     return true;
   }
 
   // --- The running mix ----------------------------------------------------------------------
 
-  setEngineTone(tone: EngineTone) {
+  /** Gives the engine the sound of another car. */
+  setCar(carId: string, tone: EngineTone) {
     this.engineTone = tone;
+    const changed = this._wanted !== carId;
+    this._wanted = carId;
+    this._voiceSpec = voiceOf(carId);
     if (!this.ctx) return;
+    this._setSynth(tone);
+    if (this._voice && !changed) return;
+    this._voice?.stop();
+    this._voice = null;
+    this._loadVoice(carId, this._voiceSpec).catch(() => {
+      // The synthesiser plays on
+    });
+  }
+
+  async _loadVoice(carId: string, spec: Voice) {
+    if (!spec.bank) return;
+    const start = spec.diesel ? 'startDiesel' : 'start';
+    const [loops, takes] = await Promise.all([this._recordings.engine(spec.bank), this._recordings.shots(start)]);
+    if (this._wanted !== carId || this._voice) return;
+    this._shots[start] = takes;
+    this._voice = new EngineVoice(this.ctx, loops, spec, [this._master, this._echo]);
+    this._started = false;
+    if (this._running) this._turnKey();
+  }
+
+  /** The starter turns, and the engine catches. */
+  _turnKey() {
+    if (!this._voice) return;
+    this._started = true;
+    const diesel = !!this._voiceSpec.diesel;
+    const heard = this._shot(diesel ? 'startDiesel' : 'start', diesel ? 0.5 : 0.42);
+    this._voice.fade(1, 0.5, heard ? (diesel ? 1.6 : 0.75) : 0);
+  }
+
+  _setSynth(tone: EngineTone) {
     const { isElectric, subWeight } = ENGINE_TONES[tone];
     this._engineMain.type = isElectric ? 'sine' : 'sawtooth';
     this._engineHarmonic.type = isElectric ? 'sine' : 'triangle';
@@ -304,12 +417,15 @@ export class GameAudio {
   update(dt: number, car: HighwayPlayer, scene: AudioScene) {
     this._sinceUpdate += dt;
     if (!this.ctx || !this._running || this._sinceUpdate < UPDATE_SECONDS) return;
+    this._elapsed = this._sinceUpdate;
     this._sinceUpdate = 0;
 
     const now = this.ctx.currentTime;
     const glide = (param: AudioParam, value: number, time: number) => param.setTargetAtTime(value, now, time);
     const tone = ENGINE_TONES[this.engineTone];
-    const { throttle, raining, inTunnel, inCity } = scene;
+    const { throttle, raining, inTunnel, inCity, inside } = scene;
+    const since = this._elapsed;
+    this._elapsed = 0;
     const speed = Math.abs(car.speed);
     const speedFrac = Math.min(1, speed / 108);
     const rpm = clamp(car.rpm, 750, 7600) / 7000;
@@ -320,7 +436,7 @@ export class GameAudio {
     if (tone.isElectric) {
       pitch = 128 + speedFrac * 620 + rpm * 140;
       cutoff = Math.min(2200, 620 + speedFrac * 1150 + throttle * 320);
-      volume = 0.008 + throttle * 0.026 + speedFrac * 0.036;
+      volume = 0.016 + throttle * 0.07 + speedFrac * 0.08;
     } else {
       pitch = (25 + rpm * 102) * tone.baseScale;
       cutoff = Math.min(1220, (220 + rpm * 680 + throttle * 220) * tone.filterBoost + car.exhaustLevel * 45);
@@ -328,6 +444,19 @@ export class GameAudio {
       if (car.hitRevLimiter) volume *= Math.sin(now * 88) > 0 ? 1.12 : 0.35;
     }
     if (inTunnel) volume *= 1.22;
+    if (this._voice) {
+      const cut = car.shiftCutTimer > 0 || car.crashed;
+      const revs = (car.rpm - 820) / 6180;
+      const load = cut ? 0 : throttle;
+      this._voice.update(since, { revs, load, inside, limiter: car.hitRevLimiter, exhaust: car.exhaustLevel });
+      // Unburnt fuel pops in the exhaust when the throttle shuts
+      const { crackle = 0 } = this._voiceSpec;
+      if (throttle < 0.08 && !cut && revs > 0.45 && Math.random() < crackle * since * 9 * revs) {
+        this._shot('overrun', (0.05 + 0.1 * Math.random()) * (inside ? 0.6 : 1), 0.9);
+      }
+      volume = 0;
+    }
+    glide(this._echo.gain, inTunnel ? (inside ? 0.3 : 0.6) : 0, 0.15);
 
     glide(this._engineMain.frequency, pitch, 0.04);
     glide(this._engineHarmonic.frequency, pitch * tone.harmRatio, 0.04);
@@ -349,12 +478,16 @@ export class GameAudio {
     glide(this._wind.gain, Math.pow(speedFrac, 1.8) * 0.055 * (1 - car.slipstream * 0.38), 0.06);
     glide(this._city.frequency, inTunnel ? 195 : 330, 0.08);
     glide(this._city.gain, inTunnel ? 0.014 + speedFrac * 0.014 : inCity ? 0.011 + speedFrac * 0.008 : 0, 0.08);
-    glide(this._rain.gain, raining ? 0.045 + speedFrac * 0.025 : 0, 0.12);
+    const shower = raining && !inTunnel;
+    if (this._rainfall) glide(this._rainfall, shower ? (inside ? 0.16 : 0.22) + speedFrac * 0.1 : 0, 0.2);
+    glide(this._rain.gain, shower ? (this._rainfall ? 0.012 : 0.045) + speedFrac * 0.025 : 0, 0.12);
     glide(this._rumbleGain.gain, car.onShoulder && speed > 6 ? 0.052 : 0, 0.04);
 
     const slip = clamp(car.lateralSlip, 0, 1.25);
     glide(this._scrub.frequency, 760 + slip * 420, 0.04);
-    glide(this._scrub.gain, slip > 0.55 && speed > 10 ? Math.min(0.065, (slip - 0.55) * 0.085) : 0, 0.04);
+    const scrub = slip > 0.55 && speed > 10 ? Math.min(1, (slip - 0.55) * 1.4) : 0;
+    if (this._squeal) glide(this._squeal, raining ? 0 : scrub * 0.42, 0.05);
+    glide(this._scrub.gain, scrub * (this._squeal && !raining ? 0.025 : 0.065), 0.04);
   }
 
   setHorn(on: boolean, type = 'standard') {
@@ -431,6 +564,7 @@ export class GameAudio {
     if (!this._mayPlay('turbo', 0.2)) return;
     const b = clamp(boost, 0.3, 1);
     const length = 0.24 + b * 0.07;
+    if (this._shot('blowoff', 0.1 + b * 0.24, 1.05)) return;
     const peak = b * 0.095;
     this._burst({
       frequency: 2700 + b * 500, slideTo: [850, length], q: 2.4, length,
@@ -482,6 +616,10 @@ export class GameAudio {
     if (!this._mayPlay('backfire', 0.1)) return;
     const strength = clamp(intensity, 0.3, 1);
     const pops = strength > 0.72 ? 2 : 1;
+    if (this._shot('backfire', 0.16 + strength * 0.3)) {
+      if (pops > 1) this._shot('overrun', strength * 0.24, 1, 0.09);
+      return;
+    }
     for (let i = 0; i < pops; i++) {
       const at = i * 0.055;
       const volume = strength * (i === 0 ? 1 : 0.65);

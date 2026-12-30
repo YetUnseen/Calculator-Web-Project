@@ -411,8 +411,7 @@ export class View {
     car.place(dt, {
       pitch: view.pitch, roll: view.roll + strand.path.bank(view.s) * 0.72, heave: view.heaveY, steer: view.frontWheelAngle, speed: view.speed
     });
-    car.cabin.visible = inside;
-    if (car.cockpit) car.cockpit.group.visible = inside;
+    car.setInside(inside, true);
     car.shine(glow, camera.position, night, inside);
     // A flash has to be seen in broad daylight too
     this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
@@ -429,10 +428,9 @@ export class View {
     this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
     if (this.snap) this.post.cut();
     this.snap = false;
-    if (inside) {
-      TO_CAR.copy(car.body).invert();
-      car.cockpit?.update(dt, drive, dashboard, P.copy(shared.uSunDir.value).transformDirection(TO_CAR), this.map);
-    }
+    const toSun = P.copy(shared.uSunDir.value).transformDirection(TO_CAR.copy(car.body).invert());
+    if (inside) car.cockpit.update(dt, drive, dashboard, toSun, this.map);
+    else car.cockpit.glance(toSun, player.view.steer);
     this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
     this.particles.update(dt, world.shift);
     this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);

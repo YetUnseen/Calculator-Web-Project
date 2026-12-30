@@ -1,5 +1,40 @@
 import { Builder, type Point2 } from '../render/Builder';
-import { Lines, PART } from './bodyGeometry';
+import { clamp, smoothstep } from '../core/math';
+import { curveAt, foldAt, Lines, PART } from './bodyGeometry';
+
+/** What a car's own design gets to add its parts with. Lengths are metres from the front, or from the middle. */
+export interface DesignPlace {
+  lines: Lines;
+  fine: boolean;
+  /** Whether the car still has the spoiler it was built with. */
+  stock: boolean;
+  z(along: number): number;
+  top(along: number): number;
+  belt(along: number): number;
+  half(along: number): number;
+  /** Draws on both sides; `side` is 1 on the right and -1 on the left. */
+  both(draw: (side: number) => void): void;
+  /** A wing across the car, its leading edge at the current place. */
+  wing(width: number, chord: number, tilt: number): void;
+  /** A blade under the nose that follows its bow, at a height, standing out this far. */
+  splitter(y: number, out: number): void;
+}
+/** Distance of a car's side from its middle; the same sum as in `buildShell`, without its arches. */
+export function skinAt(lines: Lines, along: number, y: number) {
+  const { body } = lines;
+  const { design, waist } = body.shape;
+  const t = along / (body.z1 - body.z0), floor = lines.floor(t), belt = lines.belt(t);
+  const u = clamp((y - floor) / (belt - floor), 0, 1);
+  const sill = Math.pow(1 - Math.min(1, u / 0.2), 2) * (design?.tuck ?? 0.066), shoulder = Math.pow(Math.max(0, (u - 0.72) / 0.28), 2) * (design?.shoulder ?? 0.03);
+  const between = smoothstep(0.24, 0.4, t) * (1 - smoothstep(0.66, 0.78, t));
+  return lines.half(t) * (1 - sill - shoulder) - waist * between * Math.exp(-(((u - 0.42) / 0.24) ** 2)) + (design ? foldAt(design, along, y) : 0);
+}
+
+export const FINISH = {
+  paint: { color: 0xffffff, rough: 0.4, grain: PART.paint }, plastic: { color: 0x141618, rough: 0.62 }, gloss: { color: 0x0a0b0d, rough: 0.12 },
+  carbon: { color: 0x16181b, rough: 0.28, metal: 0.1 }, chrome: { color: 0xc9ced2, rough: 0.16, metal: 1 }, metal: { color: 0x8a9196, rough: 0.3, metal: 0.9 },
+  mirror: { color: 0xaab7c4, rough: 0.04, metal: 1 }, dark: { color: 0x050505, rough: 1 }, tail: { color: 0xc01010, rough: 0.2, grain: PART.tail }
+} as const;
 
 const PLASTIC = { color: 0x141618, rough: 0.62 };
 const GLOSS = { color: 0x0a0b0d, rough: 0.12 };
@@ -19,6 +54,26 @@ function wing(b: Builder, width: number, chord: number, tilt: number) {
   }, -tilt);
 }
 
+/** The blade under a nose. */
+function splitter(b: Builder, lines: Lines, y: number, out: number) {
+  const { body } = lines;
+  const { bow, nose } = body.shape.design!;
+  const steps = 16, wide = lines.half(0.09) - 0.035;
+  const tuck = nose.reduce((best, [up, back]) => (up < 0.3 ? Math.max(best, back) : best), 0);
+  const at = (i: number) => {
+    const u = (i / steps) * 2 - 1;
+    // The corners run back along the bumper
+    return [u * wide, body.z0 + tuck * 0.6 + bow[0] * u * u + 0.2 * Math.abs(u) ** 7 - out * (1 - Math.abs(u) ** 9)];
+  };
+  b.use({ color: 0x0f1113, rough: 0.55 });
+  for (let i = 0; i < steps; i++) {
+    const [x0, z0] = at(i), [x1, z1] = at(i + 1), back = body.z0 + 0.55, low = y - 0.014;
+    b.face([x0, y, z0], [x0, y, back], [x1, y, back], [x1, y, z1]);
+    b.face([x0, low, z0], [x1, low, z1], [x1, low, back], [x0, low, back]);
+    b.face([x0, low, z0], [x0, y, z0], [x1, y, z1], [x1, low, z1]);
+  }
+}
+
 /** Everything on the outside that is not the shell: mirrors, wings, pipes, lights, trailers. */
 export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined, fine: boolean) {
   const { body } = lines;
@@ -26,8 +81,10 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
   const car = z1 - z0 < 7;
   const sides = fine ? 16 : 10;
 
+  const { design } = shape;
+  if (design) buildMirrors(b, lines);
   // Door mirrors
-  if (shape.livery !== 'coach' && shape.livery !== 'cityBus' && shape.livery !== 'freight') {
+  else if (shape.livery !== 'coach' && shape.livery !== 'cityBus' && shape.livery !== 'freight') {
     const t = shape.windows[0][0] + (car ? 0.018 : 0.012);
     const y = lines.belt(t) + (car ? 0.075 : 0.2), z = lines.z(t), x = lines.half(t);
     const s = car ? 1 : 1.7;
@@ -42,9 +99,13 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
   }
 
   if (car) {
+    if (design) {
+      buildPipes(b, lines, sides);
+      if (fine) buildHandles(b, lines);
+    }
     // Exhaust pipes
     const y = lines.floor(1) + 0.045;
-    const places = shape.exhausts === 1 ? [[-0.58]] : shape.exhausts === 2 ? [[-0.56], [0.56]] : shape.exhausts === 4 ? [[-0.6, -0.47], [0.47, 0.6]] : [];
+    const places = design ? [] : shape.exhausts === 1 ? [[-0.58]] : shape.exhausts === 2 ? [[-0.56], [0.56]] : shape.exhausts === 4 ? [[-0.6, -0.47], [0.47, 0.6]] : [];
     for (const x of places.flat()) {
       b.at(x * (body.width / 2) * 1.05, y, z1 - 0.065 - shape.bow * 0.7 * x * x, () => {
         const r = shape.exhausts === 4 ? 0.043 : 0.05;
@@ -55,7 +116,7 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
     // The floor, so that light does not come through between the wheels
     b.use({ color: 0x0c0d0e, rough: 0.95 }).at(0, body.clearance + 0.05, (body.axles[0].z + body.axles[1].z) / 2, () => b.box(body.width * 0.7, 0.05, body.axles[1].z - body.axles[0].z + 0.9));
     // A blade under the nose and along the sills of fast cars
-    if (shape.sport) {
+    if (shape.sport && !design) {
       for (const side of [1, -1]) {
         b.use(CARBON).at(side * (lines.half(0.5) - 0.03), body.clearance + 0.02, (body.axles[0].z + body.axles[1].z) / 2, () =>
           b.box(0.1, 0.03, body.axles[1].z - body.axles[0].z - lines.arch * 2 - 0.04, 0.01));
@@ -99,14 +160,22 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
       }
     }
     // Aerial
-    if (!shape.bed && body.id !== 'taxi' && !shape.midEngine && shape.cabin[2] < 1) {
+    if (design ? design.aerial : !shape.bed && body.id !== 'taxi' && !shape.midEngine && shape.cabin[2] < 1) {
       const t = shape.cabin[2] - 0.03;
       b.use(GLOSS).at(0, lines.top(t) - 0.005, lines.z(t), () => {
         const fin: Point2[] = [[-0.09, 0], [0.07, 0], [0.075, 0.055], [0.05, 0.058]];
         b.plate(fin, 0.03);
       }, 0, -Math.PI / 2);
     }
-    addSpoiler(b, lines, spoiler);
+    if (design) {
+      const stock = !spoiler || spoiler === 'stock';
+      const m = z1 - z0;
+      design.parts?.(b, {
+        lines, fine, stock, z: (at) => z0 + at, top: (at) => lines.top(at / m), belt: (at) => lines.belt(at / m), half: (at) => lines.half(at / m),
+        both: (draw) => [1, -1].forEach(draw), wing: (width, chord, tilt) => wing(b, width, chord, tilt), splitter: (y, out) => splitter(b, lines, y, out)
+      });
+      if (!stock) addSpoiler(b, lines, spoiler);
+    } else addSpoiler(b, lines, spoiler);
   } else if (body.id === 'van') {
     b.use({ color: 0xff5a18, rough: 0.3, grain: PART.tail });
   } else if (body.id === 'bus' || body.id === 'city_bus') {
@@ -135,6 +204,91 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
     }
   }
   if (body.id === 'semi' || body.id === 'big_rig') buildTruck(b, lines, sides);
+}
+
+/** The door mirrors of a design. The cockpit puts live pictures over their glass. */
+export function mirrorPlace(lines: Lines) {
+  const { body } = lines;
+  const { design, windows } = body.shape;
+  const { at, up = 0.075, size = 1 } = design?.mirror ?? {};
+  const t = at === undefined ? windows[0][0] + 0.02 : at / (body.z1 - body.z0);
+  return { t, x: lines.half(t), y: lines.belt(t) + up, z: lines.z(t), size };
+}
+
+function buildMirrors(b: Builder, lines: Lines) {
+  const { x, y, z, size: s } = mirrorPlace(lines);
+  const { color = 'paint', stalk } = lines.body.shape.design!.mirror ?? {};
+  for (const side of [1, -1]) {
+    if (stalk) b.use(PLASTIC).bar([side * (x - 0.03), y - 0.075, z + 0.01], [side * (x + 0.07 * s), y - 0.03, z - 0.02], 0.013, 8);
+    else b.use(PLASTIC).at(side * (x + 0.01), y - 0.05 * s, z - 0.012, () => b.box(0.12 * s, 0.024, 0.05, 0.01), 0, 0, side * 0.26);
+    b.at(side * (x + 0.115 * s), y + 0.01, z, () => {
+      // A shell that is rounder in front than behind
+      const w = 0.105 * s, h = 0.066 * s;
+      const rows = 7, sides = 20;
+      const point = (i: number, k: number) => {
+        const u = i / rows, a = (k / sides) * Math.PI * 2;
+        const r = Math.sqrt(Math.max(0, 1 - (1 - u) ** 2.4));
+        const c = Math.cos(a), q = Math.sin(a);
+        const px = Math.sign(c) * Math.abs(c) ** 0.7 * w * r, py = Math.sign(q) * Math.abs(q) ** 0.7 * h * r;
+        return [px, py, 0.05 - (1 - u) * 0.13];
+      };
+      b.use(color === 'paint' ? PAINT : color === 'carbon' ? CARBON : GLOSS);
+      const start = b.vertexCount;
+      for (let i = 0; i <= rows; i++) {
+        for (let k = 0; k <= sides; k++) {
+          const p = point(i, k), n = [p[0] / (w * w), p[1] / (h * h), -(1 - i / rows) * 16];
+          b.vertex(p[0], p[1], p[2], n[0], n[1], n[2] - 0.001);
+          if (i && k) {
+            const v = start + i * (sides + 1) + k;
+            b.triangle(v, v - 1, v - sides - 2);
+            b.triangle(v, v - sides - 2, v - sides - 1);
+          }
+        }
+      }
+      b.use(PLASTIC).at(0, 0, 0.045, () => b.box(0.19 * s, 0.112 * s, 0.01, 0.004));
+      b.use({ color: 0xaab7c4, rough: 0.04, metal: 1 }).at(0, 0.0, 0.0505, () => b.box(0.17 * s, 0.096 * s, 0.004));
+      b.use({ color: 0xff9a2a, rough: 0.3, grain: side > 0 ? PART.right : PART.left }).at(side * 0.055 * s, -0.012, -0.045, () => b.box(0.075 * s, 0.01, 0.03, 0.003), 0, -side * 0.42);
+    }, 0, -side * 0.16);
+  }
+}
+
+/** Grips that stand off the doors, over the hollows painted for them. */
+function buildHandles(b: Builder, lines: Lines) {
+  const { body } = lines;
+  for (const [z, y, kind = 'body'] of body.shape.design!.handles ?? []) {
+    if (kind === 'flush') continue;
+    const at = z + 0.085, x = skinAt(lines, at, y);
+    for (const side of [1, -1]) {
+      b.use(kind === 'body' ? PAINT : kind === 'chrome' ? CHROME : PLASTIC);
+      b.at(side * (x + 0.026), y + 0.009, body.z0 + at, () => b.box(0.014, 0.026, 0.185, 0.0065), -0.03);
+      for (const end of [-0.08, 0.08]) b.at(side * (x + 0.01), y + 0.009, body.z0 + at + end, () => b.box(0.04, 0.018, 0.024, 0.006));
+    }
+  }
+}
+
+function buildPipes(b: Builder, lines: Lines, sides: number) {
+  const { body } = lines;
+  const design = body.shape.design!;
+  for (const { x, y, r, shape = 'round', dark, in: inside = 0.05 } of design.exhaust) {
+    for (const side of x === 0 ? [1] : [1, -1]) {
+      const across = x / (body.width / 2);
+      const back = design.bow[1] * across * across + curveAt(design.tail, y) * 0.8 + 0.01 + inside;
+      b.at(side * x, y, body.z1 - back, () => {
+        const finish = dark ? { color: 0x17191c, rough: 0.3, metal: 0.8 } : CHROME;
+        if (shape === 'square') {
+          const w = r * 1.7, h = r;
+          b.use(finish);
+          for (const k of [1, -1]) b.at(0, k * h, 0, () => b.box(w * 2, 0.008, 0.16, 0.003)).at(k * w, 0, 0, () => b.box(0.008, h * 2, 0.16, 0.003));
+          b.use(FINISH.dark).at(0, 0, 0.02, () => b.box(w * 1.95, h * 1.95, 0.01));
+        } else {
+          b.at(0, 0, 0, () => {
+            b.use(finish).lathe([[r * 0.8, -0.12], [r, -0.02], [r, 0.085], [r * 0.97, 0.095], [r * 0.88, 0.092], [r * 0.85, -0.02]], sides);
+            b.use(FINISH.dark).lathe([[r * 0.86, 0.02], [0, 0.021]], sides, true);
+          }, Math.PI / 2, 0, 0, shape === 'oval' ? 1.45 : 1, 1, 1);
+        }
+      });
+    }
+  }
 }
 
 function letter(b: Builder, c: string, x: number, y: number, z: number, side: number) {
@@ -211,7 +365,7 @@ function buildTruck(b: Builder, lines: Lines, sides: number) {
   b.at(0, deckY - 0.08, drive[0].z + (american ? 0.5 : 0), () => b.lathe([[0.55, -0.06], [0.55, 0], [0, 0.01]], 18, true));
   for (const side of [1, -1]) {
     // Fuel tanks, or side boxes
-    const tankZ = american ? body.z0 + 3.1 : z1 + 0.35;
+    const tankZ = american ? body.z0 + 4.35 : z1 + 0.35;
     const long = american ? 1.7 : 1.1;
     b.use(american ? CHROME : { color: 0x9aa1a6, rough: 0.35, metal: 0.8 }).at(side * (width / 2 - 0.36), 0.68, tankZ - long / 2, () =>
       b.lathe([[0, 0], [0.31, 0.02], [0.33, 0.06], [0.33, long - 0.06], [0.31, long - 0.02], [0, long]], sides + 6), Math.PI / 2);
@@ -230,25 +384,32 @@ function buildTruck(b: Builder, lines: Lines, sides: number) {
     for (const side of [1, -1]) {
       // Stacks, cabin lights and horns
       b.use(CHROME).at(side * (width / 2 - 0.16), 1.1, z1 + 0.16, () => b.lathe([[0.09, 0], [0.09, 1.7], [0.075, 1.75], [0.075, 3.05], [0.085, 3.1], [0.07, 3.1]], sides));
-      b.use(CHROME).at(side * 0.5, body.height * 0.85 + 0.06, body.z0 + 2.35, () => b.lathe([[0.03, 0], [0.035, 0.45], [0.09, 0.6]], sides), -Math.PI / 2);
-      b.use({ color: 0xaab7c4, rough: 0.14, metal: 1 }).at(side * (width / 2 + 0.17), 2.15, body.z0 + 2.02, () => b.box(0.2, 0.62, 0.09, 0.03));
-      b.use(FRAME).bar([side * (width / 2 - 0.1), 2.42, body.z0 + 2.1], [side * (width / 2 + 0.17), 2.42, body.z0 + 2.04], 0.02, 6);
-      // Headlamps stand beside the bonnet
-      b.use(CHROME).at(side * 0.94, 1.12, body.z0 + 0.32, () => b.box(0.36, 0.3, 0.3, 0.07));
-      b.use({ color: 0xe8eef2, rough: 0.08, grain: PART.head }).at(side * 0.94, 1.12, body.z0 + 0.165, () => b.box(0.28, 0.22, 0.02, 0.008));
-      b.use({ color: 0xff9a2a, rough: 0.2, grain: side > 0 ? PART.right : PART.left }).at(side * 1.15, 1.12, body.z0 + 0.3, () => b.box(0.05, 0.18, 0.16, 0.01));
+      b.use(CHROME).at(side * 0.52, 3.03, body.z0 + 3.3, () => b.lathe([[0.03, 0], [0.035, 0.45], [0.09, 0.6]], sides), -Math.PI / 2);
+      // Air cleaners stand in front of the doors
+      b.use(CHROME).at(side * 0.99, 1.28, body.z0 + 2.56, () =>
+        b.lathe([[0, 0], [0.09, 0.02], [0.17, 0.1], [0.19, 0.12], [0.19, 0.3], [0.196, 0.31], [0.196, 0.34], [0.19, 0.35], [0.19, 0.78], [0.17, 0.82], [0.12, 0.86], [0.12, 0.95], [0.15, 0.97], [0.15, 1.05], [0, 1.09]], sides + 8));
+      // Pairs of square headlamps on arms beside the bonnet
+      b.use(CHROME).at(side * 0.92, 1.36, body.z0 + 0.36, () => b.box(0.46, 0.24, 0.26, 0.05)).bar([side * 0.55, 1.2, body.z0 + 0.42], [side * 0.92, 1.28, body.z0 + 0.38], 0.03, 8);
+      for (const x of [0.815, 1.025]) {
+        b.use(GLOSS).at(side * x, 1.36, body.z0 + 0.228, () => b.box(0.19, 0.17, 0.02, 0.01));
+        b.use({ color: 0xe8eef2, rough: 0.08, grain: PART.head }).at(side * x, 1.36, body.z0 + 0.216, () => b.box(0.165, 0.145, 0.014, 0.008));
+      }
+      b.use({ color: 0xff9a2a, rough: 0.2, grain: side > 0 ? PART.right : PART.left }).at(side * 0.92, 1.525, body.z0 + 0.36, () => b.box(0.12, 0.08, 0.12, 0.03));
       // Mudguards of the front wheels
       b.use(PAINT);
       const r = body.wheelRadius + 0.1;
-      const guard: Point2[] = Array.from({ length: 13 }, (_, i) => {
-        const a = Math.PI * (-0.02 + (1.02 * i) / 12);
-        return [Math.cos(a) * r * 1.1, Math.sin(a) * r];
-      });
-      const xs = [0.7, width / 2 - 0.01];
+      // They sweep back to the steps of the cab
+      const guard: Point2[] = [[r * 1.95, 0.0], [r * 1.72, 0.1], [r * 1.48, 0.26]];
+      for (let i = 2; i <= 14; i++) {
+        const a = Math.PI * (0.06 + (0.98 * i) / 14);
+        guard.push([Math.cos(a) * r * 1.12, Math.sin(a) * r]);
+      }
+      // Out along the top, and back along the underside
+      guard.push(...guard.slice().reverse().map(([x, y]): Point2 => [x * 0.965, y * 0.955 - 0.012]), guard[0]);
+      const xs = [0.6, width / 2 - 0.01];
       b.sweep(guard, 2, (i, x, y) => [side * (side > 0 ? xs[1 - i] : xs[i]), body.wheelRadius + y, body.axles[0].z + x]);
     }
-    for (const x of [-0.8, -0.4, 0, 0.4, 0.8]) b.use({ color: 0xffa030, rough: 0.3, glow: -3 }).at(x, body.height * 0.86, body.z0 + 2.26, () => b.box(0.14, 0.05, 0.08, 0.015));
-    b.use(CHROME).at(0, 0.5, body.z0 - 0.03, () => b.box(width - 0.1, 0.36, 0.22, 0.05));
+    b.use(CHROME).at(0, 0.62, body.z0 - 0.06, () => b.box(width - 0.06, 0.46, 0.2, 0.06));
   } else {
     for (const side of [1, -1]) {
       b.use(PLASTIC).at(side * (width / 2 + 0.13), 2.2, body.z0 + 0.2, () => b.box(0.22, 0.72, 0.13, 0.04));

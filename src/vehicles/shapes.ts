@@ -1,4 +1,26 @@
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
+import type { Builder } from '../render/Builder';
+import type { DesignPlace } from './bodyParts';
+import type { Corner, DesignPen, Stuff } from './pen';
+import type { RimDesign } from './rims';
+import { ageraRs } from './designs/ageraRs';
+import { amgGt } from './designs/amgGt';
+import { charger } from './designs/charger';
+import { corolla } from './designs/corolla';
+import { focusRs } from './designs/focusRs';
+import { gt3rs } from './designs/gt3rs';
+import { gt500 } from './designs/gt500';
+import { huracan } from './designs/huracan';
+import { m3E46 } from './designs/m3E46';
+import { m3F80 } from './designs/m3F80';
+import { plaid } from './designs/plaid';
+import { r34 } from './designs/r34';
+import { raptor } from './designs/raptor';
+import { s15 } from './designs/s15';
+import { trackhawk } from './designs/trackhawk';
+import { truck379 } from './designs/truck379';
+import { v70r } from './designs/v70r';
+import { valkyrie } from './designs/valkyrie';
 
 /** [share of the length from the front, share of the height or width] */
 export type Curve = readonly (readonly [number, number])[];
@@ -52,11 +74,72 @@ export interface Shape {
   sport?: boolean;
   exhausts: number;
   midEngine?: boolean;
+  /** Drawn after a real car, with everything in metres. Bodies without one are made up from the styles above. */
+  design?: Design;
+}
+
+/** A swelling of the upper surface: a power dome, a fender crest, a hollow in a roof. */
+export interface Hump {
+  /** Where along the car it begins and ends, in metres from the front. */
+  from: number;
+  to: number;
+  /** How far from the middle its crest is, how wide it is, and how high (negative for a hollow). */
+  across: number;
+  wide: number;
+  high: number;
+}
+
+export interface Design {
+  /** How far back the middle of the bumper is at each height: [height, metres]. */
+  nose: Curve;
+  tail: Curve;
+  /** How far the corners lie behind the middle, front and rear. */
+  bow: readonly [number, number];
+  /** Half the width at the edge of the roof: [metres from the front, metres]. */
+  roofHalf: Curve;
+  /** How far the sills are tucked in, and the shoulders. */
+  tuck: number;
+  shoulder: number;
+  /** Swelling of the body around the front and rear wheels. */
+  flares: readonly [number, number];
+  humps?: readonly Hump[];
+  /** How sharp the upper edge of nose and tail is: metres over which it is rounded off. */
+  lip: number;
+  /** Folds in the sides: from and to as [metres from the front, height], how far they stand out, and their width. */
+  folds?: readonly (readonly [readonly [number, number], readonly [number, number], number, number])[];
+  /** Shut lines of the doors: where they are, or their whole outline. The first is the front edge of the front door. */
+  doors: readonly (number | readonly Corner[])[];
+  /** Height of the sill under the doors. */
+  sill: number;
+  /** Door handles: where, how high, and what they are made of. */
+  handles?: readonly (readonly [number, number, (Stuff | 'flush')?])[];
+  /** Wheel arches edged with trim. */
+  archTrim?: Stuff;
+  /** Width of the black edge around the side windows. */
+  frame?: number;
+  noRearGlass?: boolean;
+  /** Colours laid over the paint on the sides. */
+  patches?: readonly { color: string; points: readonly Corner[] }[];
+  words?: readonly { end: 'front' | 'rear' | 'side'; text: string; x: number; y: number; h: number; color?: string; wide?: number; weight?: string }[];
+  /** How far back from the nose, and from the tail, their pictures reach over the top. */
+  reach?: readonly [number, number];
+  wheels: RimDesign;
+  /** Side windows as outlines, [metres from the front, height]. */
+  glass: readonly (readonly Corner[])[];
+  paint(pen: DesignPen): void;
+  /** Wings, scoops, bars and pipes. */
+  parts?(b: Builder, at: DesignPlace): void;
+  /** Where the number plates go: height, and for the front whether there is room for one. */
+  plates: readonly [number | null, number];
+  plateText?: string;
+  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number }[];
+  /** Colour and place of the door mirrors. */
+  mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean };
+  aerial?: boolean;
 }
 
 const FLOOR: Curve = [[0, 1.5], [0.06, 1.12], [0.16, 1], [0.84, 1], [0.93, 1.2], [1, 1.9]];
 const PLAN: Curve = [[0, 0.9], [0.06, 0.955], [0.17, 0.99], [0.34, 0.972], [0.6, 0.975], [0.79, 1], [0.92, 0.97], [1, 0.9]];
-const PLAN_COKE: Curve = [[0, 0.88], [0.06, 0.945], [0.18, 0.99], [0.36, 0.945], [0.55, 0.945], [0.79, 1], [0.92, 0.98], [1, 0.92]];
 const PLAN_BOX: Curve = [[0, 0.93], [0.05, 0.975], [0.15, 1], [0.85, 1], [0.96, 0.985], [1, 0.96]];
 
 const sedan: Shape = {
@@ -82,26 +165,7 @@ const suv: Shape = {
   head: 'slim', headAt: 0.52, headWrap: 0.36, tailLamp: 'bar', tailAt: 0.58, tailWrap: 0.34, grille: 'wide'
 };
 
-const coupe: Shape = {
-  ...sedan,
-  top: [[0, 0.46], [0.02, 0.5], [0.12, 0.6], [0.28, 0.682], [0.302, 0.698], [0.385, 0.86], [0.465, 0.968], [0.545, 1], [0.63, 0.988], [0.73, 0.915], [0.86, 0.772], [0.895, 0.752], [0.975, 0.745], [1, 0.7]],
-  belt: [[0, 0.47], [0.05, 0.54], [0.2, 0.628], [0.33, 0.655], [0.6, 0.68], [0.82, 0.715], [1, 0.68]],
-  plan: PLAN_COKE, roof: 0.74, cabin: [0.292, 0.465, 0.64, 0.872],
-  windows: [[0.345, 0.6], [0.614, 0.745]], doors: [0.318, 0.607], axles: [0.185, 0.795],
-  nose: 0.2, tail: 0.14, bow: 0.17, rake: 0.08, flare: 0.026, waist: 0.04, sport: true,
-  head: 'slim', headAt: 0.485, headWrap: 0.5, tailLamp: 'slim', tailAt: 0.625, tailWrap: 0.34, spoiler: 'lip', exhausts: 2
-};
 
-const wedge: Shape = {
-  ...coupe,
-  top: [[0, 0.4], [0.02, 0.435], [0.08, 0.53], [0.17, 0.645], [0.205, 0.68], [0.235, 0.705], [0.33, 0.885], [0.425, 0.982], [0.49, 1], [0.58, 0.975], [0.72, 0.87], [0.88, 0.785], [0.975, 0.76], [1, 0.72]],
-  belt: [[0, 0.4], [0.05, 0.49], [0.16, 0.655], [0.28, 0.68], [0.5, 0.7], [0.75, 0.76], [0.9, 0.745], [1, 0.7]],
-  plan: [[0, 0.86], [0.06, 0.94], [0.17, 0.985], [0.36, 0.92], [0.52, 0.925], [0.76, 1], [0.92, 0.985], [1, 0.93]],
-  roof: 0.66, cabin: [0.222, 0.425, 0.6, 0.83],
-  windows: [[0.27, 0.565]], doors: [0.262, 0.575], axles: [0.182, 0.79],
-  nose: 0.2, tail: 0.12, bow: 0.22, rake: 0.16, flare: 0.032, waist: 0.055,
-  head: 'blade', headAt: 0.5, headWrap: 0.4, tailLamp: 'slim', tailAt: 0.65, tailWrap: 0.2, grille: 'none', spoiler: 'duck', exhausts: 4, midEngine: true
-};
 
 const pickup: Shape = {
   ...suv,
@@ -161,76 +225,40 @@ const cabOver: Shape = {
 };
 
 /** An American one: long bonnet, sleeping cabin behind the seats. */
-const longNose: Shape = {
-  ...pickup,
-  top: [[0, 0.5], [0.02, 0.52], [0.16, 0.555], [0.33, 0.6], [0.352, 0.615], [0.39, 0.74], [0.43, 0.835], [0.52, 0.93], [0.62, 0.985], [0.72, 1], [0.985, 1], [1, 0.98]],
-  belt: [[0, 0.47], [0.1, 0.49], [0.33, 0.55], [0.45, 0.56], [1, 0.56]],
-  floor: [[0, 0.95], [0.1, 0.95], [1, 1]],
-  plan: [[0, 0.7], [0.03, 0.74], [0.2, 0.8], [0.36, 0.9], [0.44, 0.98], [1, 1]],
-  roof: 0.93, cabin: [0.342, 0.432, 1.2, 1.3],
-  windows: [[0.4, 0.545]], doors: [0.372, 0.565], axles: [0.16],
-  bed: undefined, nose: 0.1, tail: 0.03, bow: 0.05, rake: 0.05, flare: 0.05, waist: 0,
-  head: 'block', headAt: 0.33, headWrap: 0.3, tailLamp: 'upright', grille: 'truck', span: [0, 5.1], tall: 3.75, exhausts: 0
-};
 
 export const SHAPES: Record<ArchetypeId, Shape> = {
+  corolla,
   sedan,
   taxi: { ...sedan, livery: 'taxi', head: 'block', tailLamp: 'block', headWrap: 0.3, exhausts: 1 },
-  police: { ...sedan, livery: 'police', head: 'slim', grille: 'hex', flare: 0.018, sport: true },
-  player_gt: { ...sedan, plan: PLAN_COKE, head: 'slim', grille: 'kidney', tailLamp: 'slim', flare: 0.024, waist: 0.038, spoiler: 'lip', sport: true, exhausts: 4, nose: 0.19, bow: 0.16 },
-  ev_hyper: {
-    ...sedan, roof: 0.72, plan: PLAN_COKE, head: 'blade', tailLamp: 'bar', grille: 'none', flare: 0.028, waist: 0.045, spoiler: 'duck', sport: true, exhausts: 0, nose: 0.24, bow: 0.18, rake: 0.1,
-    top: [[0, 0.44], [0.02, 0.48], [0.1, 0.58], [0.215, 0.675], [0.24, 0.692], [0.335, 0.87], [0.43, 0.975], [0.51, 1], [0.6, 0.985], [0.72, 0.91], [0.89, 0.765], [0.975, 0.75], [1, 0.7]],
-    cabin: [0.23, 0.43, 0.65, 0.88], windows: [[0.285, 0.5], [0.514, 0.7], [0.712, 0.77]], doors: [0.262, 0.507, 0.71]
-  },
+  police: charger,
+  player_gt: m3F80,
   hatchback: {
     ...sedan, head: 'round', tailLamp: 'upright', tailAt: 0.62, tailWrap: 0.22, grille: 'mouth', roof: 0.79, exhausts: 1, nose: 0.2, tail: 0.14,
     top: [[0, 0.5], [0.02, 0.54], [0.12, 0.62], [0.222, 0.678], [0.244, 0.696], [0.325, 0.86], [0.405, 0.965], [0.5, 1], [0.7, 0.985], [0.83, 0.945], [0.872, 0.915], [0.965, 0.68], [0.985, 0.63], [1, 0.57]],
     belt: [[0, 0.5], [0.05, 0.55], [0.2, 0.628], [0.3, 0.65], [0.6, 0.675], [0.88, 0.7], [1, 0.6]],
     cabin: [0.235, 0.405, 0.86, 0.962], windows: [[0.28, 0.49], [0.505, 0.7], [0.714, 0.8]], doors: [0.262, 0.498, 0.71], axles: [0.195, 0.81]
   },
-  rally_hatch: {
-    ...sedan, plan: PLAN_COKE, head: 'round', tailLamp: 'round', tailAt: 0.63, tailWrap: 0.1, grille: 'mouth', roof: 0.77, exhausts: 2, nose: 0.18, tail: 0.13, flare: 0.045, waist: 0.045, spoiler: 'wing', sport: true,
-    top: [[0, 0.48], [0.02, 0.52], [0.12, 0.61], [0.232, 0.675], [0.254, 0.694], [0.335, 0.862], [0.415, 0.968], [0.5, 1], [0.68, 0.98], [0.82, 0.925], [0.862, 0.89], [0.96, 0.67], [0.985, 0.62], [1, 0.56]],
-    belt: [[0, 0.48], [0.05, 0.545], [0.2, 0.628], [0.3, 0.655], [0.6, 0.685], [0.88, 0.71], [1, 0.6]],
-    cabin: [0.244, 0.415, 0.85, 0.957], windows: [[0.295, 0.555], [0.57, 0.77]], doors: [0.27, 0.562], axles: [0.195, 0.805]
-  },
-  wagon: {
-    ...sedan, roof: 0.78, tailLamp: 'upright', tailAt: 0.63, tailWrap: 0.3, head: 'slim', sport: true, grille: 'hex', flare: 0.02,
-    top: [[0, 0.49], [0.02, 0.525], [0.12, 0.605], [0.245, 0.672], [0.268, 0.69], [0.345, 0.85], [0.42, 0.962], [0.52, 1], [0.72, 0.99], [0.87, 0.945], [0.905, 0.915], [0.978, 0.68], [0.99, 0.63], [1, 0.58]],
-    cabin: [0.258, 0.42, 0.895, 0.972], windows: [[0.3, 0.49], [0.504, 0.68], [0.694, 0.86]], doors: [0.28, 0.497, 0.69]
-  },
+  rally_hatch: focusRs,
+  wagon: v70r,
   suv,
-  sport_suv: { ...suv, plan: PLAN, sport: true, head: 'slim', grille: 'hex', flare: 0.04, waist: 0.035, spoiler: 'lip', exhausts: 4, roof: 0.77 },
-  coupe: { ...coupe, grille: 'kidney' },
-  jdm_coupe: { ...coupe, head: 'block', headWrap: 0.36, tailLamp: 'round', tailWrap: 0.12, grille: 'mouth', spoiler: 'wing', flare: 0.036, nose: 0.15, bow: 0.12, rake: 0.05 },
-  drift_coupe: { ...coupe, head: 'sweep', headWrap: 0.5, tailLamp: 'round', tailWrap: 0.16, grille: 'mouth', spoiler: 'gt', flare: 0.05 },
-  muscle: { ...coupe, head: 'quad', headWrap: 0.12, tailLamp: 'three', tailWrap: 0.1, grille: 'wide', spoiler: 'duck', nose: 0.12, bow: 0.07, rake: -0.04, flare: 0.034, exhausts: 2, plan: PLAN_COKE },
-  gt_v8: {
-    ...coupe, grille: 'hex', head: 'slim', tailLamp: 'slim', flare: 0.04, waist: 0.05, spoiler: 'duck', exhausts: 4, roof: 0.7,
-    top: [[0, 0.46], [0.02, 0.5], [0.12, 0.6], [0.31, 0.69], [0.335, 0.708], [0.42, 0.87], [0.5, 0.972], [0.575, 1], [0.66, 0.985], [0.78, 0.89], [0.9, 0.765], [0.975, 0.745], [1, 0.69]],
-    cabin: [0.324, 0.5, 0.66, 0.89], windows: [[0.375, 0.635]], doors: [0.35, 0.645]
-  },
-  supercar: wedge,
-  gt3: {
-    ...coupe, head: 'round', headAt: 0.515, headWrap: 0.5, tailLamp: 'bar', tailAt: 0.6, grille: 'mouth', spoiler: 'gt', flare: 0.055, waist: 0.05, roof: 0.7, midEngine: true, exhausts: 2, nose: 0.24, bow: 0.18,
-    top: [[0, 0.44], [0.02, 0.49], [0.1, 0.605], [0.225, 0.69], [0.25, 0.71], [0.34, 0.885], [0.43, 0.98], [0.5, 1], [0.6, 0.98], [0.75, 0.875], [0.9, 0.745], [0.975, 0.7], [1, 0.64]],
-    belt: [[0, 0.44], [0.05, 0.55], [0.14, 0.67], [0.3, 0.675], [0.6, 0.7], [0.8, 0.74], [1, 0.62]],
-    cabin: [0.238, 0.43, 0.64, 0.86], windows: [[0.29, 0.54], [0.553, 0.67]], doors: [0.268, 0.548], axles: [0.185, 0.785]
-  },
-  hypercar: { ...wedge, tailLamp: 'bar', roof: 0.62, flare: 0.045, waist: 0.075, spoiler: 'wing', nose: 0.24, bow: 0.26, exhausts: 2 },
-  prototype: {
-    ...wedge, roof: 0.52, flare: 0.05, waist: 0.09, spoiler: 'gt', head: 'blade', headAt: 0.45, headWrap: 0.46, exhausts: 1, nose: 0.2, bow: 0.3,
-    top: [[0, 0.3], [0.02, 0.34], [0.1, 0.5], [0.2, 0.64], [0.235, 0.69], [0.33, 0.9], [0.42, 0.99], [0.48, 1], [0.58, 0.965], [0.75, 0.84], [0.93, 0.73], [0.98, 0.7], [1, 0.64]],
-    belt: [[0, 0.32], [0.05, 0.47], [0.14, 0.68], [0.26, 0.69], [0.5, 0.62], [0.72, 0.75], [0.85, 0.75], [1, 0.66]]
-  },
+  sport_suv: trackhawk,
+  coupe: m3E46,
+  jdm_coupe: r34,
+  drift_coupe: s15,
+  muscle: gt500,
+  gt_v8: amgGt,
+  ev_hyper: plaid,
+  supercar: huracan,
+  gt3: gt3rs,
+  hypercar: ageraRs,
+  prototype: valkyrie,
   pickup,
-  sport_pickup: { ...pickup, sport: true, flare: 0.055, head: 'slim', headWrap: 0.35, exhausts: 2 },
+  sport_pickup: raptor,
   van,
   bus: coach,
   city_bus: cityBus,
   semi: cabOver,
-  big_rig: longNose
+  big_rig: truck379
 };
 
 /** Finished sizes in metres; the vehicle's middle is at z = 0 and it faces -z. */
@@ -255,7 +283,7 @@ export interface Body {
 
 const TRAILERS: Partial<Record<ArchetypeId, number[]>> = {
   semi: [0.302, 0.8, 0.872, 0.944].map((t) => t),
-  big_rig: [0.33, 0.425, 0.86, 0.95]
+  big_rig: [0.372, 0.458, 0.87, 0.957]
 };
 
 const bodies = new Map<ArchetypeId, Body>();

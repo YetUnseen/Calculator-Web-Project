@@ -1,6 +1,7 @@
 import { CanvasTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, type Texture } from 'three';
 import { clamp } from '../core/math';
 import type { Dashboard } from '../ui/Dashboard';
+import type { ClusterStyle } from './cabins';
 
 const FACE = '"Barlow Condensed", "Arial Narrow", sans-serif';
 const WHITE = '#f2f5f7';
@@ -68,8 +69,10 @@ const SWEEP = Math.PI * 1.5;
 /** The instruments behind the steering wheel. */
 export class Cluster extends Screen {
   /** @param bare only the dials, on nothing: for the display outside the car */
-  constructor(private readonly bare = false) {
+  constructor(private readonly bare = false, private readonly style: ClusterStyle = { face: '#0b0e12', ink: WHITE, needle: '#ff5a3c', accent: BLUE }) {
     super(1024, 416);
+    // Something to see before the first drawing
+    this.clear('#050709');
   }
 
   get canvas() {
@@ -83,8 +86,11 @@ export class Cluster extends Screen {
       return;
     }
     this.clear('#050709');
-    if (dash.analog) this.analog(dash);
-    else this.digital(dash);
+    const { style } = this;
+    if (dash.analog || style.analog) {
+      if (style.centre) this.racing(dash);
+      else this.analog(dash);
+    } else this.digital(dash);
     this.signals(dash);
     this.texture.needsUpdate = true;
   }
@@ -138,12 +144,12 @@ export class Cluster extends Screen {
     } else if (dash.assistText) this.text(dash.assistText, 512, 398, 28, dash.assistMode === 'limit' ? AMBER : GREEN);
   }
 
-  private dial(cx: number, share: number, value: string, label: string, labels: string[], redFrom: number) {
-    const { g } = this;
-    const cy = 222, r = 176;
+  private dial(cx: number, share: number, value: string, label: string, labels: string[], redFrom: number, cy = 222, r = 176) {
+    const { g, style } = this;
+    const { ink } = style, k = r / 176;
     const face = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
-    face.addColorStop(0, '#0b0e12');
-    face.addColorStop(0.86, '#12161b');
+    face.addColorStop(0, style.face);
+    face.addColorStop(0.86, style.face);
     face.addColorStop(0.97, '#262d34');
     face.addColorStop(1, '#07090b');
     g.beginPath();
@@ -165,17 +171,17 @@ export class Cluster extends Screen {
       g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
       g.lineTo(cx + Math.cos(a) * (r - 13), cy + Math.sin(a) * (r - 13));
       g.lineWidth = main ? 5 : 2;
-      g.strokeStyle = i / steps >= redFrom ? RED : main ? WHITE : GREY;
+      g.strokeStyle = i / steps >= redFrom ? RED : ink;
       g.stroke();
-      if (main) this.text(labels[i / 5], cx + Math.cos(a) * (r - 58), cy + Math.sin(a) * (r - 58) + 10, 30, WHITE);
+      if (main) this.text(labels[i / 5], cx + Math.cos(a) * (r - 58 * k), cy + Math.sin(a) * (r - 58 * k) + 10 * k, 30 * k, ink);
     }
-    this.text(value, cx, cy + 112, 50, WHITE, 'center', 700);
-    this.text(label, cx, cy + 142, 22, GREY);
+    this.text(value, cx, cy + 112 * k, 50 * k, ink, 'center', 700);
+    this.text(label, cx, cy + 142 * k, 22 * k, ink);
     const a = START + SWEEP * clamp(share, 0, 1.02);
     g.save();
     g.translate(cx, cy);
     g.rotate(a);
-    g.shadowColor = 'rgba(255,70,50,.8)';
+    g.shadowColor = style.needle;
     g.shadowBlur = 14;
     g.beginPath();
     g.moveTo(-26, -5);
@@ -183,7 +189,7 @@ export class Cluster extends Screen {
     g.lineTo(r - 22, 1.6);
     g.lineTo(-26, 5);
     g.closePath();
-    g.fillStyle = '#ff5a3c';
+    g.fillStyle = style.needle;
     g.fill();
     g.restore();
     g.beginPath();
@@ -205,6 +211,17 @@ export class Cluster extends Screen {
     this.text(dash.bankText, 512, 346, 30, WHITE);
   }
 
+  /** One big rev counter in the middle with the speed in it, and small dials beside it. */
+  private racing(dash: Dashboard) {
+    const { style } = this;
+    this.dial(512, dash.rpm / 8000, '', '', ['0', '1', '2', '3', '4', '5', '6', '7', '8'], 0.82, 236, 176);
+    const step = dash.dialMax / 6;
+    this.dial(190, dash.speed / dash.dialMax, String(dash.speed), dash.unit.toLowerCase(), Array.from({ length: 7 }, (_, i) => String(Math.round(i * step))), 1, 246, 136);
+    this.dial(834, clamp(dash.boost, 0, 1), dash.boost.toFixed(1), 'boost', ['0', '', '1', '', '2'], 1, 246, 136);
+    this.text(String(dash.speed), 512, 366, 66, style.ink, 'center', 700);
+    this.text(dash.gear, 512, 172, 76, dash.redline ? RED : style.accent, 'center', 700);
+  }
+
   private note(dash: Dashboard, y: number) {
     const text = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.transmission === 'AUTO' ? 'Automatic' : dash.transmission === 'SEMI' ? 'Paddles' : 'Manual';
     this.text(text, 512, y, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
@@ -223,8 +240,8 @@ export class Cluster extends Screen {
     arc(0, 1, '#171c21', 42);
     arc(0.86, 1, '#4a1512', 42);
     const sweep = g.createLinearGradient(0, 0, 1024, 0);
-    sweep.addColorStop(0.1, '#28618f');
-    sweep.addColorStop(0.62, BLUE);
+    sweep.addColorStop(0.1, '#28323c');
+    sweep.addColorStop(0.62, this.style.accent);
     sweep.addColorStop(0.78, dash.redline ? RED : AMBER);
     sweep.addColorStop(0.9, RED);
     arc(0, clamp(dash.rpmNorm, 0.01, 1), sweep, 42);

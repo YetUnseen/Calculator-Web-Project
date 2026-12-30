@@ -59,11 +59,11 @@ export const SECRET_TRUCK_ID = 'colossus_truck';
 export const PLAYER_CARS: readonly CarDef[] = [
   {
     id: 'starter_hatch',
-    name: 'Civic Touring',
+    name: 'Corolla Touring',
     category: 'Compact',
     group: 'street',
     price: 0,
-    archetype: 'hatchback',
+    archetype: 'corolla',
     baseTopSpeedKmh: 192,
     baseAccel: 5.5,
     baseBrake: 14.5,
@@ -73,7 +73,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i4',
     turboLevel: 0.55,
     defaultColor: 0xcbd5e1,
-    desc: 'Dependable daily compact hatchback. Light, nimble, and easy to place in traffic.'
+    desc: 'Dependable daily compact saloon. Light, nimble, and easy to place in traffic.'
   },
   {
     id: 'sport_sedan',

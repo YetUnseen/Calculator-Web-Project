@@ -11,6 +11,9 @@ export const cabinUniforms = () => ({
   uHouse: { value: new Vector4() },
   /** Where the roof begins, half the width at the sills, half the width of the roof, and where the door pillar is. */
   uHouse2: { value: new Vector4() },
+  /** Where the wheels are, how far their arches reach, and how high the hubs are: nothing of the cabin shows in there. */
+  uWells: { value: new Vector4(99, 99, 0, 0) },
+  uWellSide: { value: 9 },
   uAmbient: { value: new Color(0x2aa8ff) }
 });
 export type CabinUniforms = ReturnType<typeof cabinUniforms>;
@@ -22,7 +25,7 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     vertexPars: 'attribute vec4 aSurface; varying vec4 vSurface; varying vec3 vP, vN;',
     vertex: 'vSurface=aSurface; vP=position; vN=normal;',
     fragmentPars: /* glsl */`
-      varying vec4 vSurface; varying vec3 vP, vN; uniform vec3 uSunIn, uAmbient; uniform vec4 uHouse, uHouse2;
+      varying vec4 vSurface; varying vec3 vP, vN; uniform vec3 uSunIn, uAmbient; uniform vec4 uHouse, uHouse2, uWells; uniform float uWellSide;
       vec2 gGrain, gBump, gAt; float gR, gM;
       float h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
@@ -41,6 +44,7 @@ export function cabinMaterial(uniforms: CabinUniforms) {
       }`,
     color: /* glsl */`
     {
+      if(abs(vP.x)>uWellSide&&min(distance(vP.zy,uWells.xw),distance(vP.zy,uWells.yw))<uWells.z) discard;
       vec3 up=abs(vN); vec2 q=up.y>.6?vP.xz:up.x>.6?vP.zy:vP.xy; float stuff=vSurface.w; gGrain=vec2(0.); gBump=vec2(0.); gAt=q; gR=vSurface.x; gM=vSurface.y;
       if(stuff<2.5||(stuff>3.5&&stuff<4.5)) diffuseColor.rgb*=2.6; float dist=length(vWorld-cameraPosition); float fine=smoothstep(1.6,.5,dist);
       if(stuff>.5&&stuff<2.5){

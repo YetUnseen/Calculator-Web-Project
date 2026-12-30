@@ -1,0 +1,948 @@
+{
+ "banks": {
+  "corolla": [
+   {
+    "file": "corolla-760.mp3",
+    "rpm": 760,
+    "loop": [
+     0.06,
+     3.5333560090702947
+    ],
+    "source": "i4s_idle",
+    "shift": 0.87
+   },
+   {
+    "file": "corolla-1250.mp3",
+    "rpm": 1250,
+    "loop": [
+     0.06,
+     2.1717913832199547
+    ],
+    "source": "i4s_idle",
+    "shift": 1.43
+   },
+   {
+    "file": "corolla-1950.mp3",
+    "rpm": 1950,
+    "loop": [
+     0.06,
+     1.4753061224489796
+    ],
+    "source": "i4_rev",
+    "shift": 0.86
+   },
+   {
+    "file": "corolla-2900.mp3",
+    "rpm": 2900,
+    "loop": [
+     0.06,
+     1.797687074829932
+    ],
+    "source": "i4b_rev",
+    "shift": 1.15
+   },
+   {
+    "file": "corolla-4300.mp3",
+    "rpm": 4300,
+    "loop": [
+     0.06,
+     1.5669841269841271
+    ],
+    "source": "i4b_rev",
+    "shift": 1.7
+   },
+   {
+    "file": "corolla-6200.mp3",
+    "rpm": 6200,
+    "loop": [
+     0.06,
+     1.4729251700680273
+    ],
+    "source": "i4hi_hi",
+    "shift": 0.85
+   }
+  ],
+  "turbo4": [
+   {
+    "file": "turbo4-880.mp3",
+    "rpm": 880,
+    "loop": [
+     0.06,
+     4.287551020408163
+    ],
+    "source": "i4_idle",
+    "shift": 0.59
+   },
+   {
+    "file": "turbo4-1400.mp3",
+    "rpm": 1400,
+    "loop": [
+     0.06,
+     2.7173015873015873
+    ],
+    "source": "i4_idle",
+    "shift": 0.94
+   },
+   {
+    "file": "turbo4-2150.mp3",
+    "rpm": 2150,
+    "loop": [
+     0.06,
+     2.4038548752834465
+    ],
+    "source": "i4b_rev",
+    "shift": 0.85
+   },
+   {
+    "file": "turbo4-3200.mp3",
+    "rpm": 3200,
+    "loop": [
+     0.06,
+     1.6347845804988663
+    ],
+    "source": "i4b_rev",
+    "shift": 1.27
+   },
+   {
+    "file": "turbo4-4700.mp3",
+    "rpm": 4700,
+    "loop": [
+     0.06,
+     1.9238548752834468
+    ],
+    "source": "i4hi_hi",
+    "shift": 0.64
+   },
+   {
+    "file": "turbo4-6800.mp3",
+    "rpm": 6800,
+    "loop": [
+     0.06,
+     1.3482539682539683
+    ],
+    "source": "i4hi_hi",
+    "shift": 0.93
+   }
+  ],
+  "five": [
+   {
+    "file": "five-850.mp3",
+    "rpm": 850,
+    "loop": [
+     0.06,
+     3.024716553287982
+    ],
+    "source": "i5_idle",
+    "shift": 0.85
+   },
+   {
+    "file": "five-1350.mp3",
+    "rpm": 1350,
+    "loop": [
+     0.06,
+     1.9266666666666667
+    ],
+    "source": "i5_idle",
+    "shift": 1.35
+   },
+   {
+    "file": "five-2050.mp3",
+    "rpm": 2050,
+    "loop": [
+     0.06,
+     2.2844897959183674
+    ],
+    "source": "i5_rev",
+    "shift": 0.81
+   },
+   {
+    "file": "five-3050.mp3",
+    "rpm": 3050,
+    "loop": [
+     0.06,
+     1.5551473922902495
+    ],
+    "source": "i5_rev",
+    "shift": 1.21
+   },
+   {
+    "file": "five-4500.mp3",
+    "rpm": 4500,
+    "loop": [
+     0.06,
+     1.5533333333333335
+    ],
+    "source": "i5_rev",
+    "shift": 1.78
+   },
+   {
+    "file": "five-6600.mp3",
+    "rpm": 6600,
+    "loop": [
+     0.06,
+     1.5509070294784582
+    ],
+    "source": "i5_rev",
+    "shift": 2.61
+   }
+  ],
+  "six": [
+   {
+    "file": "six-800.mp3",
+    "rpm": 800,
+    "loop": [
+     0.06,
+     2.010068027210884
+    ],
+    "source": "i6_idle",
+    "shift": 1.06
+   },
+   {
+    "file": "six-1300.mp3",
+    "rpm": 1300,
+    "loop": [
+     0.06,
+     2.275374149659864
+    ],
+    "source": "i6_idle",
+    "shift": 1.72
+   },
+   {
+    "file": "six-2050.mp3",
+    "rpm": 2050,
+    "loop": [
+     0.06,
+     3.513197278911565
+    ],
+    "source": "i6t_rev",
+    "shift": 0.58
+   },
+   {
+    "file": "six-3200.mp3",
+    "rpm": 3200,
+    "loop": [
+     0.06,
+     2.2721995464852607
+    ],
+    "source": "i6t_rev",
+    "shift": 0.91
+   },
+   {
+    "file": "six-4900.mp3",
+    "rpm": 4900,
+    "loop": [
+     0.06,
+     1.5538775510204081
+    ],
+    "source": "v6_rev",
+    "shift": 1.19
+   },
+   {
+    "file": "six-7400.mp3",
+    "rpm": 7400,
+    "loop": [
+     0.06,
+     1.5518820861678004
+    ],
+    "source": "v6_rev",
+    "shift": 1.8
+   }
+  ],
+  "sixTurbo": [
+   {
+    "file": "sixTurbo-800.mp3",
+    "rpm": 800,
+    "loop": [
+     0.06,
+     2.010068027210884
+    ],
+    "source": "i6_idle",
+    "shift": 1.06
+   },
+   {
+    "file": "sixTurbo-1300.mp3",
+    "rpm": 1300,
+    "loop": [
+     0.06,
+     2.275374149659864
+    ],
+    "source": "i6_idle",
+    "shift": 1.72
+   },
+   {
+    "file": "sixTurbo-2050.mp3",
+    "rpm": 2050,
+    "loop": [
+     0.06,
+     3.513197278911565
+    ],
+    "source": "i6t_rev",
+    "shift": 0.58
+   },
+   {
+    "file": "sixTurbo-3200.mp3",
+    "rpm": 3200,
+    "loop": [
+     0.06,
+     2.2721995464852607
+    ],
+    "source": "i6t_rev",
+    "shift": 0.91
+   },
+   {
+    "file": "sixTurbo-4800.mp3",
+    "rpm": 4800,
+    "loop": [
+     0.06,
+     1.5348072562358277
+    ],
+    "source": "i6t_rev",
+    "shift": 1.36
+   },
+   {
+    "file": "sixTurbo-7000.mp3",
+    "rpm": 7000,
+    "loop": [
+     0.06,
+     1.5685714285714287
+    ],
+    "source": "i6t_rev",
+    "shift": 1.98
+   }
+  ],
+  "rb": [
+   {
+    "file": "rb-900.mp3",
+    "rpm": 900,
+    "loop": [
+     0.06,
+     1.9263945578231294
+    ],
+    "source": "i6big_idle",
+    "shift": 0.63
+   },
+   {
+    "file": "rb-1450.mp3",
+    "rpm": 1450,
+    "loop": [
+     0.06,
+     2.294489795918367
+    ],
+    "source": "i6big_idle",
+    "shift": 1.02
+   },
+   {
+    "file": "rb-2250.mp3",
+    "rpm": 2250,
+    "loop": [
+     0.06,
+     3.206235827664399
+    ],
+    "source": "i6t_rev",
+    "shift": 0.64
+   },
+   {
+    "file": "rb-3400.mp3",
+    "rpm": 3400,
+    "loop": [
+     0.06,
+     2.142063492063492
+    ],
+    "source": "i6t_rev",
+    "shift": 0.96
+   },
+   {
+    "file": "rb-5100.mp3",
+    "rpm": 5100,
+    "loop": [
+     0.06,
+     1.4480498866213152
+    ],
+    "source": "i6t_rev",
+    "shift": 1.44
+   },
+   {
+    "file": "rb-7500.mp3",
+    "rpm": 7500,
+    "loop": [
+     0.06,
+     1.5639909297052155
+    ],
+    "source": "i6t_rev",
+    "shift": 2.12
+   }
+  ],
+  "v8sc": [
+   {
+    "file": "v8sc-700.mp3",
+    "rpm": 700,
+    "loop": [
+     0.06,
+     2.801111111111111
+    ],
+    "source": "v8x62_idle",
+    "shift": 1.1
+   },
+   {
+    "file": "v8sc-1150.mp3",
+    "rpm": 1150,
+    "loop": [
+     0.06,
+     2.5638548752834467
+    ],
+    "source": "v8x57_rev",
+    "shift": 0.8
+   },
+   {
+    "file": "v8sc-1850.mp3",
+    "rpm": 1850,
+    "loop": [
+     0.06,
+     1.6164399092970523
+    ],
+    "source": "v8x57_rev",
+    "shift": 1.28
+   },
+   {
+    "file": "v8sc-2900.mp3",
+    "rpm": 2900,
+    "loop": [
+     0.06,
+     1.5496598639455783
+    ],
+    "source": "v8x57_rev",
+    "shift": 2.01
+   },
+   {
+    "file": "v8sc-4500.mp3",
+    "rpm": 4500,
+    "loop": [
+     0.06,
+     1.7932426303854876
+    ],
+    "source": "v8xsc_hi",
+    "shift": 0.69
+   },
+   {
+    "file": "v8sc-6700.mp3",
+    "rpm": 6700,
+    "loop": [
+     0.06,
+     1.564467120181406
+    ],
+    "source": "v8xsc_hi",
+    "shift": 1.03
+   }
+  ],
+  "hemi": [
+   {
+    "file": "hemi-680.mp3",
+    "rpm": 680,
+    "loop": [
+     0.06,
+     4.120884353741496
+    ],
+    "source": "v8x57_idle",
+    "shift": 0.84
+   },
+   {
+    "file": "hemi-1100.mp3",
+    "rpm": 1100,
+    "loop": [
+     0.06,
+     2.6776643990929707
+    ],
+    "source": "v8x57_rev",
+    "shift": 0.76
+   },
+   {
+    "file": "hemi-1700.mp3",
+    "rpm": 1700,
+    "loop": [
+     0.06,
+     1.7537868480725625
+    ],
+    "source": "v8x57_rev",
+    "shift": 1.18
+   },
+   {
+    "file": "hemi-2600.mp3",
+    "rpm": 2600,
+    "loop": [
+     0.06,
+     1.5369160997732427
+    ],
+    "source": "v8x57_rev",
+    "shift": 1.8
+   },
+   {
+    "file": "hemi-4000.mp3",
+    "rpm": 4000,
+    "loop": [
+     0.06,
+     2.009909297052154
+    ],
+    "source": "v8xsc_hi",
+    "shift": 0.62
+   },
+   {
+    "file": "hemi-5900.mp3",
+    "rpm": 5900,
+    "loop": [
+     0.06,
+     1.3819727891156464
+    ],
+    "source": "v8xsc_hi",
+    "shift": 0.91
+   }
+  ],
+  "v8turbo": [
+   {
+    "file": "v8turbo-720.mp3",
+    "rpm": 720,
+    "loop": [
+     0.06,
+     4.226848072562358
+    ],
+    "source": "v8x54_idle",
+    "shift": 0.72
+   },
+   {
+    "file": "v8turbo-1150.mp3",
+    "rpm": 1150,
+    "loop": [
+     0.06,
+     2.6687981859410432
+    ],
+    "source": "v8x54_idle",
+    "shift": 1.15
+   },
+   {
+    "file": "v8turbo-1850.mp3",
+    "rpm": 1850,
+    "loop": [
+     0.06,
+     1.6164399092970523
+    ],
+    "source": "v8x57_rev",
+    "shift": 1.28
+   },
+   {
+    "file": "v8turbo-2900.mp3",
+    "rpm": 2900,
+    "loop": [
+     0.06,
+     1.5496598639455783
+    ],
+    "source": "v8x57_rev",
+    "shift": 2.01
+   },
+   {
+    "file": "v8turbo-4500.mp3",
+    "rpm": 4500,
+    "loop": [
+     0.06,
+     1.7932426303854876
+    ],
+    "source": "v8xsc_hi",
+    "shift": 0.69
+   },
+   {
+    "file": "v8turbo-6600.mp3",
+    "rpm": 6600,
+    "loop": [
+     0.06,
+     1.5509070294784582
+    ],
+    "source": "v8xsc_hi",
+    "shift": 1.02
+   }
+  ],
+  "v8flat": [
+   {
+    "file": "v8flat-1000.mp3",
+    "rpm": 1000,
+    "loop": [
+     0.06,
+     3.2986167800453514
+    ],
+    "source": "v8f_idle",
+    "shift": 0.92
+   },
+   {
+    "file": "v8flat-1600.mp3",
+    "rpm": 1600,
+    "loop": [
+     0.06,
+     1.6347619047619049
+    ],
+    "source": "v8f_rev",
+    "shift": 0.97
+   },
+   {
+    "file": "v8flat-2500.mp3",
+    "rpm": 2500,
+    "loop": [
+     0.06,
+     1.5480045351473923
+    ],
+    "source": "v8f_rev",
+    "shift": 1.51
+   },
+   {
+    "file": "v8flat-3800.mp3",
+    "rpm": 3800,
+    "loop": [
+     0.06,
+     1.57578231292517
+    ],
+    "source": "v8f_hi",
+    "shift": 0.88
+   },
+   {
+    "file": "v8flat-5600.mp3",
+    "rpm": 5600,
+    "loop": [
+     0.06,
+     1.56
+    ],
+    "source": "v8f_hi",
+    "shift": 1.29
+   },
+   {
+    "file": "v8flat-8000.mp3",
+    "rpm": 8000,
+    "loop": [
+     0.06,
+     1.56
+    ],
+    "source": "v8f_hi",
+    "shift": 1.84
+   }
+  ],
+  "v10": [
+   {
+    "file": "v10-1050.mp3",
+    "rpm": 1050,
+    "loop": [
+     0.06,
+     2.2314285714285713
+    ],
+    "source": "v10b_idle",
+    "shift": 0.85
+   },
+   {
+    "file": "v10-1700.mp3",
+    "rpm": 1700,
+    "loop": [
+     0.06,
+     2.3901133786848074
+    ],
+    "source": "v10a_idle",
+    "shift": 1.06
+   },
+   {
+    "file": "v10-2600.mp3",
+    "rpm": 2600,
+    "loop": [
+     0.06,
+     1.5369160997732427
+    ],
+    "source": "v10a_rev",
+    "shift": 0.7
+   },
+   {
+    "file": "v10-3900.mp3",
+    "rpm": 3900,
+    "loop": [
+     0.06,
+     1.567687074829932
+    ],
+    "source": "v10a_rev",
+    "shift": 1.04
+   },
+   {
+    "file": "v10-5700.mp3",
+    "rpm": 5700,
+    "loop": [
+     0.06,
+     1.5547392290249433
+    ],
+    "source": "v10a_rev",
+    "shift": 1.53
+   },
+   {
+    "file": "v10-8200.mp3",
+    "rpm": 8200,
+    "loop": [
+     0.06,
+     1.5526757369614512
+    ],
+    "source": "v10a_rev",
+    "shift": 2.2
+   }
+  ],
+  "flat6": [
+   {
+    "file": "flat6-850.mp3",
+    "rpm": 850,
+    "loop": [
+     0.06,
+     2.317369614512472
+    ],
+    "source": "v6_idle",
+    "shift": 1.31
+   },
+   {
+    "file": "flat6-1400.mp3",
+    "rpm": 1400,
+    "loop": [
+     0.06,
+     2.2885714285714287
+    ],
+    "source": "v6_idle",
+    "shift": 2.15
+   },
+   {
+    "file": "flat6-2300.mp3",
+    "rpm": 2300,
+    "loop": [
+     0.06,
+     3.451541950113379
+    ],
+    "source": "f6_hi",
+    "shift": 0.44
+   },
+   {
+    "file": "flat6-3700.mp3",
+    "rpm": 3700,
+    "loop": [
+     0.06,
+     2.168253968253968
+    ],
+    "source": "f6_hi",
+    "shift": 0.71
+   },
+   {
+    "file": "flat6-5700.mp3",
+    "rpm": 5700,
+    "loop": [
+     0.06,
+     1.4285260770975057
+    ],
+    "source": "f6_hi",
+    "shift": 1.1
+   },
+   {
+    "file": "flat6-8600.mp3",
+    "rpm": 8600,
+    "loop": [
+     0.06,
+     1.5669841269841271
+    ],
+    "source": "f6_hi",
+    "shift": 1.66
+   }
+  ],
+  "v12": [
+   {
+    "file": "v12-1100.mp3",
+    "rpm": 1100,
+    "loop": [
+     0.06,
+     3.7684126984126984
+    ],
+    "source": "v12f_mid",
+    "shift": 0.53
+   },
+   {
+    "file": "v12-1900.mp3",
+    "rpm": 1900,
+    "loop": [
+     0.06,
+     2.206984126984127
+    ],
+    "source": "v12f_mid",
+    "shift": 0.92
+   },
+   {
+    "file": "v12-3000.mp3",
+    "rpm": 3000,
+    "loop": [
+     0.06,
+     2.1000680272108845
+    ],
+    "source": "v12f_hi",
+    "shift": 0.73
+   },
+   {
+    "file": "v12-4600.mp3",
+    "rpm": 4600,
+    "loop": [
+     0.06,
+     1.3904761904761904
+    ],
+    "source": "v12f_hi",
+    "shift": 1.12
+   },
+   {
+    "file": "v12-7000.mp3",
+    "rpm": 7000,
+    "loop": [
+     0.06,
+     1.5685714285714287
+    ],
+    "source": "v12f_hi",
+    "shift": 1.7
+   },
+   {
+    "file": "v12-10400.mp3",
+    "rpm": 10400,
+    "loop": [
+     0.06,
+     1.56
+    ],
+    "source": "v12f_hi",
+    "shift": 2.52
+   }
+  ],
+  "diesel6": [
+   {
+    "file": "diesel6-620.mp3",
+    "rpm": 620,
+    "loop": [
+     0.06,
+     3.930839002267574
+    ],
+    "source": "d6big_idle",
+    "shift": 0.89
+   },
+   {
+    "file": "diesel6-850.mp3",
+    "rpm": 850,
+    "loop": [
+     0.06,
+     2.8834467120181406
+    ],
+    "source": "d6big_idle",
+    "shift": 1.21
+   },
+   {
+    "file": "diesel6-1150.mp3",
+    "rpm": 1150,
+    "loop": [
+     0.06,
+     2.3553061224489795
+    ],
+    "source": "d6big_rev",
+    "shift": 0.66
+   },
+   {
+    "file": "diesel6-1550.mp3",
+    "rpm": 1550,
+    "loop": [
+     0.06,
+     1.7629705215419502
+    ],
+    "source": "d6big_rev",
+    "shift": 0.88
+   },
+   {
+    "file": "diesel6-2050.mp3",
+    "rpm": 2050,
+    "loop": [
+     0.06,
+     1.3476190476190477
+    ],
+    "source": "d6big_rev",
+    "shift": 1.17
+   }
+  ]
+ },
+ "shots": {
+  "blowoff": [
+   {
+    "file": "bov1.mp3",
+    "source": "bov1"
+   },
+   {
+    "file": "bov2.mp3",
+    "source": "bov2"
+   },
+   {
+    "file": "bov3.mp3",
+    "source": "bov3"
+   },
+   {
+    "file": "bov4.mp3",
+    "source": "bov4"
+   }
+  ],
+  "backfire": [
+   {
+    "file": "bf1.mp3",
+    "source": "bf1"
+   },
+   {
+    "file": "bf2.mp3",
+    "source": "bf2"
+   },
+   {
+    "file": "bf3.mp3",
+    "source": "bf3"
+   },
+   {
+    "file": "bf4.mp3",
+    "source": "bf4"
+   }
+  ],
+  "overrun": [
+   {
+    "file": "als1.mp3",
+    "source": "als1"
+   },
+   {
+    "file": "als2.mp3",
+    "source": "als2"
+   },
+   {
+    "file": "als3.mp3",
+    "source": "als3"
+   },
+   {
+    "file": "als4.mp3",
+    "source": "als4"
+   }
+  ],
+  "start": [
+   {
+    "file": "crank.mp3",
+    "source": "crank"
+   }
+  ],
+  "startDiesel": [
+   {
+    "file": "crank_dsl.mp3",
+    "source": "crank_dsl"
+   }
+  ]
+ },
+ "beds": {
+  "squeal": {
+   "file": "squeal.mp3",
+   "loop": [
+    0.06,
+    3.500136054421769
+   ],
+   "source": "tire_screech"
+  },
+  "rain": {
+   "file": "rain.mp3",
+   "loop": [
+    0.06,
+    9.06
+   ],
+   "source": "rain_field"
+  }
+ }
+}

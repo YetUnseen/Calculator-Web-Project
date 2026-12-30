@@ -110,7 +110,7 @@ export class CameraRig {
   }
 
   private sit(dt: number, { view }: HighwayPlayer, car: PlayerCar, seat: Seat, signal: Signal, snap: boolean) {
-    const { eye } = car.cockpit!;
+    const { eye } = car.cockpit;
     const look = clamp(view.steer * 0.1 + (signal === 1 ? 0.09 : signal === -1 ? -0.09 : 0), -0.2, 0.2);
     this.glance += (look - this.glance) * (snap ? 1 : damp(6, dt));
     // The head is pushed about by the car's movements, and looks into bends

@@ -31,33 +31,36 @@ export class PlayerCar {
   readonly ground = new Matrix4();
   readonly body = new Matrix4();
   readonly model: BodyModel;
-  readonly wheels = new Wheels(48, 40);
+  readonly wheels: Wheels;
   readonly cabin = new Group();
-  readonly cockpit: Cockpit | null = null;
+  readonly cockpit: Cockpit;
   readonly shape;
   readonly lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
   private readonly paint = new Color();
   private readonly rim: Color;
   private readonly glow: Color | null;
   private turned = 0;
+  private within = false;
 
   constructor(readonly scene: Scene, readonly specs: CarSpecs, sheetSize: number, mirrors?: { rear: Texture; left: Texture; right: Texture }) {
     const { archetype, custom } = specs;
     this.shape = bodyOf(archetype);
+    const { design } = this.shape.shape;
+    this.wheels = new Wheels(48, 48, design?.wheels);
     this.model = new BodyModel(archetype, 1, 2, sheetSize, custom.spoiler);
     const { uniforms } = this.model;
     uniforms.uTint.value.setRGB(...(TINTS[custom.tint] ?? TINTS.light));
     const stripe = colorOf(STRIPE_STYLES, custom.stripe);
     if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
     this.rim = colorOf(RIM_STYLES, custom.rim) ?? new Color(0xd0d7e2);
+    if (custom.rim === 'silver' && design?.wheels.color !== undefined) this.rim.setHex(design.wheels.color);
     this.glow = colorOf(UNDERGLOW_STYLES, custom.underglow);
     this.setPaint(specs.color);
     this.cabin.matrixAutoUpdate = false;
     scene.add(this.model.mesh, this.wheels.mesh, this.cabin);
-    if (mirrors) {
-      this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors);
-      this.cabin.add(this.cockpit.group);
-    }
+    this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors);
+    this.cabin.add(this.cockpit.group);
+    scene.add(...this.model.openWindows());
   }
 
   /** Colour of the light below the car, if it has one. */
@@ -70,7 +73,7 @@ export class PlayerCar {
   }
 
   setWeather(weather: Weather) {
-    this.cockpit?.setWeather(weather);
+    this.cockpit.setWeather(weather);
   }
 
   /** Puts the car at `ground`, set beforehand. */
@@ -108,6 +111,10 @@ export class PlayerCar {
   /** The ends of the exhaust pipes in the scene. */
   exhausts(): Vector3[] {
     const { shape, body } = this;
+    const { design } = shape.shape;
+    if (design) {
+      return design.exhaust.flatMap(({ x, y }) => (x ? [-x, x] : [0]).map((side) => new Vector3(side, y, shape.z1 + 0.05).applyMatrix4(body)));
+    }
     const count = shape.shape.exhausts;
     if (!count) return [];
     const xs = count === 1 ? [-0.58] : [-0.56, 0.56];
@@ -116,13 +123,21 @@ export class PlayerCar {
 
   setVisible(visible: boolean) {
     this.model.mesh.visible = this.wheels.mesh.visible = visible;
+    this.model.showWindows(visible && !this.within);
+  }
+
+  /** Shows the car to its driver, or to everyone else. */
+  setInside(inside: boolean, driven: boolean) {
+    this.within = inside;
+    this.model.showWindows(!inside);
+    this.cockpit.look(inside, driven);
   }
 
   dispose() {
     this.model.dispose();
     this.wheels.mesh.removeFromParent();
     this.wheels.mesh.geometry.dispose();
-    this.cockpit?.dispose();
+    this.cockpit.dispose();
     this.cabin.removeFromParent();
   }
 }

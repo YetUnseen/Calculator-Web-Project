@@ -6,6 +6,9 @@ import { Builder, type Finish } from '../render/Builder';
 import type { Drive } from '../sim/Drive';
 import type { Dashboard } from '../ui/Dashboard';
 import type { Lines } from '../vehicles/bodyGeometry';
+import { mirrorPlace } from '../vehicles/bodyParts';
+import { cabinOf, type CabinDesign } from './cabins';
+import { buildBench, buildDriver, buildSeat } from './seats';
 import { cabinMaterial, cabinUniforms, STUFF } from './cabinMaterial';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
 import { rounded, sheet, tube, type P3 } from './sheet';
@@ -23,43 +26,19 @@ function wiperSpeed(mode: string, precip: Weather['precip']) {
   return null;
 }
 
-type Accent = 'carbon' | 'wood' | 'metal';
-
-/** Leather and headlining of each car's cabin. */
-interface Trim {
-  leather: number;
-  lining: number;
-  stitch: number;
-}
-const TAN = 0x7a4a2a, RED = 0x4a0d0c, SAND = 0x8c8071, SLATE = 0x3a434c, CREAM = 0xb3a893, BLACK = 0x17181a;
-const TRIMS: Partial<Record<ArchetypeId, Trim>> = {
-  player_gt: { leather: TAN, lining: 0x55504a, stitch: 0xc79a6b },
-  wagon: { leather: SAND, lining: 0x8a857b, stitch: 0xd9cfbd },
-  coupe: { leather: RED, lining: 0x1c1d20, stitch: 0xc7332b },
-  jdm_coupe: { leather: BLACK, lining: 0x1c1d20, stitch: 0xc7332b },
-  muscle: { leather: TAN, lining: 0x232427, stitch: 0xe2b27e },
-  gt_v8: { leather: RED, lining: 0x1b1c1f, stitch: 0xd0413a },
-  sport_suv: { leather: CREAM, lining: 0x6f6a61, stitch: 0x8f8574 },
-  sport_pickup: { leather: SLATE, lining: 0x5a5d60, stitch: 0xb9c2ca },
-  supercar: { leather: TAN, lining: 0x1b1c1f, stitch: 0xe0a868 },
-  ev_hyper: { leather: CREAM, lining: 0x8f8a80, stitch: 0xffffff },
-  hypercar: { leather: 0x1b3a66, lining: 0x16171a, stitch: 0x6fa8ff },
-  prototype: { leather: BLACK, lining: 0x141517, stitch: 0x4aa8ff },
-  drift_coupe: { leather: BLACK, lining: 0x1c1d20, stitch: 0xb45cff },
-  gt3: { leather: BLACK, lining: 0x141517, stitch: 0xffc400 },
-  big_rig: { leather: TAN, lining: 0x8a8172, stitch: 0xe0bd8c }
-};
-const PLAIN: Trim = { leather: 0x2b2d30, lining: 0x86837c, stitch: 0x9b9184 };
-
-/** The view from the driver's seat. Built to fit inside the car's own body. */
+/** The inside of a car, built to fit into its own body: what the driver sees, and what others see through the windows. */
 export class Cockpit {
   readonly group = new Group();
   /** Where the driver's eyes are. */
   readonly eye = new Vector3();
   readonly windscreen: Windscreen;
-  private readonly trim: Trim;
+  /** Only seen by the driver: raindrops and live mirrors. And only by the others: the driver, and what is behind them. */
+  private readonly own = new Group();
+  private readonly others = new Group();
+  private readonly person = new Group();
+  private readonly trim: CabinDesign;
   private readonly uniforms = cabinUniforms();
-  private readonly cluster = new Cluster();
+  private readonly cluster: Cluster;
   private readonly map: MapScreen;
   private readonly wheel = new Group();
   private readonly paddles: Mesh[] = [];
@@ -72,33 +51,45 @@ export class Cockpit {
   private wiping = false;
   private wiperAngle = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors: { rear: Texture; left: Texture; right: Texture }) {
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }) {
     this.map = new MapScreen(carName);
     const { body } = lines;
     const { shape } = body;
-    this.trim = TRIMS[archetype] ?? PLAIN;
+    const design = this.trim = cabinOf(archetype);
+    this.cluster = new Cluster(false, design.cluster);
     const [cowl, brow, crown] = shape.cabin;
     const truck = body.z1 - body.z0 < body.length - 1;
     const material = cabinMaterial(this.uniforms);
-    const accent: Accent = truck ? 'wood' : shape.sport ? 'carbon' : 'metal';
 
     const seatZ = truck ? lines.z(brow) + 0.42 : lines.z(brow) + 0.12;
     const belt = lines.belt((cowl + brow) / 2);
     const roof = lines.top(Math.min(brow + 0.08, crown)) - 0.045;
     const driverX = -body.width * (truck ? 0.24 : 0.195);
     this.eye.set(driverX, Math.min(belt + (truck ? 0.5 : 0.31), roof - 0.13), seatZ);
-    const deck = { y: Math.min(lines.belt(cowl) + 0.005, this.eye.y - 0.2), z: seatZ - (truck ? 0.78 : 0.74), front: lines.z(cowl) + 0.03 };
-    const half = lines.half(cowl + 0.03) - 0.05;
+    const deck = { y: Math.min(lines.belt(cowl) - (shape.design ? 0.035 : -0.005), this.eye.y - 0.2), z: seatZ - (truck ? 0.78 : 0.74), front: lines.z(cowl) + 0.03 };
+    const half = this.wall(cowl + 0.03) - 0.02;
 
-    const { uHouse, uHouse2 } = this.uniforms;
+    const { uHouse, uHouse2, uWells, uWellSide } = this.uniforms;
     uHouse.value.set(lines.z(cowl), lines.z(Math.min(shape.cabin[3], 1)), belt, roof + 0.04);
+    uWells.value.set(body.axles[0].z, body.axles[1].z, lines.arch + 0.012, body.wheelRadius);
+    uWellSide.value = truck ? 9 : lines.half(lines.t(body.axles[0].z)) - body.wheelWidth - 0.16;
     uHouse2.value.set(lines.z(brow), lines.half(brow) - 0.03, lines.roofHalf(brow), lines.z(shape.doors[1] ?? crown));
 
     const b = new Builder();
-    this.buildDash(b, deck, half, driverX, accent);
+    this.buildDash(b, deck, half, driverX);
     this.buildConsole(b, deck, truck);
-    this.buildDoors(b, deck, seatZ, accent);
-    this.buildRoof(b, seatZ);
+    this.buildDoors(b, deck, seatZ);
+    const roofing = new Builder(), ceiling = new Builder();
+    this.buildRoof(roofing);
+    // Seen from outside only the headlining shows; the pillars belong to the body
+    ceiling.use({ color: design.lining, rough: 0.95, grain: STUFF.suede });
+    const back = Math.min(crown, 0.97);
+    sheet(ceiling, 10, 11, (i, j) => {
+      const u = (j / 10) * 2 - 1, t = brow + 0.012 + ((back - brow - 0.02) * i) / 9;
+      return [u * (lines.roofHalf(t) - 0.06), lines.top(t) - 0.028 - 0.03 * u * u, lines.z(t) + 0.03 * u * u];
+    });
+    this.own.add(new Mesh(roofing.build(), material));
+    this.others.add(new Mesh(ceiling.build(), material));
     const cabin = new Mesh(b.build(), material);
     this.group.add(cabin);
 
@@ -106,23 +97,124 @@ export class Cockpit {
     const cluster = screenMesh(this.cluster.texture, 0.36, 0.146);
     cluster.position.set(driverX, deck.y + 0.012, deck.z - 0.034);
     cluster.rotation.x = -0.22;
-    const map = screenMesh(this.map.texture, 0.272, 0.17);
-    map.position.set(0.03, deck.y + 0.03, deck.z + 0.0205);
-    map.rotation.set(-0.12, -0.16, 0, 'YXZ');
+    const { w: mapWidth } = design.screen;
+    const map = screenMesh(this.map.texture, mapWidth, mapWidth * 0.625);
+    const { x: mapX, y: mapY, z: mapZ, tilt, turn } = this.mapPlace(deck);
+    map.position.set(mapX + Math.sin(turn) * 0.0105, mapY + 0.0013, mapZ + 0.0105);
+    map.rotation.set(tilt, turn, 0, 'YXZ');
     this.group.add(cluster, map);
 
-    this.buildWheel(material, deck, driverX, accent, truck);
+    this.buildWheel(material, deck, driverX, truck);
     this.buildMirrors(material, brow, mirrors, truck);
+    this.buildSeats(material, deck, driverX, truck);
 
     const width = lines.roofHalf((cowl + brow) / 2);
-    this.plan = { pivots: [driverX * 0.98 + 0.02, width * 0.42], length: Math.min(0.62, Math.hypot(lines.top(brow) - lines.top(cowl), lines.z(brow) - lines.z(cowl)) * 0.86), swing: 1.75 };
+    const length = Math.min(0.62, Math.hypot(lines.top(brow) - lines.top(cowl), lines.z(brow) - lines.z(cowl)) * 0.86);
+    // At rest they lie along the foot of the glass and end just short of its edge
+    const first = length - width + 0.07;
+    this.plan = { pivots: [first, Math.min(width * 0.86, first + length * 0.96)], length, swing: 1.75 };
     this.windscreen = new Windscreen(lines, this.plan);
-    this.group.add(this.windscreen.mesh);
+    this.own.add(this.windscreen.mesh);
     this.buildWipers();
-    this.group.visible = false;
+    this.group.add(this.own, this.others);
+    this.look(false, false);
   }
 
-  private buildDash(b: Builder, deck: { y: number; z: number; front: number }, half: number, driverX: number, accent: Accent) {
+  /** How far from the middle the inside of the body is, at the height of the window sills. */
+  private wall(t: number) {
+    const { lines } = this;
+    const { design } = lines.body.shape;
+    return design ? lines.half(t) * (1 - design.shoulder) - 0.035 : lines.half(t);
+  }
+
+  /** Where the middle screen is. */
+  private mapPlace(deck: { y: number; z: number }) {
+    const { form, w, x = 0.03, up = 0.03, turn = -0.16 } = this.trim.screen;
+    const high = w * 0.625;
+    if (form === 'float') return { x, y: deck.y + 0.03 + up - 0.03 + (high - 0.17) / 2, z: deck.z + 0.01, tilt: -0.12, turn };
+    // Set into the middle of the dash, below the vents
+    return { x: 0, y: deck.y - 0.115 - high / 2, z: deck.z + 0.014, tilt: -0.2, turn: 0 };
+  }
+
+  /** @param inside seen by the driver @param driven whether someone sits at the wheel */
+  look(inside: boolean, driven: boolean) {
+    this.own.visible = inside;
+    this.others.visible = !inside;
+    this.person.visible = driven;
+  }
+
+  private buildSeats(material: MeshStandardMaterial, deck: { y: number; z: number }, driverX: number, truck: boolean) {
+    const { lines, trim, eye } = this;
+    const { body } = lines;
+    const { shape } = body;
+    const [, , crown, back] = shape.cabin;
+    const floor = body.clearance + (truck ? 0.75 : 0.1);
+    const hip = Math.max(floor + 0.2, eye.y - 0.62), z = eye.z + 0.13, tall = eye.y - 0.02;
+    const passenger = new Builder(), rest = new Builder(), man = new Builder();
+    buildSeat(passenger, -driverX, z, hip, tall, trim);
+    buildSeat(rest, driverX, z, hip, tall, trim);
+    const end = lines.z(Math.min(back, 0.99));
+    const second = z + 0.8;
+    const four = !truck && shape.windows.length > 1 && lines.z(crown) > second - 0.42 && !shape.midEngine;
+    const wallAt = four ? second + 0.3 : z + 0.42;
+    const sill = (at: number) => lines.belt(lines.t(at));
+    if (four) buildBench(rest, second, hip + 0.02, Math.min(tall - 0.05, lines.top(lines.t(second + 0.25)) - 0.16), lines.half(lines.t(second)) - 0.17, trim);
+    // Behind the seats: a shelf at the height of the window sills, or the engine
+    const cloth: Finish = { color: trim.dash, rough: 0.95, grain: STUFF.suede };
+    if (!shape.bed && !truck) {
+      rest.use(cloth);
+      const low = shape.midEngine ? -0.1 : -0.03;
+      sheet(rest, 9, 9, (i, j) => {
+        const at = wallAt + ((Math.max(end, wallAt + 0.1) - wallAt) * i) / 8;
+        const u = (j / 8) * 2 - 1;
+        return [u * (lines.half(lines.t(at)) - 0.06), Math.min(sill(at) + low, lines.top(lines.t(at)) - 0.05), at];
+      });
+      sheet(rest, 2, 5, (i, j) => [((j / 4) * 2 - 1) * (lines.half(lines.t(wallAt)) - 0.06), i ? sill(wallAt) + low : floor, wallAt]);
+      if (shape.midEngine && end - wallAt > 0.5) this.buildEngine(rest, wallAt + 0.14, end - 0.12, sill(wallAt) + low);
+    } else {
+      rest.use(cloth);
+      sheet(rest, 2, 5, (i, j) => [((j / 4) * 2 - 1) * (lines.half(lines.t(end)) - 0.08), i ? sill(end) : floor, end - 0.06]);
+    }
+    if (trim.cage) {
+      rest.use({ color: 0xb9bec2, rough: 0.35, metal: 0.6 });
+      const at = wallAt - 0.05, x = lines.half(lines.t(at)) - 0.14, top = lines.top(lines.t(at)) - 0.09, w = lines.roofHalf(lines.t(at)) - 0.07;
+      const hoop: P3[] = [[-x, floor, at], [-x, sill(at), at], [-w, top - 0.04, at], [-w + 0.07, top, at], [w - 0.07, top, at], [w, top - 0.04, at], [x, sill(at), at], [x, floor, at]];
+      for (let i = 1; i < hoop.length; i++) rest.bar(hoop[i - 1], hoop[i], 0.02, 10);
+      rest.bar([-x, floor + 0.2, at], [w - 0.05, top, at], 0.018, 10).bar([-x, sill(at) - 0.1, at], [x, sill(at) - 0.1, at], 0.018, 10);
+      for (const side of [1, -1]) rest.bar([side * (w - 0.04), top, at], [side * (w * 0.8), sill(at), Math.min(at + 0.7, end)], 0.018, 10);
+    }
+    const r = trim.wheel.r ?? 0.182;
+    buildDriver(man, eye, hip, { x: driverX, y: deck.y - 0.05, z: deck.z + (truck ? 0.2 : 0.185), r });
+    this.person.add(new Mesh(man.build(), material));
+    this.others.add(new Mesh(rest.build(), material), this.person);
+    this.group.add(new Mesh(passenger.build(), material));
+  }
+
+  /** What lies under the rear window of a car with its engine in the middle. */
+  private buildEngine(b: Builder, from: number, to: number, y: number) {
+    const long = Math.min(0.62, to - from), z = from + long / 2;
+    b.use({ color: 0x15171a, rough: 0.45, metal: 0.4, grain: STUFF.soft }).at(0, y + 0.01, z, () => b.box(0.62, 0.05, long, 0.02));
+    for (const side of [1, -1]) {
+      b.use({ color: this.trim.stitch, rough: 0.5, metal: 0.2 }).at(side * 0.2, y + 0.055, z, () => b.box(0.17, 0.07, long * 0.86, 0.025), 0, 0, side * 0.3);
+      b.use({ color: 0xaab1b6, rough: 0.3, metal: 1 });
+      for (let k = 0; k < 5; k++) b.bar([side * 0.05, y + 0.12, z - long * 0.34 + k * long * 0.17], [side * 0.17, y + 0.075, z - long * 0.34 + k * long * 0.17], 0.02, 10);
+    }
+    b.use({ color: 0x1b1e21, rough: 0.24, grain: STUFF.carbon }).at(0, y + 0.13, z, () => b.box(0.13, 0.055, long * 0.88, 0.024));
+  }
+
+  private get inlay(): Finish {
+    const { accent, accentColor } = this.trim;
+    switch (accent) {
+      case 'metal': return { color: accentColor ?? 0x9aa2a8, rough: 0.32, metal: 0.9, grain: STUFF.brushed };
+      case 'wood': return { color: 0x202225, rough: 0.2, grain: STUFF.wood };
+      case 'carbon': return { color: 0x202225, rough: 0.2, grain: STUFF.carbon };
+      case 'colour': return { color: accentColor ?? 0xffffff, rough: 0.3 };
+      case 'gloss': return { color: accentColor ?? 0x08090b, rough: 0.1 };
+    }
+  }
+
+  private buildDash(b: Builder, deck: { y: number; z: number; front: number }, half: number, driverX: number) {
+    const { screen, vents, pods = 0, dash } = this.trim;
     const { y, z, front } = deck;
     const xs = 41;
     const station = (j: number) => ((j / (xs - 1)) * 2 - 1) * half;
@@ -138,11 +230,11 @@ export class Cockpit {
         return [x, py + near * over * 0.082 - 0.02 * u ** 4, pz + 0.05 * u ** 4 * clamp((pz - front) / 0.2, 0, 1)];
       });
     };
-    surface(rounded([[front - 0.14, y - 0.035], [front + 0.02, y - 0.002, 0.04], [z - 0.07, y + 0.004, 0.03], [z - 0.052, y - 0.035]]), { color: 0x1a1b1d, rough: 0.82, grain: STUFF.leather });
+    surface(rounded([[front - 0.14, y - 0.035], [front + 0.02, y - 0.002, 0.04], [z - 0.07, y + 0.004, 0.03], [z - 0.052, y - 0.035]]), { color: dash, rough: 0.82, grain: STUFF.leather });
     // Under the lip: a recess with the vents, a band of trim, then the padded lower half
     surface(rounded([[z - 0.052, y - 0.034], [z - 0.06, y - 0.05, 0.01], [z - 0.05, y - 0.1]]), { color: 0x0d0e10, rough: 0.55, grain: STUFF.soft });
     surface(rounded([[z - 0.05, y - 0.1], [z - 0.012, y - 0.108, 0.012], [z - 0.008, y - 0.15, 0.012], [z - 0.03, y - 0.158]]),
-      accent === 'metal' ? { color: 0x9aa2a8, rough: 0.32, metal: 0.9, grain: STUFF.brushed } : { color: 0x202225, rough: 0.2, grain: accent === 'wood' ? STUFF.wood : STUFF.carbon });
+      this.inlay);
     b.use({ color: 0xffffff, rough: 0.5, glow: -1.6 });
     sheet(b, 2, xs, (i, j) => { const x = station(j) * 0.99; return [x, y - 0.1605 - i * 0.004 - 0.02 * (x / half) ** 4, z - 0.028 + 0.05 * (x / half) ** 4]; });
     surface(rounded([[z - 0.03, y - 0.162], [z + 0.006, y - 0.19, 0.03], [z - 0.02, y - 0.33, 0.06], [z - 0.16, y - 0.42, 0.03], [z - 0.3, y - 0.75]]), { color: this.trim.leather, rough: 0.72, grain: STUFF.leather });
@@ -153,27 +245,73 @@ export class Cockpit {
       b.at(x, y + 0.0025 - 0.02 * (x / half) ** 4, z - 0.087, () => b.box(0.0075, 0.0016, 0.0022));
     }
     // Air vents
-    const vent = (x: number, w: number) => b.at(x, y - 0.071, z - 0.045 + 0.05 * (x / half) ** 4, () => {
+    const lay = (x: number, draw: () => void) => b.at(x, y - 0.071, z - 0.045 + 0.05 * (x / half) ** 4, draw, 0, -0.18 * (x / half));
+    const slots = (x: number, w: number) => lay(x, () => {
       b.use({ color: 0x08090a, rough: 0.5 }).box(w, 0.05, 0.02, 0.006);
       b.use({ color: 0x3b4045, rough: 0.35, metal: 0.8 });
       for (let k = 0; k < 4; k++) b.at(0, -0.0165 + k * 0.011, 0.0115, () => b.box(w - 0.012, 0.0035, 0.01, 0.001), 0.35);
       b.at(w * 0.18, 0, 0.018, () => b.box(0.012, 0.012, 0.012, 0.003));
       b.use({ color: 0xa4abb0, rough: 0.25, metal: 1 });
       b.at(0, 0.0265, 0.011, () => b.box(w + 0.004, 0.0025, 0.004)).at(0, -0.0265, 0.011, () => b.box(w + 0.004, 0.0025, 0.004));
-    }, 0, -0.18 * (x / half));
-    vent(-half + 0.13, 0.15);
-    vent(half - 0.14, 0.16);
-    vent(half * 0.42, 0.17);
+    });
+    /** A turbine with blades, or six-sided ones. */
+    const turbine = (x: number, sides: number) => lay(x, () => {
+      const r = sides > 6 ? 0.041 : 0.045;
+      b.use({ color: 0xa4abb0, rough: 0.22, metal: 1 }).at(0, 0, 0.004, () => b.lathe([[r, -0.01], [r, 0.016], [r * 0.9, 0.018], [r * 0.86, 0]], sides, sides < 7), Math.PI / 2, 0, 0);
+      b.use({ color: 0x060708, rough: 0.6 }).at(0, 0, 0.004, () => b.lathe([[r * 0.87, 0.002], [0, 0.003]], sides, true), Math.PI / 2);
+      b.use({ color: 0x3b4045, rough: 0.35, metal: 0.8 });
+      if (sides > 6) for (let k = 0; k < 4; k++) b.at(0, 0, 0.012, () => b.box(r * 1.66, 0.005, 0.008, 0.001), 0, 0, (k * Math.PI) / 4);
+      else for (const dy of [-0.018, 0, 0.018]) b.at(0, dy, 0.012, () => b.box(r * 1.4, 0.004, 0.008, 0.001));
+      b.use({ color: 0xa4abb0, rough: 0.22, metal: 1 }).at(0, 0, 0.012, () => b.lathe([[0.01, 0], [0.01, 0.008], [0, 0.01]], 16), Math.PI / 2);
+    });
+    if (vents === 'band') {
+      // One thin gap from door to door
+      b.use({ color: 0x060708, rough: 0.6 });
+      sheet(b, 2, xs, (i, j) => { const x = station(j) * 0.97; return [x, y - 0.058 - i * 0.026 - 0.02 * (x / half) ** 4, z - 0.048 + 0.05 * (x / half) ** 4]; });
+      b.use({ color: 0xa4abb0, rough: 0.22, metal: 1 });
+      sheet(b, 2, xs, (i, j) => { const x = station(j) * 0.97; return [x, y - 0.0685 - i * 0.003 - 0.02 * (x / half) ** 4, z - 0.044 + 0.05 * (x / half) ** 4]; });
+    } else {
+      const wide = [-half + 0.13, half - 0.14];
+      if (vents === 'slots') {
+        slots(wide[0], 0.15);
+        slots(wide[1], 0.16);
+        if (screen.form === 'set') slots(-0.075, 0.13), slots(0.075, 0.13);
+        else slots(half * 0.42, 0.17);
+      } else {
+        const sides = vents === 'hex' ? 6 : 28;
+        for (const x of [...wide, ...(screen.form === 'set' ? [-0.055, 0.055] : [half * 0.36, half * 0.52])]) turbine(x, sides);
+      }
+    }
+    // Round gauges that look over the edge of the dash
+    for (let k = 0; k < pods; k++) {
+      b.at((k - (pods - 1) / 2) * 0.078, y + 0.034, z - 0.085, () => {
+        b.use({ color: 0x101113, rough: 0.6, grain: STUFF.soft }).lathe([[0, -0.05], [0.03, -0.045], [0.036, -0.02], [0.037, 0.012], [0.032, 0.012], [0.031, 0.002]], 24);
+        b.use({ color: 0x050607, rough: 0.2 }).lathe([[0.031, 0.002], [0, 0.0022]], 24, true);
+        b.use({ color: 0xffffff, glow: -1.2 });
+        for (let i = 0; i < 9; i++) { const a = -2.2 + i * 0.55; b.at(Math.sin(a) * 0.025, 0.0032, -Math.cos(a) * 0.025, () => b.box(0.0018, 0.0006, 0.006), 0, -a); }
+        const a = -1.3 + k * 0.5;
+        b.use({ color: 0xff5030, glow: 1.1 }).at(Math.sin(a) * 0.01, 0.0044, -Math.cos(a) * 0.01, () => b.box(0.0018, 0.0006, 0.026), 0, -a);
+      }, Math.PI / 2 - 0.2);
+    }
 
     // Hood lining and the frame around the instruments
     b.use({ color: 0x0a0b0c, rough: 0.75, grain: STUFF.soft });
     b.at(driverX, y + 0.012, z - 0.046, () => b.box(0.385, 0.17, 0.016, 0.006), -0.22);
     for (const side of [1, -1]) b.at(driverX + side * 0.2, y + 0.005, z - 0.075, () => b.box(0.012, 0.16, 0.1, 0.004));
-    // The tablet in the middle
-    b.use({ color: 0x07080a, rough: 0.12 }).at(0.03, y + 0.03, z + 0.01, () => b.box(0.29, 0.188, 0.016, 0.007), -0.12, -0.16);
-    b.use({ color: 0x8b9399, rough: 0.3, metal: 1 }).at(0.03, y + 0.03, z + 0.006, () => b.box(0.2945, 0.1925, 0.012, 0.005), -0.12, -0.16);
+    // The screen in the middle
+    const { w: sw } = screen, sh = sw * 0.625;
+    const { x: sx, y: screenY, z: sz, tilt, turn } = this.mapPlace(deck);
+    b.at(sx, screenY, sz, () => {
+      b.use({ color: 0x07080a, rough: 0.12 }).box(sw + 0.018, sh + 0.018, 0.016, 0.007);
+      if (screen.form === 'float') b.use({ color: 0x8b9399, rough: 0.3, metal: 1 }).at(0, 0, -0.004, () => b.box(sw + 0.0225, sh + 0.0225, 0.012, 0.005));
+      else {
+        // Set in a panel that runs down to the console
+        b.use(this.inlay).at(0, -0.03, -0.012, () => b.box(Math.max(0.29, sw + 0.05), sh + 0.15, 0.02, 0.012));
+      }
+    }, tilt, turn);
     // Buttons and dials under it
-    b.at(0.03, y - 0.129, z - 0.002, () => {
+    const under = screen.form === 'set' ? screenY - sh / 2 - 0.045 : y - 0.129;
+    b.at(screen.form === 'set' ? 0 : 0.03, under, screen.form === 'set' ? z + 0.02 + sh * 0.1 : z - 0.002, () => {
       for (const x of [-0.105, 0.105]) {
         b.use({ color: 0xa8b0b6, rough: 0.28, metal: 1 }).at(x, 0, 0, () => b.lathe([[0.021, 0], [0.021, 0.014], [0.018, 0.018], [0, 0.018]], 24), Math.PI / 2);
         b.use({ color: 0xffffff, glow: -1.4 }).at(x, 0.013, 0.0185, () => b.box(0.0025, 0.009, 0.001));
@@ -201,18 +339,33 @@ export class Cockpit {
     b.use({ color: 0x9da5ab, rough: 0.3, metal: 1 });
     b.at(0, top(0.4) + 0.0035, z + 0.36, () => b.box(0.178, 0.003, 0.368, 0.001));
     // Gear lever
-    b.at(0, top(0.4) + 0.005, z + 0.26, () => {
+    const { lever, handbrake, seats } = this.trim;
+    if (lever === 'selector') b.at(0, top(0.4) + 0.005, z + 0.27, () => {
+      b.use({ color: 0x17181a, rough: 0.4, grain: STUFF.leather }).lathe([[0.03, 0], [0.026, 0.02], [0.02, 0.04], [0.026, 0.055], [0.03, 0.07], [0.02, 0.085], [0, 0.088]], 20);
+      b.use({ color: 0xa6aeb4, rough: 0.2, metal: 1 }).lathe([[0.031, 0.05], [0.032, 0.053], [0.031, 0.056]], 20);
+    }, 0.2);
+    else if (lever === 'pistol') b.at(0, top(0.4) + 0.005, z + 0.27, () => {
+      b.use({ color: 0x101113, rough: 0.5 }).lathe([[0.045, 0], [0.038, 0.012], [0.016, 0.03]], 20);
+      b.use({ color: 0x17181a, rough: 0.5, grain: STUFF.leather }).at(0, 0.075, 0, () => b.box(0.036, 0.1, 0.046, 0.016), -0.22);
+      b.use({ color: 0xa6aeb4, rough: 0.2, metal: 1 }).at(0, 0.127, -0.012, () => b.box(0.03, 0.01, 0.05, 0.004), 0.25);
+    }, 0.1);
+    else if (lever === 'none') {
+      // Only buttons
+      for (let k = 0; k < 4; k++) b.use({ color: k === 1 ? 0xb01414 : 0xa6aeb4, rough: 0.3, metal: 0.8 }).at(0, top(0.4) + 0.008, z + 0.21 + k * 0.045, () => b.lathe([[0.016, 0], [0.016, 0.004], [0, 0.005]], 18));
+    }
+    if (handbrake) b.use({ color: 0x141517, rough: 0.6, grain: STUFF.leather }).bar([0.075, top(0.6) + 0.0, z + 0.62], [0.075, top(0.6) + 0.075, z + 0.41], 0.014, 10);
+    if (lever === 'stick') b.at(0, top(0.4) + 0.005, z + 0.26, () => {
       b.use({ color: 0x101113, rough: 0.9, grain: STUFF.leather }).lathe([[0.055, 0], [0.046, 0.02], [0.02, 0.05], [0.012, 0.06]], 20);
       b.use({ color: 0xa6aeb4, rough: 0.2, metal: 1 }).lathe([[0.009, 0.05], [0.009, 0.1]], 12);
       b.use({ color: 0x17181a, rough: 0.5, grain: STUFF.leather }).at(0, 0.122, 0, () => b.lathe([[0.006, -0.03], [0.021, -0.02], [0.027, 0.002], [0.023, 0.02], [0, 0.027]], 20));
     }, 0.12);
     for (const dz of [0.43, 0.5]) b.use({ color: 0x9da5ab, rough: 0.3, metal: 1 }).at(dz < 0.45 ? -0.04 : 0.04, top(0.4) + 0.006, z + dz - 0.02, () => b.lathe([[0.037, 0], [0.037, 0.004], [0.033, 0.004], [0.032, -0.03], [0, -0.03]], 24));
-    b.use({ color: this.trim.leather, rough: 0.7, grain: STUFF.leather }).at(0, top(1) + 0.035, z + 0.73, () => b.box(0.19, 0.07, 0.34, 0.028));
+    if (seats !== 'bucket') b.use({ color: this.trim.leather, rough: 0.7, grain: STUFF.leather }).at(0, top(1) + 0.035, z + 0.73, () => b.box(0.19, 0.07, 0.34, 0.028));
   }
 
-  private buildDoors(b: Builder, deck: { y: number; z: number; front: number }, seatZ: number, accent: Accent) {
+  private buildDoors(b: Builder, deck: { y: number; z: number; front: number }, seatZ: number) {
     const { lines } = this;
-    const from = deck.front - 0.02, to = Math.min(seatZ + 0.75, lines.body.z1 - 0.3);
+    const from = deck.front - 0.02, to = Math.min(Math.max(seatZ + 0.75, lines.z(lines.body.shape.cabin[3]) - 0.35), lines.body.z1 - 0.3);
     for (const side of [1, -1]) {
       const profile = (finish: Finish, points: [number, number][]) => {
         b.use(finish);
@@ -221,27 +374,27 @@ export class Cockpit {
           const [inset, up] = points[j];
           const rest = clamp((z - deck.z - 0.1) / 0.14, 0, 1);
           const bulge = inset > 0.1 ? 0.05 * (1 - rest) : 0;
-          return [side * (lines.half(t) - inset + bulge), lines.belt(t) + up, z];
+          return [side * (this.wall(t) - inset + bulge), lines.belt(t) + up, z];
         });
       };
-      profile({ color: 0x1a1b1d, rough: 0.82, grain: STUFF.leather }, rounded([[0.02, 0.012], [0.05, 0.018, 0.012], [0.085, 0.004, 0.02], [0.09, -0.07]]));
-      profile(accent === 'metal' ? { color: 0x9aa2a8, rough: 0.32, metal: 0.9, grain: STUFF.brushed } : { color: 0x202225, rough: 0.2, grain: accent === 'wood' ? STUFF.wood : STUFF.carbon },
+      profile({ color: this.trim.dash, rough: 0.82, grain: STUFF.leather }, rounded([[0.02, 0.012], [0.05, 0.018, 0.012], [0.085, 0.004, 0.02], [0.09, -0.07]]));
+      profile(this.inlay,
         rounded([[0.09, -0.07], [0.094, -0.074, 0.004], [0.094, -0.118, 0.004], [0.088, -0.122]]));
       profile({ color: 0xffffff, glow: -1.2 }, [[0.0885, -0.122], [0.0885, -0.1255]]);
       profile({ color: this.trim.leather, rough: 0.72, grain: STUFF.leather }, rounded([[0.088, -0.126], [0.09, -0.2, 0.02], [0.17, -0.215, 0.02], [0.17, -0.275, 0.02], [0.08, -0.31, 0.03], [0.075, -0.62]]));
       // Handle and window switches
-      const z = deck.z + 0.34, t = lines.t(z), x = lines.half(t);
+      const z = deck.z + 0.34, t = lines.t(z), x = this.wall(t);
       b.use({ color: 0xa8b0b6, rough: 0.25, metal: 1 }).at(side * (x - 0.1), lines.belt(t) - 0.155, z - 0.1, () => b.box(0.014, 0.02, 0.1, 0.006));
       b.use({ color: 0x0a0b0c, rough: 0.3 });
       for (const k of [0, 1]) b.at(side * (x - 0.135), lines.belt(t) - 0.21, z + 0.02 + k * 0.045, () => b.box(0.026, 0.008, 0.034, 0.003));
     }
   }
 
-  private buildRoof(b: Builder, seatZ: number) {
+  private buildRoof(b: Builder) {
     const { lines } = this;
     const { shape } = lines.body;
     const [cowl, brow, crown] = shape.cabin;
-    const end = Math.min(crown, 0.97, lines.t(seatZ + 1.1));
+    const end = Math.min(crown, 0.97);
     const cloth: Finish = { color: this.trim.lining, rough: 0.95, grain: STUFF.suede };
     // Pillars beside the windscreen that run on along the edge of the roof
     for (const side of [1, -1]) {
@@ -276,39 +429,48 @@ export class Cockpit {
     }
   }
 
-  private buildWheel(material: MeshStandardMaterial, deck: { y: number; z: number }, driverX: number, accent: Accent, truck: boolean) {
-    const r = truck ? 0.225 : 0.182;
+  private buildWheel(material: MeshStandardMaterial, deck: { y: number; z: number }, driverX: number, truck: boolean) {
+    const { form, spokes, r = truck ? 0.225 : 0.182, color = 0x141517, metal: spokeColor } = this.trim.wheel;
+    const { accent, stitch } = this.trim;
     const b = new Builder();
-    // The rim is flat at the bottom in fast cars
-    const flat = accent === 'carbon' ? 0.8 : 1;
+    // The rim: round, flat at the bottom, nearly square, or without a top
+    const corner = form === 'yoke' ? 3.4 : form === 'square' ? 4.5 : 2;
+    const low = form === 'flat' ? 0.8 : form === 'yoke' ? 0.72 : form === 'square' ? 0.66 : 1;
+    const high = form === 'yoke' ? 0.62 : form === 'square' ? 0.6 : 1;
     const rimPoint = (a: number): [number, number] => {
-      const x = Math.sin(a) * r, y = Math.cos(a) * r;
-      return [x, Math.max(y, -r * flat)];
+      const s = Math.sin(a), c = Math.cos(a);
+      const k = r / (Math.abs(s) ** corner + Math.abs(c) ** corner) ** (1 / corner);
+      const x = s * k, y = c * k;
+      return [x, form === 'flat' ? Math.max(y, -r * low) : y * (y < 0 ? low : high)];
     };
-    const steps = 72, sides = 14;
-    b.use({ color: 0x141517, rough: 0.72, grain: STUFF.leather });
+    const open = form === 'yoke' || form === 'square' ? 0.62 : 0;
+    const steps = 72, sides = 14, thin = truck ? 0.78 : 1;
+    b.use({ color, rough: 0.72, grain: STUFF.leather });
     sheet(b, steps + 1, sides + 1, (i, j) => {
-      const a = (i / steps) * Math.PI * 2, c = (j / sides) * Math.PI * 2;
+      const a = open + ((Math.PI * 2 - open * 2) * i) / steps, c = (j / sides) * Math.PI * 2;
       const [x, y] = rimPoint(a);
       const l = Math.hypot(x, y);
       // Fatter where the hands go
-      const grip = 1 + 0.12 * Math.exp(-(((Math.abs(((a / Math.PI) * 180) - 180) - 95) / 16) ** 2));
-      const thick = 0.0155 * grip;
+      const grip = (1 + 0.12 * Math.exp(-(((Math.abs(((a / Math.PI) * 180) - 180) - 95) / 16) ** 2))) * thin;
+      const thick = 0.0155 * grip * (open && (i === 0 || i === steps) ? 0.05 : 1);
       return [x + (x / l) * Math.cos(c) * thick, y + (y / l) * Math.cos(c) * thick, Math.sin(c) * thick * 1.12];
     });
-    if (accent === 'carbon') b.use({ color: this.trim.stitch, rough: 0.7 }).at(0, r, 0, () => b.box(0.014, 0.034, 0.0365, 0.004));
+    if (accent === 'carbon' && !open) b.use({ color: stitch, rough: 0.7 }).at(0, r, 0, () => b.box(0.014, 0.034, 0.0365, 0.004));
     // Spokes and the cushion in the middle
-    const metal: Finish = accent === 'carbon' ? { color: 0x1c1e21, rough: 0.35, metal: 0.4 } : { color: 0x9ba3a9, rough: 0.3, metal: 1, grain: STUFF.brushed };
+    const metal: Finish = spokeColor !== undefined ? { color: spokeColor, rough: 0.25, metal: 0.9 }
+      : accent === 'carbon' ? { color: 0x1c1e21, rough: 0.35, metal: 0.4 } : { color: 0x9ba3a9, rough: 0.3, metal: 1, grain: STUFF.brushed };
     for (const side of [1, -1]) {
-      b.use({ color: 0x17181a, rough: 0.6, grain: STUFF.soft }).at(side * r * 0.62, 0.006, -0.012, () => b.box(r * 0.72, 0.05, 0.022, 0.01), 0, side * 0.12);
+      b.use({ color: 0x17181a, rough: 0.6, grain: STUFF.soft }).at(side * r * 0.62, 0.006, -0.012, () => b.box(r * 0.72, form === 'square' ? 0.085 : 0.05, 0.022, 0.01), 0, side * 0.12);
       b.use(metal).at(side * r * 0.62, -0.024, -0.004, () => b.box(r * 0.7, 0.009, 0.018, 0.003), 0, side * 0.12);
       // Buttons
       b.use({ color: 0x0b0c0e, rough: 0.3 }).at(side * r * 0.56, 0.008, 0.001, () => b.box(0.05, 0.028, 0.008, 0.004), 0, side * 0.12);
       b.use({ color: 0xffffff, glow: -0.8 });
       for (const k of [-1, 0, 1]) b.at(side * r * 0.56 + k * 0.014, 0.008, 0.0062, () => b.box(0.005, 0.0022, 0.001));
+      if (form === 'square') for (const k of [0, 1, 2]) b.use({ color: [0xc01818, 0x1c8f3a, 0xe0a81a][k], rough: 0.3 }).at(side * (0.05 + k * 0.022), 0.052, 0.004, () => b.lathe([[0.007, 0], [0.007, 0.006], [0, 0.007]], 14), Math.PI / 2);
     }
-    b.use(metal).at(0, -r * 0.55, -0.012, () => b.box(0.034, r * 0.62, 0.016, 0.005));
-    b.use({ color: 0x18191b, rough: 0.66, grain: STUFF.leather }).at(0, -0.004, -0.004, () => b.lathe([[0.062, -0.03], [0.062, 0.004], [0.055, 0.016], [0.03, 0.022], [0, 0.0235]], 32), Math.PI / 2, 0, 0, 1.15, 1, 1);
+    if (spokes === 3) b.use(metal).at(0, -r * 0.55 * low, -0.012, () => b.box(0.034, r * 0.62 * low, 0.016, 0.005));
+    if (spokes === 4) for (const side of [1, -1]) b.use(metal).at(side * 0.052, -r * 0.55, -0.012, () => b.box(0.026, r * 0.72, 0.016, 0.005), 0, 0, side * 0.24);
+    b.use({ color: 0x18191b, rough: 0.66, grain: STUFF.leather }).at(0, -0.004, -0.004, () => b.lathe([[0.062, -0.03], [0.062, 0.004], [0.055, 0.016], [0.03, 0.022], [0, 0.0235]], 32), Math.PI / 2, 0, 0, form === 'round' ? 1 : 1.15, 1, 1);
     b.use({ color: 0xc3cacf, rough: 0.2, metal: 1 }).at(0, 0, 0.0195, () => b.lathe([[0.016, 0], [0.016, 0.0025], [0.0125, 0.0025]], 24), Math.PI / 2);
     b.bar([-0.007, -0.005, 0.0215], [0, 0.0075, 0.0215], 0.0012, 6).bar([0, 0.0075, 0.0215], [0.007, -0.005, 0.0215], 0.0012, 6);
     const rim = new Mesh(b.build(), material);
@@ -334,7 +496,7 @@ export class Cockpit {
     this.group.add(mount);
   }
 
-  private buildMirrors(material: MeshStandardMaterial, brow: number, mirrors: { rear: Texture; left: Texture; right: Texture }, truck: boolean) {
+  private buildMirrors(material: MeshStandardMaterial, brow: number, mirrors: undefined | { rear: Texture; left: Texture; right: Texture }, truck: boolean) {
     const { lines } = this;
     const { body } = lines;
     if (!truck) {
@@ -343,24 +505,27 @@ export class Cockpit {
       b.use({ color: 0x101113, rough: 0.4 }).box(0.262, 0.072, 0.026, 0.012);
       b.use({ color: 0x141517, rough: 0.6 }).bar([0, 0.02, -0.012], [0, 0.1, -0.055], 0.009, 10);
       const housing = new Mesh(b.build(), material);
-      const glass = screenMesh(mirrors.rear, 0.246, 0.058, true);
-      glass.position.z = 0.0136;
+      const glass = mirrors ? screenMesh(mirrors.rear, 0.246, 0.058, true) : null;
+      glass?.position.setZ(0.0136);
       const group = new Group();
       group.position.set(-0.05, y, z);
       group.rotation.set(0.06, -0.34, 0, 'YXZ');
-      group.add(housing, glass);
+      group.add(housing);
+      if (glass) group.add(glass);
       this.group.add(group);
     }
     // Live pictures over the glass of the door mirrors
-    const t = body.shape.windows[0][0] + (truck ? 0.012 : 0.018);
-    const s = truck ? 1.7 : 1;
+    if (!mirrors) return;
+    const place0 = body.shape.design ? mirrorPlace(lines) : null;
+    const t = place0?.t ?? body.shape.windows[0][0] + (truck ? 0.012 : 0.018);
+    const s = place0?.size ?? (truck ? 1.7 : 1);
     for (const side of [-1, 1]) {
       const glass = screenMesh(side < 0 ? mirrors.left : mirrors.right, 0.165 * s, 0.095 * s, true);
       const at = new Matrix4().makeRotationFromEuler(new Euler(0, -side * 0.16, 0));
       const place = new Vector3(0, 0.004, 0.0535).applyMatrix4(at);
-      glass.position.set(side * (lines.half(t) + 0.115 * s) + place.x, lines.belt(t) + (truck ? 0.2 : 0.075) + 0.01 + place.y, lines.z(t) + place.z);
+      glass.position.set(side * (lines.half(t) + 0.115 * s) + place.x, (place0?.y ?? lines.belt(t) + (truck ? 0.2 : 0.075)) + 0.01 + place.y, lines.z(t) + place.z);
       glass.rotation.y = -side * 0.16;
-      this.group.add(glass);
+      this.own.add(glass);
       this.sideMirrors.push(glass);
     }
   }
@@ -386,6 +551,12 @@ export class Cockpit {
     this.group.add(glass);
   }
 
+  /** Seen from outside. @param toSun direction to the sun in the car's own space */
+  glance(toSun: Vector3, steer: number) {
+    this.uniforms.uSunIn.value.copy(toSun);
+    this.wheel.rotation.z = clamp(-steer * 1.5, -1.7, 1.7);
+  }
+
   /** @param toSun direction to the sun in the car's own space */
   update(dt: number, drive: Drive, dash: Dashboard, toSun: Vector3, map: () => MapView) {
     const { player, weather, zone } = drive;
@@ -403,6 +574,7 @@ export class Cockpit {
     const { blindSpot, signal } = drive;
     [blindSpot.left, blindSpot.right].forEach((there, i) => {
       const flash = signal === (i ? 1 : -1) ? 0.6 + 0.4 * Math.sin(player.elapsedSeconds * 26) : 1;
+      if (!this.sideMirrors[i]) return;
       const { uWarn } = (this.sideMirrors[i].material as unknown as { uniforms: { uWarn: { value: number } } }).uniforms;
       uWarn.value = (there ? flash : 0) * (i ? 1 : -1);
     });

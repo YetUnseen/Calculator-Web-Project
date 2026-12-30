@@ -4,6 +4,7 @@ import { Builder } from '../render/Builder';
 import { buildShell, buildWells, Lines } from './bodyGeometry';
 import { paintBody, type BodySheets } from './bodyPaint';
 import { buildParts } from './bodyParts';
+import { paintDesign } from './designPaint';
 import { bodyOf } from './shapes';
 import { bodyUniforms, vehicleMaterial, type BodyUniforms } from './vehicleMaterial';
 import { rimStyle, Wheels } from './wheels';
@@ -25,6 +26,7 @@ export class BodyModel {
   private readonly paint: InstancedBufferAttribute;
   private readonly state: InstancedBufferAttribute;
   private readonly extra: InstancedBufferAttribute;
+  private readonly windows: InstancedMesh[] = [];
   count = 0;
 
   constructor(readonly id: ArchetypeId, readonly capacity: number, detail: 1 | 2, sheetSize: number, spoiler?: string) {
@@ -44,7 +46,7 @@ export class BodyModel {
     geometry.setAttribute('aPaint', this.paint = instanced(3));
     geometry.setAttribute('aState', this.state = instanced(4));
     geometry.setAttribute('aExtra', this.extra = instanced(2));
-    this.sheets = paintBody(lines, sheetSize);
+    this.sheets = lines.body.shape.design ? paintDesign(lines, sheetSize) : paintBody(lines, sheetSize);
     this.uniforms = bodyUniforms(lines, this.sheets);
     this.mesh = new InstancedMesh(geometry, vehicleMaterial(this.uniforms), capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -52,6 +54,24 @@ export class BodyModel {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
+  }
+
+  /** Makes the windows see-through, for a car with a cabin of its own. Gives the glass, and the inside of the shell. */
+  openWindows() {
+    this.uniforms.uOpen.value = 1;
+    for (const kind of ['lining', 'glass'] as const) {
+      const mesh = new InstancedMesh(this.mesh.geometry, vehicleMaterial(this.uniforms, kind), this.capacity);
+      mesh.instanceMatrix = this.mesh.instanceMatrix;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = kind === 'glass' ? 12 : 0;
+      mesh.count = 1;
+      this.windows.push(mesh);
+    }
+    return this.windows;
+  }
+
+  showWindows(visible: boolean) {
+    for (const mesh of this.windows) mesh.visible = visible;
   }
 
   begin() {
@@ -77,6 +97,10 @@ export class BodyModel {
 
   dispose() {
     this.mesh.removeFromParent();
+    for (const mesh of this.windows) {
+      mesh.removeFromParent();
+      (mesh.material as { dispose(): void }).dispose();
+    }
     this.mesh.geometry.dispose();
     (this.mesh.material as { dispose(): void }).dispose();
     for (const texture of Object.values(this.sheets)) texture.dispose();
