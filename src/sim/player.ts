@@ -1,3 +1,4 @@
+import { LANE, wide } from '../core/lanes';
 import { clamp, lerp } from '../core/math';
 import type { EngineTone } from '../data/cars';
 import type { EngineCurve } from '../data/chassis';
@@ -285,7 +286,7 @@ export class HighwayPlayer {
 
   reset() {
     this.s = this.route.startS ?? 0;
-    this.d = 1.85; // Start centered in Lane 2
+    this.d = LANE / 2; // Start centered in Lane 2
     this.speed = 0; // along the car, m/s
     this.accel = 0;
     this.course = 0; // where the car is really going, compared with the road
@@ -366,9 +367,9 @@ export class HighwayPlayer {
   }
 
   getLaneIndex() {
-    if (this.d < -3.7) return 0;
+    if (this.d < -LANE) return 0;
     if (this.d < 0.0) return 1;
-    if (this.d < 3.7) return 2;
+    if (this.d < LANE) return 2;
     return 3;
   }
 
@@ -1030,7 +1031,7 @@ export class HighwayPlayer {
     if (!this.crashed) {
       const rInfo = this.features.getRadarInfo(this.s - 10, this._radar);
       if (rInfo && this._lastRadarHitSlot !== rInfo.slot) {
-        if (this._resolveStaticObstacle(rInfo.radarS, 9.15, 4.65, 1.86, 'Collided with parked radar patrol unit', events)) {
+        if (this._resolveStaticObstacle(rInfo.radarS, wide(9.15), 4.65, 1.86, 'Collided with parked radar patrol unit', events)) {
           this._lastRadarHitSlot = rInfo.slot;
         }
       }

@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { Color, Matrix4, Quaternion, Euler, Vector3, type Scene } from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
@@ -211,7 +212,7 @@ export class TrafficView {
     const { vehicles } = this.traffic;
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const npc = vehicles[i];
-      if (npc.d > 6.4 && npc.exitingState !== 'NONE') continue;
+      if (npc.d > wide(6.4) && npc.exitingState !== 'NONE') continue;
       this.toGhost(npc, before);
       this.traffic.removeNPCAt(i);
       this.shown.delete(npc.id);
@@ -267,7 +268,7 @@ export class TrafficView {
       if (entry.frame === this.frame) continue;
       this.shown.delete(id);
       const { npc } = entry;
-      if (npc.exitedExitS === null || npc.d < 7) continue;
+      if (npc.exitedExitS === null || npc.d < wide(7)) continue;
       const ramp = this.world.network.strands.find(({ visit }) => visit && Math.abs(visit.exitS - (npc.exitedExitS as number)) < 5);
       if (ramp && ramp !== strand) {
         this.shown.set(id, entry);

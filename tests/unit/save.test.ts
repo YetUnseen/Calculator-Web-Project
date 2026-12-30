@@ -81,11 +81,19 @@ test('a player who already uses the handbrake key for something else keeps it', 
   assert.equal(migrateSave({ settings: { bindings: {} } }).settings.bindings.handbrake, 'Space');
 });
 
+test('number plates say only what fits on them', () => {
+  const id = createDefaultState().activeCarId;
+  const { [id]: custom } = migrateSave({ carCustom: { [id]: { plateText: '34 <b>özel</b> 1903 2024' } } }).carCustom;
+  assert.equal(custom.plateText, '34 BÖZELB');
+});
+
 test('a save from before there was so much to choose keeps its style, and gets the rest as new', () => {
   const id = createDefaultState().activeCarId;
   const { [id]: custom } = migrateSave({ carCustom: { [id]: { rim: 'bronze', stripe: 'red', wheels: 'square', plate: 'X' } } }).carCustom;
   assert.equal(custom.rim, 'bronze');
   assert.equal(custom.stripe, 'red');
   assert.equal(custom.wheels, 'stock');
-  assert.deepEqual(Object.keys(custom).sort(), [...STYLE_FIELDS].sort());
+  assert.equal(custom.plate, 'stock');
+  assert.equal(custom.plateText, '');
+  assert.deepEqual(Object.keys(custom).sort(), [...STYLE_FIELDS, 'plateText'].sort());
 });

@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { hash01 } from '../core/math';
 import type { CityRouteController } from './route';
 import type { HazardInfo, RadarInfo } from './types';
@@ -25,7 +26,7 @@ const RAMP_LIMIT_KMH = 80;
 
 const HAZARD_FIRST_S = 680;
 const HAZARD_STEP = 1120;
-const HAZARD_D = 8.72;
+const HAZARD_D = wide(8.72);
 const HAZARD_LENGTH = 4.65;
 const HAZARD_WIDTH = 1.86;
 

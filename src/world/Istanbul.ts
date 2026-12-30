@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
@@ -252,7 +253,7 @@ export class IstanbulBlock {
   }
 
   private place(s: number, d: number, up: number): Point {
-    const p = this.strand.path.point(s, d, up, { x: 0, y: 0, z: 0 });
+    const p = this.strand.point(s, d, up, { x: 0, y: 0, z: 0 });
     return [p.x - this.origin.x, p.y, p.z - this.origin.z];
   }
 
@@ -379,7 +380,7 @@ export class IstanbulBlock {
     const { path } = strand;
     const place = path.locate(x, z, ground.s, this.spotted);
     const right = place.d > -8;
-    const out = right ? place.d - ROAD_RIGHT : OPPOSING_OUTER - place.d;
+    const out = right ? place.d - wide(ROAD_RIGHT) : wide(OPPOSING_OUTER) - place.d;
     if (out > 19 || out < 0 || this.map.bridgeAt(place.s)) return y;
     const level = path.point(place.s, place.d, -0.08, this.edge).y;
     return level + (y - level) * smoothstep(9.5, 19, out);
@@ -450,7 +451,7 @@ export class IstanbulBlock {
       if (!map.bridgeAt(s) || (s > a + 10 && s < z - 10)) continue;
       const f = strand.path.frame(s);
       for (const d of [-20, 3]) {
-        const p = strand.path.point(s, d, -2.4, { x: 0, y: 0, z: 0 });
+        const p = strand.point(s, d, -2.4, { x: 0, y: 0, z: 0 });
         const foot = Math.max(this.height(p.x, p.z), SEA_Y - 4) - 1.5;
         if (p.y - foot < 3) continue;
         b.use(CONCRETE).at(p.x - this.origin.x, (p.y + foot) / 2, p.z - this.origin.z, () => b.box(5.4, p.y - foot, 2.2, 0.25), 0, -f.heading);
@@ -556,7 +557,7 @@ export class IstanbulBlock {
     const w = 3.6, h = 1.8;
     // Where a street runs beside the road there is only room for one post
     const right = this.strand.row(s).right;
-    const edge = this.strand.path.point(s, right + 4, 0, { x: 0, y: 0, z: 0 });
+    const edge = this.strand.point(s, right + 4, 0, { x: 0, y: 0, z: 0 });
     const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0;
     const d = tight ? right + 1.4 - w : right + 1.2, up = tight ? 5.6 : 2.2;
     this.picture(s, d, up, w, h, cell, 0.5);
@@ -668,7 +669,7 @@ export class IstanbulSkyline {
     const SIDES = [-28.6, 13];
     const grey = { color: 0xa9b2b8, rough: 0.5, metal: 0.4 };
     const place = (s: number, d: number, y: number): Point => {
-      const p = strand.path.point(s, d, 0, { x: 0, y: 0, z: 0 });
+      const p = strand.point(s, d, 0, { x: 0, y: 0, z: 0 });
       return [p.x - origin.x, y, p.z - origin.z];
     };
     for (const s of towers) {

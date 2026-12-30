@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { clamp } from '../core/math';
 import type { Weather } from '../data/weather';
 import type { RoadFeatures } from './roadFeatures';
@@ -8,8 +9,8 @@ import type {
 import { ARCHETYPES, type ArchetypeId, EVERYDAY_PALETTE, VAN_PALETTE, BUS_PALETTE } from '../data/archetypes';
 import type { HighwayPlayer } from './player';
 
-export const LANE_CENTERS = [-5.55, -1.85, 1.85, 5.55];
-const EXIT_LANE_CENTER_D = 9.25;
+export const LANE_CENTERS = [-5.55, -1.85, 1.85, 5.55].map(wide);
+const EXIT_LANE_CENTER_D = wide(9.25);
 const LANE_SPEED_BANDS_KMH = [
   [118, 138], // Lane 0: fast passing lane
   [104, 122], // Lane 1: brisk cruise
@@ -494,7 +495,7 @@ export class HighwayTraffic {
     for (let i = 0; i < this.vehicles.length; i++) {
       const other = this.vehicles[i];
       if (other.laneState === 'MERGING') activeMergeCount++;
-      if (other.d > 7.0 && Math.abs(other.s - spawnS) < 42) return null;
+      if (other.d > wide(7.0) && Math.abs(other.s - spawnS) < 42) return null;
     }
     if (activeMergeCount >= 2) return null;
 
@@ -559,7 +560,7 @@ export class HighwayTraffic {
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (v.laneState === 'MERGING') continue;
-      if (v.laneState === 'EXITING' && v.d > 7.45) continue;
+      if (v.laneState === 'EXITING' && v.d > wide(7.45)) continue;
 
       this.laneBuckets[v.lane].push(v);
       if (v.laneState !== 'KEEP' && v.laneState !== 'EXITING' && v.targetLane !== v.lane) {
@@ -577,7 +578,7 @@ export class HighwayTraffic {
       item.length = player.length;
       item.width = player.width;
       for (let l = 0; l < 4; l++) {
-        if (Math.abs(player.d - LANE_CENTERS[l]) < 2.38) this.laneBuckets[l].push(item);
+        if (Math.abs(player.d - LANE_CENTERS[l]) < 2.6) this.laneBuckets[l].push(item);
       }
     }
 
@@ -631,7 +632,7 @@ export class HighwayTraffic {
     for (let i = 0; i < this.vehicles.length; i++) {
       const other = this.vehicles[i];
       if (other.id === npc.id) continue;
-      if (other.d <= 7.25) continue;
+      if (other.d <= wide(7.25)) continue;
       if (other.s > npc.s) {
         const gap = other.s - other.length * 0.5 - (npc.s + halfSelf);
         if (gap < bestGap) {
@@ -654,7 +655,7 @@ export class HighwayTraffic {
       if (list[i].isPlayer) seenPlayer = true;
       minTTC = Math.min(minTTC, this._rearTTC(npc, list[i]));
     }
-    if (player && !seenPlayer && Math.abs(player.d - LANE_CENTERS[targetLane]) < 2.55) {
+    if (player && !seenPlayer && Math.abs(player.d - LANE_CENTERS[targetLane]) < 2.8) {
       minTTC = Math.min(minTTC, this._rearTTC(npc, this._playerItem));
     }
     return minTTC;
@@ -901,9 +902,9 @@ export class HighwayTraffic {
     const playerD = player.d;
     let targetLane = -1;
 
-    if (playerD > 7.4 && sig === -1) {
+    if (playerD > wide(7.4) && sig === -1) {
       targetLane = 3;
-    } else if (playerD < -7.4 && sig === 1) {
+    } else if (playerD < wide(-7.4) && sig === 1) {
       targetLane = 0;
     } else {
       let pLane = 2;
@@ -1072,9 +1073,9 @@ export class HighwayTraffic {
         this.removeNPCAt(i);
         continue;
       }
-      if (npc.exitedExitS !== null && npc.d > 7.5 && npc.s > npc.exitedExitS + 25) {
+      if (npc.exitedExitS !== null && npc.d > wide(7.5) && npc.s > npc.exitedExitS + 25) {
         const playerTakingExit =
-          player.d >= 7.35 && Math.abs(playerS - npc.exitedExitS) < 180;
+          player.d >= wide(7.35) && Math.abs(playerS - npc.exitedExitS) < 180;
         if (playerZone === 'highway' && !playerTakingExit) {
           this.removeNPCAt(i);
           continue;
@@ -1300,7 +1301,7 @@ export class HighwayTraffic {
       let g1 = null;
       let g1_2 = null;
 
-      if (npc.laneState === 'MERGING' || (npc.laneState === 'EXITING' && npc.d > 7.45)) {
+      if (npc.laneState === 'MERGING' || (npc.laneState === 'EXITING' && npc.d > wide(7.45))) {
         const slip = this.findSlipLaneLeader(npc);
         l1 = slip.leader;
         g1 = slip.gapAhead;
@@ -1620,7 +1621,7 @@ export class HighwayTraffic {
         if (u < 0.38) {
           const minRearTTC = this.computeTargetLaneMinTTC(npc, npc.targetLane, player);
           if (minRearTTC < 2.6) {
-            if (npc.lane === npc.targetLane && npc.d > 7.4 && npc.mergeEndS && npc.s < npc.mergeEndS - 50) {
+            if (npc.lane === npc.targetLane && npc.d > wide(7.4) && npc.mergeEndS && npc.s < npc.mergeEndS - 50) {
               npc.laneState = 'MERGING';
               npc.blinkerDir = -1;
               npc.hazardFlashTimer = 0.9;

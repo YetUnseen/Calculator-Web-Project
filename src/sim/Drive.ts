@@ -1,3 +1,4 @@
+import { LANE } from '../core/lanes';
 import { flowAt, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
@@ -267,7 +268,7 @@ export class Drive {
     const { player } = this;
     this._signalTime += dt;
     if (this.signal !== 2) {
-      if (Math.abs(player.d - this._signalStartD) > 1.85) this._signalMoved = true;
+      if (Math.abs(player.d - this._signalStartD) > LANE / 2) this._signalMoved = true;
       // Cancel once the car has changed lanes and straightened up
       if (this._signalMoved && Math.abs(player.steer) < 0.12 && Math.abs(player.yawRel) < 0.025) {
         this.signal = 0;

@@ -1,3 +1,4 @@
+import { LANE, wide } from '../core/lanes';
 import { DoubleSide, MeshStandardMaterial, type Side } from 'three';
 import { lit } from '../render/shared';
 import { LAMP_SPACING } from './RoadNetwork';
@@ -62,14 +63,18 @@ export function streetMaterial() {
 
 export const doubleSidedPropMaterial = () => propMaterial(DoubleSide, 'prop2');
 
+/** A width or a place across the road, for GLSL. */
+const W = LANE.toFixed(3);
+const at = (d: number) => `(${wide(d).toFixed(3)})`;
+
 /** GLSL for the light that street lamps throw on the road, from the distance along it and across it. */
 const LAMP_POOL = /* glsl */`
 float lampPool(float s, float d, float urban){
   float k=(fract(s/${LAMP_SPACING.toFixed(1)}+.5)-.5)*${LAMP_SPACING.toFixed(1)};
-  float a=abs(d+9.45)-4.2;
+  float a=abs(d-${at(-9.45)})-4.2;
   float along=1./(1.+k*k/110.); along*=along;
   float pool=along/(1.+max(a,0.)*max(a,0.)/70.);
-  float r=(d-8.4)*1.; float ks=(fract(s/${LAMP_SPACING.toFixed(1)})-.5)*${LAMP_SPACING.toFixed(1)};
+  float r=(d-${at(8.4)})*1.; float ks=(fract(s/${LAMP_SPACING.toFixed(1)})-.5)*${LAMP_SPACING.toFixed(1)};
   float side=1./(1.+ks*ks/90.); side*=side;
   return pool+side/(1.+r*r/50.)*urban;
 }`;
@@ -133,17 +138,17 @@ export function roadMaterial() {
       vec3 c=mix(vec3(.052,.053,.056),vec3(.092,.09,.086),mw.g)*(.45+tone*1.15)*(.78+.44*m.r);
 
       // Tyres polish and darken two tracks in every lane; oil drips between them
-      float side=kind>.5?-1.:1.; float lane=kind>.5?d+18.:d;
-      float across=(fract(lane/3.7+(kind>.5?.5:0.))-.5)*3.7;
-      float inLanes=smoothstep(7.6,7.,abs(kind>.5?lane*1.3:d));
-      float rut=(abs(across)-.82)/.3; float tracks=exp(-rut*rut)*inLanes;
+      float side=kind>.5?-1.:1.; float lane=kind>.5?d-${at(-18)}:d;
+      float across=(fract(lane/${W}+(kind>.5?.5:0.))-.5)*${W};
+      float inLanes=smoothstep(${at(7.6)},${at(7)},abs(kind>.5?lane*1.3:d));
+      float rut=(abs(across)-.86)/.3; float tracks=exp(-rut*rut)*inLanes;
       float oil=exp(-across*across/.18)*inLanes*(.4+.6*m2.w);
       c*=1.-tracks*.2*(.5+m2.g)-oil*.22;
       // Joints between strips of paving, patches and cracks
-      float seam=strip(fract(lane/3.7+.5)*3.7,.12,.03)*inLanes*.55;
+      float seam=strip(fract(lane/${W}+.5)*${W},.12,.03)*inLanes*.55;
 
 #ifndef LITE
-      float patchy=smoothstep(.71,.73,texture2D(tMacro,floor(q/vec2(3.7,9.))*.173).g)*inLanes*step(.5,fract(floor(s/18.)*.37));
+      float patchy=smoothstep(.71,.73,texture2D(tMacro,floor(q/vec2(${W},9.))*.173).g)*inLanes*step(.5,fract(floor(s/18.)*.37));
       c*=1.-.24*patchy;
       float crack=smoothstep(.028,.0,abs(m2.b-.52)*fwidth(1.)+abs(texture2D(tMacro,q/vec2(5.,16.)).b-.5))*smoothstep(.55,.7,m.g);
       c*=1.-crack*.6*fine*.7;
@@ -154,18 +159,18 @@ export function roadMaterial() {
       // Paint
       float white=0., yellow=0.;
       if(kind<.5){
-        float lanes=strip(d,-3.7,.15)+strip(d,0.,.15)+strip(d,3.7,.15);
+        float lanes=strip(d,-${W},.21)+strip(d,0.,.21)+strip(d,${W},.21);
         white=lanes*dashes(s,3.,12.);
-        yellow=strip(d,lineL,.17);
-        white+=strip(d,lineR,.17);
-        white+=strip(d,7.42,.2)*dashes(s,1.2,4.)*smoothstep(.55,.75,extra);
+        yellow=strip(d,lineL,.24);
+        white+=strip(d,lineR,.24);
+        white+=strip(d,${at(7.42)},.27)*dashes(s,1.2,4.)*smoothstep(.55,.75,extra);
       } else {
-        white=(strip(d,-16.15,.15)+strip(d,-19.85,.15))*dashes(s,3.,12.)+strip(d,-23.8,.17);
-        yellow=strip(d,-12.3,.17);
+        white=(strip(d,${at(-16.15)},.21)+strip(d,${at(-19.85)},.21))*dashes(s,3.,12.)+strip(d,${at(-23.8)},.24);
+        yellow=strip(d,${at(-12.3)},.24);
       }
       float wear=smoothstep(.12,.45,a.b*.5+m.b*.65-.12*tracks+(1.-fine)*.18);
       white*=wear; yellow*=wear;
-      float studs=(kind<.5?strip(d,-3.7,.1)+strip(d,0.,.1)+strip(d,3.7,.1):strip(d,-16.15,.1)+strip(d,-19.85,.1))*dashes(s+4.45,.1,12.);
+      float studs=(kind<.5?strip(d,-${W},.1)+strip(d,0.,.1)+strip(d,${W},.1):strip(d,${at(-16.15)},.1)+strip(d,${at(-19.85)},.1))*dashes(s+4.45,.1,12.);
       c=mix(c,vec3(.72,.72,.69)*(.7+.35*a.b),min(white,1.)*.92);
       c=mix(c,vec3(.72,.4,.03)*(.7+.35*a.b),min(yellow,1.)*.92);
       gRough=mix(gRough,.62,min(white+yellow,1.));
@@ -196,7 +201,7 @@ export function roadMaterial() {
 
       if(snowy>0.){
         float ruts=tracks*smoothstep(.2,.75,m2.w*.55+m.b*.6)+.35*exp(-across*across*2.2)*inLanes*m2.g;
-        float drift=smoothstep(.2,.62,m.r*.45+mw.r*.35+.2+(a.a-.5)*.12-ruts*.62+(abs(d)>7.3&&kind<.5?.35:0.));
+        float drift=smoothstep(.2,.62,m.r*.45+mw.r*.35+.2+(a.a-.5)*.12-ruts*.62+(abs(d)>${at(7.3)}&&kind<.5?.35:0.));
         float cover=snowy*mix(.18,.96,drift);
         c=mix(c,vec3(.8,.84,.9)*(.85+.15*m.g),cover); gRough=mix(gRough,.7,cover); gBump*=1.-.6*cover;
       }

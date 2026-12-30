@@ -327,7 +327,7 @@ export class CityBlock {
   }
 
   private place(s: number, d: number, up: number): [number, number, number] {
-    const p = this.strand.path.point(s, d, up, { x: 0, y: 0, z: 0 });
+    const p = this.strand.point(s, d, up, { x: 0, y: 0, z: 0 });
     return [p.x - this.origin.x, p.y, p.z - this.origin.z];
   }
 
@@ -469,7 +469,7 @@ export class CityBlock {
     for (let s = from + 8; s < from + CHUNK_LENGTH; s += 16) {
       if (Math.abs(s - from - CHUNK_LENGTH / 2) < 12 || this.strand.route.getHighwayTunnelAt(s)) continue;
       for (const d of [9.6 + 2.6, OPPOSING_OUTER - 2.6]) {
-        const p = this.strand.path.point(s, d, 0.1, { x: 0, y: 0, z: 0 });
+        const p = this.strand.point(s, d, 0.1, { x: 0, y: 0, z: 0 });
         const name = theme.trees[Math.floor(random() * theme.trees.length)];
         this.trees.push({ ...p, name, size: name === 'palm' ? 0.75 + random() * 0.2 : 0.42 + random() * 0.12 });
         const [x, y, z] = this.place(s, d, 0.2);

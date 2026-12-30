@@ -49,7 +49,7 @@ test('a driver tapping the keys can hold any car in its lane at full speed', () 
       const car = makeCar(id, { route });
       const delay = [];
       for (let i = 0; i < 60 * 120; i++) {
-        const error = 1.85 - car.d - car.speed * Math.sin(car.course) * 0.35;
+        const error = 2.05 - car.d - car.speed * Math.sin(car.course) * 0.35;
         delay.push(Math.abs(error) > 0.45 ? Math.sign(error) : 0);
         const steer = delay.length > 7 ? delay.shift() : 0;
         for (const { type } of car.step(STEP, pedals({ throttle: 1, steer }), NO_TRAFFIC, grip)) {
@@ -112,7 +112,7 @@ test('a parked car stays put', () => {
   drive(car, 5, {});
   assert.equal(car.speed, 0);
   assert.equal(car.s, 0);
-  assert.equal(car.d, 1.85);
+  assert.equal(car.d, 2.05);
 });
 
 test('lifting off in a low gear slows the car more than in a high one', () => {

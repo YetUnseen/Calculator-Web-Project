@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
 import type { D100Map } from './d100';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
@@ -15,8 +16,8 @@ export const TOTAL_VISIT_LEN = RAMP_IN_LEN + CITY_LEN + RAMP_OUT_LEN; // 2080m
 /** Where an off-ramp leaves the highway, past the exit's own mark. The last chance to take it is 18 m past it. */
 const FORK_AFTER_EXIT = 40;
 
-export const EXIT_LANE_CENTER_D = 9.25;
-const MERGE_LANE_CENTER_D = 9.25;
+export const EXIT_LANE_CENTER_D = wide(9.25);
+const MERGE_LANE_CENTER_D = wide(9.25);
 
 const HIGHWAY_TUNNEL_FIRST_S = 3550;
 const HIGHWAY_TUNNEL_STEP_S = 3400;
@@ -322,10 +323,10 @@ function buildVisitLobes(forkS: number, cityIndex: number): Lobe[] {
 }
 
 function setBounds(out: RoadBounds, minD: number, maxD: number, shoulderLeftD: number, shoulderRightD: number, hasExitLane: boolean, hasMergeLane: boolean, bankAngle: number) {
-  out.minD = minD;
-  out.maxD = maxD;
-  out.shoulderLeftD = shoulderLeftD;
-  out.shoulderRightD = shoulderRightD;
+  out.minD = wide(minD);
+  out.maxD = wide(maxD);
+  out.shoulderLeftD = wide(shoulderLeftD);
+  out.shoulderRightD = wide(shoulderRightD);
   out.hasExitLane = hasExitLane;
   out.hasMergeLane = hasMergeLane;
   out.bankAngle = bankAngle;
@@ -798,7 +799,7 @@ export class CityRouteController {
     if (
       playerS >= nextSlot.exitS - 55 &&
       playerS <= nextSlot.exitS + 18 &&
-      playerD >= 7.35
+      playerD >= wide(7.35)
     ) {
       const visit = planVisit(nextSlot);
       this.activeVisit = visit;

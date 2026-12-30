@@ -1,3 +1,4 @@
+import { narrow, wide } from '../core/lanes';
 import { smoothstep } from '../core/math';
 import { RoadFeatures } from '../sim/roadFeatures';
 import { planVisit, type City, type CityRouteController, type ExitSlot, type Tunnel, type Visit } from '../sim/route';
@@ -41,7 +42,8 @@ export interface Row {
 export const OPPOSING_OUTER = -25.9;
 export const OPPOSING_INNER = -9.8;
 export const MEDIAN_D = -9.45;
-export const OPPOSING_LANES = [-14.3, -18, -21.7];
+/** Real places, not those on the plans. */
+export const OPPOSING_LANES = [-14.3, -18, -21.7].map(wide);
 
 const place = { s: 0, d: 0 };
 const spot = { x: 0, y: 0, z: 0 };
@@ -65,10 +67,15 @@ export class Strand {
     this.features = new RoadFeatures(route);
   }
 
+  /** A place on the plans in the world: `d` metres right of the middle and `up` above the surface. */
+  point<T extends { x: number; y: number; z: number }>(s: number, d: number, up: number, out: T): T {
+    return this.path.point(s, wide(d), up, out);
+  }
+
   /** The right edge of the pavement, without looking at the road it splits from. */
   private rightEdge(s: number) {
     const { maxD } = this.route.getRoadBounds(s, this.bounds);
-    return maxD + 0.75;
+    return maxD + 0.75 * 1.1;
   }
 
   row(s: number, out: Row = {} as Row): Row {
@@ -78,9 +85,9 @@ export class Strand {
     out.s = s;
     out.zone = zone.zone;
     out.city = zone.city;
-    out.lineLeft = b.shoulderLeftD - 0.12;
-    out.lineRight = b.shoulderRightD + 0.12;
-    out.extraLane = zone.zone === 'highway' ? smoothstep(7.5, 11, b.shoulderRightD) : 0;
+    out.lineLeft = narrow(b.shoulderLeftD) - 0.12;
+    out.lineRight = narrow(b.shoulderRightD) + 0.12;
+    out.extraLane = zone.zone === 'highway' ? smoothstep(7.5, 11, out.lineRight - 0.12) : 0;
     out.tunnel = route.getHighwayTunnelAt(s);
     out.opposing = zone.zone !== 'ramp_in';
     out.urban = 0;
@@ -92,8 +99,8 @@ export class Strand {
     if (city && zone.zone !== 'ramp_in') {
       out.urban = smoothstep(city.rampInEndS - 30, city.rampInEndS + 10, s) * (1 - smoothstep(city.cityEndS, city.cityEndS + 60, s));
     }
-    out.left = out.opposing ? MEDIAN_D + 0.1 : b.minD - 0.7;
-    out.right = b.maxD + 0.75;
+    out.left = out.opposing ? MEDIAN_D + 0.1 : narrow(b.minD) - 0.7;
+    out.right = narrow(b.maxD) + 0.75;
     out.railLeft = !out.opposing;
     out.railRight = out.urban < 0.5;
 
@@ -116,7 +123,7 @@ export class Strand {
     let high = 16;
     for (let i = 0; i < 12; i++) {
       const d = (low + high) / 2;
-      this.path.point(s, d, 0, spot);
+      this.point(s, d, 0, spot);
       other.path.locate(spot.x, spot.z, s, place);
       if (place.d > other.rightEdge(place.s) - 0.05) high = d;
       else low = d;

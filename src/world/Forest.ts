@@ -502,7 +502,7 @@ export class Forest {
     const random = randomFrom(k * 7919 + 13);
     const out: number[] = [];
     const s0 = k * GRASS_STRIP;
-    const middle = strand.path.point(s0 + GRASS_STRIP / 2, 0, 0, new Vector3());
+    const middle = strand.point(s0 + GRASS_STRIP / 2, 0, 0, new Vector3());
     const samples = this.land.near(middle.x, middle.z, -640);
     const p = new Vector3();
     for (let i = 0; i < count; i++) {
@@ -512,7 +512,7 @@ export class Forest {
       const out1 = 1.3 + random() * random() * 21;
       if (row.urban > 0 || row.tunnel || row.bridge || (right ? !row.railRight : !row.railLeft && !row.opposing)) continue;
       const d = right ? row.right + out1 : (row.opposing ? -25.9 : row.left) - out1;
-      strand.path.point(s, d, 0, p);
+      strand.point(s, d, 0, p);
       this.land.ground(p.x, p.z, samples, 0, this.ground);
       const { biome, height, offRoad } = this.ground;
       if (offRoad < 1 || out1 < (right ? row.openRight : row.openLeft) + 0.4 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;

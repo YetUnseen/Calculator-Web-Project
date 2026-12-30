@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
@@ -74,14 +75,15 @@ export class Stretch {
     this.origin.set(x, 0, z);
   }
 
-  at(i: number, d: number, up: number): [number, number, number] {
+  at(i: number, plan: number, up: number): [number, number, number] {
+    const d = wide(plan);
     const f = this.frames[i];
     return [f.x - this.origin.x + this.cos[i] * d, f.y - this.tilt[i] * d + up, f.z - this.origin.z + this.sin[i] * d];
   }
 
   /** Like `at`, for any distance in between. */
   place(s: number, d: number, up: number): [number, number, number] {
-    const p = this.strand.path.point(s, d, up, { x: 0, y: 0, z: 0 });
+    const p = this.strand.point(s, d, up, { x: 0, y: 0, z: 0 });
     return [p.x - this.origin.x, p.y, p.z - this.origin.z];
   }
 
@@ -127,8 +129,8 @@ class Surface {
         this.position.push(...stretch.at(i, d, 0));
         this.normal.push((tilt * cos - sin * f.slope) / length, 1 / length, (tilt * sin + cos * f.slope) / length);
         this.along.push(ax, ay, az);
-        this.road.push(row.s - chunkStart, d, gain[i], row.urban);
-        this.lines.push(row.lineLeft, row.lineRight, row.extraLane, kind);
+        this.road.push(row.s - chunkStart, wide(d), gain[i], row.urban);
+        this.lines.push(wide(row.lineLeft), wide(row.lineRight), row.extraLane, kind);
         if (i > first && c > 0) {
           const v = base + (i - first) * (columns + 1) + c;
           const below = v - columns - 1;
@@ -396,7 +398,7 @@ export class RoadChunk {
         }
         const step = 12;
         for (let s = Math.ceil(stretch.rows[first].s / step) * step; s < stretch.rows[last].s; s += step) {
-          const p = strand.path.point(s, (left + right) / 2, TUNNEL_HEIGHT - 0.5, { x: 0, y: 0, z: 0 });
+          const p = strand.point(s, (left + right) / 2, TUNNEL_HEIGHT - 0.5, { x: 0, y: 0, z: 0 });
           this.lamps.push({ ...p, power: 0.75 });
         }
       }

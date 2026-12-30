@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import {
   Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D, type Material
 } from 'three';
@@ -306,7 +307,7 @@ export class View {
   triggerRadarFlash(slot: number) {
     const { radarS } = this.features.getRadarBySlot(slot);
     const strand = this.world.network.current;
-    this.world.toScene(strand, radarS, strand.row(radarS).right + 1.5, 4.2, this.flash.at);
+    this.world.toScene(strand, radarS, wide(strand.row(radarS).right + 1.5), 4.2, this.flash.at);
     this.flash.time = RADAR_FLASH_SECONDS;
   }
 

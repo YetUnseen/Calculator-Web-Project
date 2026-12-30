@@ -1,3 +1,4 @@
+import { wide } from '../core/lanes';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { SEA_Y, type D100Map } from '../sim/d100';
 import type { Frame } from './RoadPath';
@@ -120,7 +121,7 @@ export class Land {
     return {
       strand, s, x: frame.x, y: frame.y, z: frame.z, cos: Math.cos(frame.heading), sin: Math.sin(frame.heading),
       bank: Math.tan(frame.bank), slope: frame.slope,
-      left: row.opposing ? -26 : row.left, right: row.right, hill, bored, urban: row.urban, cut: 0, bridge: row.bridge, free
+      left: wide(row.opposing ? -26 : row.left), right: wide(row.right), hill, bored, urban: row.urban, cut: 0, bridge: row.bridge, free
     };
   }
 
