@@ -526,6 +526,10 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .tally { margin-top: 0; padding-top: 16px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
+  .touch-steer { width: 39vw; padding: 0 10px; }
+  .touch-steer-knob { width: 52px; margin-left: -26px; }
+  .touch-flash { width: 50px; min-width: 0; }
+  .touch-pedal { width: 16.5vw; min-width: 0; }
   html.touch .dash { bottom: calc(var(--safe-b) + 236px); }
   html.touch.manual .dash { bottom: calc(var(--safe-b) + 290px); }
   .garage::before { inset: auto 0 0 0; width: auto; height: 46%; }
