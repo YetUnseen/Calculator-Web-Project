@@ -1,5 +1,5 @@
 import {
-  Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D
+  Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D, type Material
 } from 'three';
 import type { MapView } from '../cockpit/screens';
 import { smoothstep } from '../core/math';
@@ -46,6 +46,8 @@ export class View {
   world: World;
   rig: CameraRig;
   car: PlayerCar | null = null;
+  /** Materials of the car before this one. */
+  private worn: Material[] = [];
   post: Post;
   showroom: Showroom;
   private inGarage = false;
@@ -196,7 +198,9 @@ export class View {
   }
 
   setCar(specs: CarSpecs) {
-    this.car?.dispose();
+    const worn = this.car?.dispose() ?? [];
+    for (const material of this.worn) material.dispose();
+    this.worn = worn;
     this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures);
     this.car.setWeather(this.weather);
     this.snap = true;

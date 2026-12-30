@@ -61,7 +61,9 @@ const COLOUR = /* glsl */`
   vec3 redLight=vec3(1.,.035,.015), whiteLight=vec3(1.,.95,.86), amberLight=vec3(1.,.42,.03);
   if(part>19.5){
     float top=step(.5,part-20.); float L=uBox.x, W=uBox.y, H=uBox.z, z0=uBox.w; vec3 P=vP;
+    #ifndef LINING
     for(int i=0;i<${MAX_AXLES};i++){ if(uAxles[i]>90.) break; if(abs(P.x)>uArch.x&&distance(P.zy,vec2(uAxles[i],uArch.y))<uArch.z) discard; }
+    #endif
     float u=clamp((P.z-z0)/L,.001,.999); float v=clamp(P.y/H,.004,.996);
     vec2 sideAt=vec2(u,${f(LAYOUT.side[0])}+${f(LAYOUT.side[1])}*(1.-v)), topAt=vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-clamp(abs(P.x)/W*2.,.01,.99)));
     float across=clamp(P.x/W,-.498,.498);
@@ -117,7 +119,7 @@ const COLOUR = /* glsl */`
     // Left out at the very end: their neighbours still need to know how the surface goes on
     gGone=uOpen>.5&&m.g>.5;
     // Windows
-    if(m.g>.02){
+    if(m.g>.02&&uOpen<.5){
       vec3 d=normalize(vEye); vec3 w=normalize(vWorld-cameraPosition);
       vec3 seen=inside(P,d,w,uTint)*uTint+busLight(P,d);
       gGlow=mix(gGlow,seen,m.g); gSeen=dot(seen,vec3(.2126,.7152,.0722))*m.g; gBump*=1.-m.g; diffuseColor.rgb=mix(diffuseColor.rgb,uTint*.012,m.g); gRough=mix(gRough,.03,m.g); gMetal*=1.-m.g; gCoat=mix(gCoat,1.,m.g);

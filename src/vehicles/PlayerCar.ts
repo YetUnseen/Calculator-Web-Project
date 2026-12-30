@@ -1,4 +1,4 @@
-import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Scene, type Texture } from 'three';
+import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Material, type Scene, type Texture } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { RIM_STYLES, STRIPE_STYLES, UNDERGLOW_STYLES, type StyleOption } from '../data/cars';
 import type { Weather } from '../data/weather';
@@ -123,22 +123,25 @@ export class PlayerCar {
 
   setVisible(visible: boolean) {
     this.model.mesh.visible = this.wheels.mesh.visible = visible;
-    this.model.showWindows(visible && !this.within);
+    this.model.showWindows(visible && !this.within, visible && this.within);
   }
 
   /** Shows the car to its driver, or to everyone else. */
   setInside(inside: boolean, driven: boolean) {
     this.within = inside;
-    this.model.showWindows(!inside);
+    this.model.showWindows(!inside, inside);
     this.cockpit.look(inside, driven);
   }
 
-  dispose() {
-    this.model.dispose();
+  /**
+   * Frees the car, and hands over its materials. Whoever swaps it for another should keep these until the other has
+   * been drawn once: the last material to go takes its shaders along, and compiling them again takes a moment.
+   */
+  dispose(): Material[] {
     this.wheels.mesh.removeFromParent();
     this.wheels.mesh.geometry.dispose();
-    this.cockpit.dispose();
     this.cabin.removeFromParent();
+    return [...this.model.dispose(), ...this.cockpit.dispose(), this.wheels.mesh.material as Material];
   }
 }
 

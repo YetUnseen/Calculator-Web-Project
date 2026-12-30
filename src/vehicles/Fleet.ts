@@ -1,4 +1,4 @@
-import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3, type Scene } from 'three';
+import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3, type Material, type Scene } from 'three';
 import type { ArchetypeId } from '../data/archetypes';
 import { Builder } from '../render/Builder';
 import { buildShell, buildWells, Lines } from './bodyGeometry';
@@ -70,8 +70,12 @@ export class BodyModel {
     return this.windows;
   }
 
-  showWindows(visible: boolean) {
-    for (const mesh of this.windows) mesh.visible = visible;
+  /** The glass is for those outside; the driver sees the inside of the shell, and a windscreen of their own. */
+  showWindows(outside: boolean, inside = false) {
+    const [lining, glass] = this.windows;
+    if (!glass) return;
+    lining.visible = outside || inside;
+    glass.visible = outside;
   }
 
   begin() {
@@ -95,15 +99,16 @@ export class BodyModel {
     this.paint.needsUpdate = this.state.needsUpdate = this.extra.needsUpdate = true;
   }
 
-  dispose() {
-    this.mesh.removeFromParent();
-    for (const mesh of this.windows) {
-      mesh.removeFromParent();
-      (mesh.material as { dispose(): void }).dispose();
-    }
+  /** Frees the model, except for its materials, which it hands over: see `PlayerCar.dispose()`. */
+  dispose(): Material[] {
+    for (const mesh of [this.mesh, ...this.windows]) mesh.removeFromParent();
     this.mesh.geometry.dispose();
-    (this.mesh.material as { dispose(): void }).dispose();
-    for (const texture of Object.values(this.sheets)) texture.dispose();
+    for (const texture of Object.values(this.sheets)) {
+      texture.dispose();
+      // Large pictures; not left for the collector to find
+      (texture.image as HTMLCanvasElement).width = 0;
+    }
+    return [this.mesh, ...this.windows].map(({ material }) => material as Material);
   }
 }
 

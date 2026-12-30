@@ -36,7 +36,11 @@ export function curveAt(points: Curve, t: number) {
 
 /** The main lines of a body, in metres. `t` is the share of the length from the front. */
 export class Lines {
-  constructor(readonly body: Body) {}
+  readonly body: Body;
+
+  constructor(body: Body) {
+    this.body = body;
+  }
 
   z(t: number) {
     return this.body.z0 + (this.body.z1 - this.body.z0) * t;

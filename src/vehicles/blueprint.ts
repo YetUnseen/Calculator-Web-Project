@@ -35,8 +35,12 @@ export function draft(bp: Blueprint): Shape {
   const [length, width, height, wheelbase, overhang] = bp.size;
   const share = (curve: Curve, unit: number): Curve => curve.map(([m, v]) => [m / length, v / unit] as const);
   const { floor = [[0, bp.clearance + 0.07], [0.35, bp.clearance + 0.01], [0.8, bp.clearance], [length - 0.8, bp.clearance], [length, bp.clearance + 0.12]] } = bp;
+  // The arches swell beyond the plan, but the car is no wider than it is
+  const over = Math.max(0, ...bp.plan.map(([m, half]) =>
+    half - width / 2 + Math.max(...[overhang, overhang + wheelbase].map((axle, i) => bp.flares[i] * Math.max(0, 1 - Math.abs(m - axle) / 0.5)))));
+  const plan: Curve = bp.plan.map(([m, half]) => [m, half - over]);
   return {
-    top: share(bp.top, height), belt: share(bp.belt, height), plan: share(bp.plan, width / 2), floor: share(floor, bp.clearance),
+    top: share(bp.top, height), belt: share(bp.belt, height), plan: share(plan, width / 2), floor: share(floor, bp.clearance),
     roof: 0.76,
     cabin: bp.cabin.map((m) => m / length) as unknown as Shape['cabin'],
     windows: bp.glass.map((pane) => {

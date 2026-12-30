@@ -415,6 +415,7 @@ input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; border: 0; bo
 .garage-class { font-weight: 600; color: var(--dim); }
 .garage-car h3 { font: 700 44px/1.02 var(--narrow); }
 .garage-car p { max-width: 46ch; margin-top: 6px; color: #d5d6d3; }
+.garage-car #garage-car-after { color: var(--dim); font-size: 14px; }
 .garage-car .row { grid-column: 2; grid-row: 4; margin-top: 14px; }
 .garage-car .btn.primary { flex: 1; min-height: 46px; font-size: 17px; }
 .garage-car .btn:not(.primary) { background: rgba(18, 21, 23, .85); }

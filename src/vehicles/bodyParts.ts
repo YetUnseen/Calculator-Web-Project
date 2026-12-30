@@ -32,13 +32,13 @@ export function skinAt(lines: Lines, along: number, y: number) {
 
 export const FINISH = {
   paint: { color: 0xffffff, rough: 0.4, grain: PART.paint }, plastic: { color: 0x141618, rough: 0.62 }, gloss: { color: 0x0a0b0d, rough: 0.12 },
-  carbon: { color: 0x16181b, rough: 0.28, metal: 0.1 }, chrome: { color: 0xc9ced2, rough: 0.16, metal: 1 }, metal: { color: 0x8a9196, rough: 0.3, metal: 0.9 },
+  carbon: { color: 0x121416, rough: 0.5 }, chrome: { color: 0xc9ced2, rough: 0.16, metal: 1 }, metal: { color: 0x8a9196, rough: 0.3, metal: 0.9 },
   mirror: { color: 0xaab7c4, rough: 0.04, metal: 1 }, dark: { color: 0x050505, rough: 1 }, tail: { color: 0xc01010, rough: 0.2, grain: PART.tail }
 } as const;
 
 const PLASTIC = { color: 0x141618, rough: 0.62 };
 const GLOSS = { color: 0x0a0b0d, rough: 0.12 };
-const CARBON = { color: 0x16181b, rough: 0.28, metal: 0.1 };
+const CARBON = { color: 0x121416, rough: 0.5 };
 const CHROME = { color: 0xc9ced2, rough: 0.16, metal: 1 };
 const FRAME = { color: 0x1c1f22, rough: 0.7, metal: 0.4 };
 const PAINT = { color: 0xffffff, rough: 0.4, grain: PART.paint };

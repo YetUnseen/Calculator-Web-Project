@@ -184,6 +184,7 @@ export class Garage {
     byId('garage-class').textContent = car.category;
     byId('garage-car-name').textContent = car.name;
     byId('garage-car-desc').textContent = car.desc;
+    byId('garage-car-after').textContent = `Modelled on the ${car.after}`;
 
     const row = (label: string, value: string, share: (of: CarSpecs) => number) => {
       const bar = create('i', { className: 'spec-bar' });

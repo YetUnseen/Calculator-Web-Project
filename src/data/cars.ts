@@ -23,6 +23,8 @@ export interface CarDef {
   turboLevel: number;
   defaultColor: number;
   maxCapKmh?: number;
+  /** The real car it is drawn after. */
+  after: string;
   desc: string;
 }
 
@@ -73,6 +75,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i4',
     turboLevel: 0.55,
     defaultColor: 0xcbd5e1,
+    after: 'Toyota Corolla (E210)',
     desc: 'Dependable daily compact saloon. Light, nimble, and easy to place in traffic.'
   },
   {
@@ -91,6 +94,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i6',
     turboLevel: 0.78,
     defaultColor: 0x2563eb,
+    after: 'BMW M3 (F80)',
     desc: 'Balanced twin-scroll inline-6 grand tourer with crisp highway poise.'
   },
   {
@@ -109,7 +113,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 't5',
     turboLevel: 0.96,
     defaultColor: 0x1d4ed8,
-    desc: 'Widebody rally-homologation hatch with quad fog lamps and unstoppable wet/snow AWD grip.'
+    after: 'Ford Focus RS (Mk2)',
+    desc: 'Widebody rally-homologation hatch with a deep black mouth and unstoppable wet/snow AWD grip.'
   },
   {
     id: 'awd_wagon',
@@ -127,6 +132,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 't5',
     turboLevel: 0.92,
     defaultColor: 0x0f766e,
+    after: 'Volvo V70 R',
     desc: 'Turbo 5-cylinder AWD estate built to stay planted in heavy rain and snow.'
   },
   {
@@ -145,6 +151,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i6_high',
     turboLevel: 1.02,
     defaultColor: 0x1d4ed8,
+    after: 'Nissan Skyline GT-R (R34)',
     desc: 'Twin-turbo inline-6 AWD icon with fierce boost response and sharp lane precision.'
   },
   {
@@ -163,6 +170,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v8',
     turboLevel: 0.85,
     defaultColor: 0xb91c1c,
+    after: 'Ford F-150 Raptor R',
     desc: 'Supercharged V8 performance pickup with heavy-duty frame and towering highway sightlines.'
   },
   {
@@ -181,6 +189,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i6_high',
     turboLevel: 0.80,
     defaultColor: 0xb91c1c,
+    after: 'BMW M3 (E46)',
     desc: 'High-revving straight-six coupe with razor-sharp lane-change authority.'
   },
   {
@@ -199,7 +208,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'i4',
     turboLevel: 1.06,
     defaultColor: 0x7c3aed,
-    desc: 'Widebody turbo street-drift coupe with aggressive aero splitter, twin angled exhausts, and explosive mid-range boost.'
+    after: 'Nissan Silvia (S15)',
+    desc: 'Widebody turbo street-drift coupe with aggressive aero splitter, a wing on struts, and explosive mid-range boost.'
   },
   {
     id: 'sport_suv',
@@ -217,7 +227,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v8',
     turboLevel: 0.90,
     defaultColor: 0x181c24,
-    desc: 'Twin-turbo V8 AWD sport utility rocket with commanding grip in any storm.'
+    after: 'Jeep Grand Cherokee Trackhawk',
+    desc: 'Supercharged V8 AWD sport utility rocket with commanding grip in any storm.'
   },
   {
     id: 'muscle_v8',
@@ -235,6 +246,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v8',
     turboLevel: 0.72,
     defaultColor: 0xea580c,
+    after: 'Ford Mustang Shelby GT500',
     desc: 'Supercharged V8 fastback with brutal low-end torque and heavy highway presence.'
   },
   {
@@ -253,6 +265,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v8',
     turboLevel: 0.95,
     defaultColor: 0x334155,
+    after: 'Mercedes-AMG GT',
     desc: 'Muscular twin-turbo V8 long-distance cruiser with effortless overtaking punch.'
   },
   {
@@ -271,6 +284,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v8',
     turboLevel: 0.88,
     defaultColor: 0x111827,
+    after: 'Dodge Charger Pursuit',
     desc: 'Pursuit-spec highway interceptor with reinforced chassis and live emergency lightbar.'
   },
   {
@@ -289,6 +303,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v10',
     turboLevel: 0.88,
     defaultColor: 0xf59e0b,
+    after: 'Lamborghini Huracán',
     desc: 'Mid-engine V10 flagship with carbon aero stability and relentless top-end pull.'
   },
   {
@@ -307,6 +322,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'ev_dual',
     turboLevel: 0.0,
     defaultColor: 0xf1f5f9,
+    after: 'Tesla Model S Plaid',
     desc: 'Sleek AWD electric flagship delivering violent instant torque, all-weather traction, and dual-inverter harmonic whine.'
   },
   {
@@ -326,7 +342,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     turboLevel: 0.86,
     defaultColor: 0x15803d,
     maxCapKmh: 440,
-    desc: 'Homologated swan-neck wing track special built for surgical high-speed lane darts.'
+    after: 'Porsche 911 GT3 RS (992)',
+    desc: 'Flat-six track special with a swan-neck wing, built for surgical high-speed lane darts.'
   },
   {
     id: 'aether_hyper',
@@ -344,7 +361,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     engineTone: 'v10',
     turboLevel: 1.10,
     defaultColor: 0xf8fafc,
-    desc: 'Extreme twin-turbo V10 hypercar capable of 430 km/h with full factory upgrades.'
+    after: 'Koenigsegg Agera RS',
+    desc: 'Extreme twin-turbo V8 hypercar capable of 430 km/h with full factory upgrades.'
   },
   {
     id: 'apex_prototype',
@@ -363,6 +381,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     turboLevel: 1.12,
     defaultColor: 0x06b6d4,
     maxCapKmh: 455,
+    after: 'Aston Martin Valkyrie AMR Pro',
     desc: 'Screaming V12 Le Mans hyper-prototype with dorsal aero fin and unmatched downforce.'
   },
   {
@@ -385,7 +404,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     turboLevel: 1.05,
     defaultColor: 0xb91c1c,
     maxCapKmh: 310,
-    desc: '13.8-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes.'
+    after: 'Peterbilt 379',
+    desc: '15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes.'
   }
 ];
 

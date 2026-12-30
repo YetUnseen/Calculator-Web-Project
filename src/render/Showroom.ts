@@ -1,6 +1,6 @@
 import {
   BackSide, BoxGeometry, CanvasTexture, Color, DirectionalLight, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry,
-  PMREMGenerator, Scene, SRGBColorSpace, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget
+  PMREMGenerator, Scene, SRGBColorSpace, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, type Material
 } from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp } from '../core/math';
@@ -100,6 +100,8 @@ export class Showroom {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(28, 1, 0.2, 160);
   car: PlayerCar | null = null;
+  /** Materials of the car before this one. */
+  private worn: Material[] = [];
   private readonly glow: CarGlow;
   private readonly floor: Reflector;
   private readonly near: Mesh;
@@ -202,7 +204,9 @@ export class Showroom {
 
   setCar(specs: CarSpecs, sheetSize: number) {
     const swapped = this.car && this.car.specs.name !== specs.name;
-    this.car?.dispose();
+    const worn = this.car?.dispose() ?? [];
+    for (const material of this.worn) material.dispose();
+    this.worn = worn;
     const car = this.car = new PlayerCar(this.scene, specs, sheetSize);
     const { shape } = car;
     car.setInside(false, false);

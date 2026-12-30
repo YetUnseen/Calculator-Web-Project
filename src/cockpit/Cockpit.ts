@@ -1,4 +1,4 @@
-import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Texture } from 'three';
+import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Material, type Texture } from 'three';
 import { clamp, damp } from '../core/math';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
@@ -65,7 +65,7 @@ export class Cockpit {
     const belt = lines.belt((cowl + brow) / 2);
     const roof = lines.top(Math.min(brow + 0.08, crown)) - 0.045;
     const driverX = -body.width * (truck ? 0.24 : 0.195);
-    this.eye.set(driverX, Math.min(belt + (truck ? 0.5 : 0.31), roof - 0.13), seatZ);
+    this.eye.set(driverX, Math.min(belt + (truck ? 0.5 : 0.31), roof - 0.145), seatZ);
     const deck = { y: Math.min(lines.belt(cowl) - (shape.design ? 0.035 : -0.005), this.eye.y - 0.2), z: seatZ - (truck ? 0.78 : 0.74), front: lines.z(cowl) + 0.03 };
     const half = this.wall(cowl + 0.03) - 0.02;
 
@@ -327,7 +327,10 @@ export class Cockpit {
     const floor = this.lines.body.clearance + (truck ? 0.75 : 0.1);
     b.use({ color: 0x0b0c0d, rough: 0.97, grain: STUFF.suede }).at(0, floor, z + 0.4, () => b.box(this.lines.body.width - 0.2, 0.03, 2.2));
     if (truck) return;
-    const top = (u: number) => y - 0.2 - 0.075 * Math.min(1, u * 3.2) - 0.0 * u;
+    // It begins below the screen, where that is part of the dash
+    const { form, w } = this.trim.screen;
+    const start = form === 'set' ? 0.19 + w * 0.625 : 0.2;
+    const top = (u: number) => y - start - (0.275 - Math.min(start, 0.27)) * Math.min(1, u * 3.2);
     b.use({ color: 0x141517, rough: 0.8, grain: STUFF.leather });
     const section = rounded([[-0.125, floor], [-0.12, 0, 0.03], [0.12, 0, 0.03], [0.125, floor]], 5);
     sheet(b, 14, section.length, (i, j) => {
@@ -409,7 +412,7 @@ export class Cockpit {
         path.push([side * (lines.roofHalf(t) - 0.0), lines.rail(t) * 0.6 + lines.top(t) * 0.4 - 0.035, lines.z(t) + 0.02]);
       }
       b.use(cloth);
-      tube(b, path, 0.036, 0.034, 14);
+      tube(b, path, 0.029, 0.031, 14);
       // The pillar behind the front door
       const t = shape.doors[1];
       if (t !== undefined && t > brow + 0.03) {
@@ -425,7 +428,7 @@ export class Cockpit {
     // Sun visors
     for (const side of [1, -1]) {
       const t = brow + 0.022;
-      b.use(cloth).at(side * lines.roofHalf(t) * 0.52, lines.top(t) - 0.075, lines.z(t) + 0.05, () => b.box(lines.roofHalf(t) * 0.72, 0.016, 0.13, 0.007), -0.12);
+      b.use(cloth).at(side * lines.roofHalf(t) * 0.52, lines.top(t) - 0.066, lines.z(t) + 0.06, () => b.box(lines.roofHalf(t) * 0.72, 0.014, 0.12, 0.006), -0.05);
     }
   }
 
@@ -614,14 +617,17 @@ export class Cockpit {
     this.windscreen.setWeather(weather.precip);
   }
 
-  dispose() {
+  /** Frees the cabin, and hands over its materials. */
+  dispose(): Material[] {
+    const materials = new Set<Material>();
     this.group.removeFromParent();
     this.group.traverse((child) => {
       if (!(child instanceof Mesh)) return;
       child.geometry.dispose();
-      child.material.dispose();
+      materials.add(child.material);
     });
     this.cluster.texture.dispose();
     this.map.texture.dispose();
+    return [...materials];
   }
 }

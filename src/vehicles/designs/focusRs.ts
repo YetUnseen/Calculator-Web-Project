@@ -23,7 +23,7 @@ export const focusRs = draft({
   doors: [1.32, 2.78],
   sill: 0.1, handles: [[2.52, 0.915]],
   lamps: [[0.66, 0.74], [0.76, 0.98]],
-  plates: [0.52, 0.82],
+  plates: [0.52, 0.73],
   exhaust: [{ x: 0.5, y: 0.28, r: 0.06 }],
   mirror: { at: 1.55, up: 0.08, color: 'black' }, aerial: false, reach: [0.42, 0.2],
   wheels: { spokes: 5, form: 'fork', width: [0.05, 0.036], size: 0.775, hollow: 0.08, color: 0xd6dade, brake: 0x1f5fd0 },

@@ -39,7 +39,19 @@ minutes.
 | `world/` | Land, road, cities, trees, signs, water, and how each weather looks (`looks.ts`) |
 | `vehicles/`, `cockpit/` | Car bodies, wheels, paint, interiors and instruments |
 | `ui/` | Gauges, garage menu, settings, messages |
-| `audio/`, `radio/`, `input/` | Synthesised sound, YouTube radio, keyboard, touch and gamepad |
+| `audio/`, `radio/`, `input/` | Engine recordings and the rest of the sound, YouTube radio, keyboard, touch and gamepad |
+
+### The cars
+
+Each car you can drive is drawn after a real one, named in the garage and in `src/vehicles/designs/`. A design gives the
+car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
+into a body. `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have
+nothing to do with this game, and their badges are left out.
+
+Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
+related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
+the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
+into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
 
 ### The D-100
 
@@ -58,7 +70,8 @@ scipy and rasterio, and run from the top folder with a `work/` folder for downlo
 Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
 Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.
 
-All shapes and textures of the cars, plants and buildings are made by code when the game starts; there are no model or image files. The fonts are Barlow
+All shapes and textures of the cars, plants and buildings are made by code when the game starts; there are no
+model or image files. The fonts are Barlow
 and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
