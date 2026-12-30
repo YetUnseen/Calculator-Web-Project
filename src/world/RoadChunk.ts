@@ -255,9 +255,21 @@ export class RoadChunk {
         }
       }
     };
-    stretch.runs((row) => row.railRight && !row.tunnel, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
+    stretch.runs((row) => row.railRight && !row.tunnel && !row.openRight, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
     stretch.runs((row) => row.railLeft && !row.tunnel, (a, z) => run(a, z, (row) => row.left + 0.45, -1));
-    stretch.runs((row) => row.opposing && row.urban < 0.5 && !row.tunnel, (a, z) => run(a, z, () => OPPOSING_OUTER + 0.4, -1));
+    stretch.runs((row) => row.opposing && row.urban < 0.5 && !row.tunnel && !row.openLeft, (a, z) => run(a, z, () => OPPOSING_OUTER + 0.4, -1));
+    // Where streets join, a row of bendy posts keeps cars apart
+    stretch.rows.forEach((row, i) => {
+      for (const [open, d] of [[row.openRight, row.right - 0.5], [row.openLeft, OPPOSING_OUTER + 0.4]]) {
+        if (!open || i === stretch.rows.length - 1) continue;
+        const [x, y, z] = stretch.at(i, d, 0);
+        b.at(x, y, z, () => {
+          b.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
+          b.use({ color: 0xff5a12, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
+          b.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
+        });
+      }
+    });
   }
 
   private lampPosts(b: Builder) {

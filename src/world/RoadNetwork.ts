@@ -33,6 +33,9 @@ export interface Row {
   urban: number;
   /** Whether a bridge carries the road here. */
   bridge: boolean;
+  /** How far a joining street's asphalt reaches beyond our edge, and beyond the other direction's. */
+  openRight: number;
+  openLeft: number;
 }
 
 export const OPPOSING_OUTER = -25.9;
@@ -82,6 +85,8 @@ export class Strand {
     out.opposing = zone.zone !== 'ramp_in';
     out.urban = 0;
     out.bridge = !!route.map?.bridgeAt(s);
+    out.openRight = (!out.bridge && !out.tunnel && route.map?.opening(s, 1)) || 0;
+    out.openLeft = (!out.bridge && !out.tunnel && route.map?.opening(s, -1)) || 0;
     const { visit } = this;
     const city = zone.city ? route.visits[route.visits.length - 1] : null;
     if (city && zone.zone !== 'ramp_in') {

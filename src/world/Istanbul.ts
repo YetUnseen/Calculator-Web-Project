@@ -1,17 +1,20 @@
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
-import { hash01 } from '../core/math';
+import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
-import { BLOCK_LENGTH, BuildingKind, SEA_Y, type Building, type D100Map } from '../sim/d100';
+import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE, STUCCO } from './City';
 import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
 import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
+import type { Place } from './RoadPath';
 import { randomFrom } from './noise';
 import { SignBuilder, type SignCell } from './signs';
 
 const STEEL = { color: 0x8d949a, rough: 0.45, metal: 0.8 };
 const CONCRETE = { color: 0xa19d94, rough: 0.9, grain: 1 };
 const ASPHALT = { color: 0x35363a, rough: 0.95, grain: 0.6 };
+/** Our edge of the road, where it has no extra lanes. */
+const ROAD_RIGHT = 10.3;
 const LANE = { color: 0x3b3b3d, rough: 0.95, grain: 0.7 };
 const PAVING = { color: 0x7f7b74, rough: 0.9, grain: 1 };
 const PAINT = { color: 0xcfcfc8, rough: 0.7 };
@@ -142,6 +145,8 @@ export class IstanbulBlock {
   private readonly pavement = new Builder();
   private readonly boards = new SignBuilder();
   private readonly origin = new Vector3();
+  private readonly spotted: Place = { s: 0, d: 0 };
+  private readonly edge = { x: 0, y: 0, z: 0 };
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
   /** What is left to be made. */
   private readonly work: Iterator<void>;
@@ -177,6 +182,7 @@ export class IstanbulBlock {
       yield;
     }
     this.ownBridge();
+    this.mouths();
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place, i) => {
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
@@ -215,7 +221,8 @@ export class IstanbulBlock {
       return;
     }
     const { walls, colors } = h <= 42 || kind === BuildingKind.WORKS ? WALLS[kind] : kind === BuildingKind.HOME ? FLAT_WALLS : TOWER_WALLS;
-    const wall = walls[Math.floor(pick * walls.length)];
+    // Courthouses, hospitals and the like are of stone
+    const wall = kind === BuildingKind.PUBLIC && h > 30 && w * d > 4000 ? STONE : walls[Math.floor(pick * walls.length)];
     const below = 3.5;
     facades.add(px, y - below, pz, turn, w, h + below, d, wall, wall === GLASS ? TINTS[Math.floor(shade * TINTS.length)] : colors[Math.floor(shade * colors.length)], seed, 0.2 + random() * 0.3, -below);
     if (kind === BuildingKind.HOME && h < 34 && w * d < 620 && random() < 0.72) this.roof(px, y + h, pz, turn, w, d, TILES[Math.floor(random() * TILES.length)]);
@@ -253,7 +260,8 @@ export class IstanbulBlock {
     const LIFT = 0.24;
     const middle = path.frame((this.from + this.to) / 2);
     const cos = Math.cos(middle.heading), sin = Math.sin(middle.heading);
-    for (const { width, main, bridge, points } of map.streetsAt(block).slice(first, end)) {
+    for (const street of map.streetsAt(block).slice(first, end)) {
+      const { width, main, bridge, points } = street;
       const last = points.length / 2 - 1;
       // Places every few metres, so the street follows the ground
       const rows: { x: number; z: number; ox: number; oz: number; along: number }[] = [];
@@ -290,14 +298,19 @@ export class IstanbulBlock {
         const px = x + ox * d, pz = z + oz * d;
         const y = bridge ? land.ground(x, z, samples, 0, this.ground).height : land.ground(px, pz, samples, 0, this.ground).height;
         const arch = bridge ? Math.min(1, Math.min(at, along - at) / Math.max(1, along * 0.3)) * rise : 0;
-        return [px - origin.x, Math.max(y, SEA_Y + (bridge ? 3 : 0.6)) + LIFT + up + arch, pz - origin.z];
+        const top = Math.max(y, SEA_Y + (bridge ? 3 : 0.6)) + LIFT + arch;
+        return [px - origin.x, this.beside(top, px, pz) + up, pz - origin.z];
       };
       const walk = near && !bridge && (main ? 2.2 : 1.7);
+      const nearS = (this.from + this.to) / 2;
+      /** Whether another street takes up this place beside the middle of ours. */
+      const taken = (row: (typeof rows)[number], d: number, margin: number) => map.onStreet(row.x + row.ox * d, row.z + row.oz * d, nearS, margin, street);
       let before: Point[] | null = null;
+      let lastRow = rows[0];
       for (const row of rows) {
         const d = off(row.x, row.z);
         // Bridges over the D-100 come with their own ramps
-        if (bridge && d > -66 && d < 52) {
+        if (bridge && d > -76 && d < 60) {
           before = null;
           continue;
         }
@@ -305,20 +318,26 @@ export class IstanbulBlock {
         const now = [spot(row, -half, 0.05), spot(row, half, 0.05)];
         if (walk) now.push(spot(row, -half - walk, 0), spot(row, half + walk, 0));
         if (before) {
-          b.use(main ? ASPHALT : LANE).face(before[0], before[1], now[1], now[0]);
+          b.use(LANE).face(before[0], before[1], now[1], now[0]);
           if (walk) {
             const lift = ([x, y, z]: Point): Point => [x, y - 0.05, z];
-            b.use(PAVING).face(before[2], lift(before[0]), lift(now[0]), now[2]);
-            b.face(lift(before[1]), before[3], now[3], lift(now[1]));
+            // Pavements stop where streets meet
+            const between = { ...row, x: (row.x + lastRow.x) / 2, z: (row.z + lastRow.z) / 2 };
+            const free = (d: number) => ![row, between, lastRow].some((at) => taken(at, d, 0.2));
+            b.use(PAVING);
+            if (free(-half - walk * 0.6)) b.face(before[2], lift(before[0]), lift(now[0]), now[2]);
+            if (free(half + walk * 0.6)) b.face(lift(before[1]), before[3], now[3], lift(now[1]));
           }
           if (bridge) slab(b.use(CONCRETE), mid(before[0], before[1], -0.05), mid(now[0], now[1], -0.05), width + 0.8, 0.9);
         }
         before = now;
+        lastRow = row;
       }
       if (bridge) continue;
       if (near && width > 7) {
         b.use(PAINT);
         for (let i = 1; i < rows.length; i++) {
+          if (taken(rows[i - 1], 0, 1) || taken(rows[i], 0, 1)) continue;
           const at = (t: number, d: number): Point => {
             const p = spot(rows[i - 1], d, 0.08), q = spot(rows[i], d, 0.08);
             return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
@@ -331,10 +350,49 @@ export class IstanbulBlock {
         const d = off(row.x, row.z);
         if (main && i % 3 === 1) {
           const side = i % 2 ? 1 : -1;
+          if (taken(row, side * (half + 0.7), 0.5)) continue;
           const [x, y, z] = spot(row, side * (half + 0.7), 0);
           if (Math.abs(d) < 160) props.use(STEEL).at(x, y, z, () => props.post(0.09, 0.06, 7.6, 6));
           props.use(STREET_LIGHT).at(x - row.ox * side * 0.9, y + 7.6, z - row.oz * side * 0.9, () => props.box(0.5, 0.16, 0.5));
-        } else if (!main && Math.abs(d) < 170 && random() < 0.6) this.parked(row, spot, half, random);
+        } else if (!main && Math.abs(d) < 170 && random() < 0.6 && !taken(row, 0, 2.5)) this.parked(row, spot, half, random);
+      }
+    }
+  }
+
+  /** Streets right beside the D-100 lie as high as it does, and come down to the land further out. */
+  private beside(y: number, x: number, z: number) {
+    const { ground, strand } = this;
+    const { path } = strand;
+    const place = path.locate(x, z, ground.s, this.spotted);
+    const right = place.d > -8;
+    const out = right ? place.d - ROAD_RIGHT : OPPOSING_OUTER - place.d;
+    if (out > 19 || out < 0 || this.map.bridgeAt(place.s)) return y;
+    const level = path.point(place.s, place.d, -0.08, this.edge).y;
+    return level + (y - level) * smoothstep(9.5, 19, out);
+  }
+
+  /** The asphalt between the D-100 and the streets that join it. */
+  private mouths() {
+    const { strand, pavement: b } = this;
+    for (const side of [1, -1] as const) {
+      let before: { open: number; points: Point[] } | null = null;
+      const steps = Math.max(1, Math.round((this.to - this.from) / 4));
+      for (let i = 0; i <= steps; i++) {
+        const s = this.from + ((this.to - this.from) * i) / steps;
+        const row = strand.row(s);
+        const open = side > 0 ? row.openRight : row.openLeft;
+        const edge = side > 0 ? row.right : OPPOSING_OUTER;
+        const at = (out: number): Point => this.place(s, edge + side * out, -0.08 * Math.min(1, Math.max(0, out) / FRONTAGE) + 0.004);
+        const now = { open, points: [at(-0.25), at(Math.max(open, 0.05) / 2), at(Math.max(open, 0.05))] };
+        if (before && (open || before.open)) {
+          b.use(LANE);
+          for (let k = 0; k < 2; k++) {
+            const [p, q, r, t] = [before.points[k], before.points[k + 1], now.points[k + 1], now.points[k]];
+            if (side > 0) b.face(p, q, r, t);
+            else b.face(q, p, t, r);
+          }
+        }
+        before = now;
       }
     }
   }
@@ -393,9 +451,13 @@ export class IstanbulBlock {
     const up = foot ? 5.7 : 6.5;
     const skew = Math.tan(turn);
     const at = (d: number, y: number): Point => this.place(s + (d - MEDIAN_D) * skew, d, y);
-    const left = OPPOSING_OUTER - 3.2, right = 14.2;
+    // Clear of the streets that run along the road
+    const left = OPPOSING_OUTER - 11.8, right = 22.2;
     const thick = foot ? 0.5 : 1.25;
-    const level = Math.max(at(left, 0)[1], at(right, 0)[1], at(MEDIAN_D, 0)[1]) + up;
+    let level = -Infinity;
+    for (let d = OPPOSING_OUTER; d <= 10.5; d += 6) {
+      for (const edge of [-1, 0, 1]) level = Math.max(level, this.place(s + (d - MEDIAN_D) * skew + (edge * width) / 2 / Math.cos(turn), d, up)[1]);
+    }
     const high = (d: number, y = level): Point => { const p = at(d, 0); return [p[0], y, p[2]]; };
     const a = high(left), z = high(right);
     b.use(foot ? { color: 0x6d7f8c, rough: 0.5, metal: 0.5 } : CONCRETE);
@@ -427,7 +489,7 @@ export class IstanbulBlock {
     }
     // Piers beside the road and in its middle
     b.use(CONCRETE);
-    for (const d of [left + 0.8, MEDIAN_D, right - 0.8]) {
+    for (const d of [left + 0.8, OPPOSING_OUTER - 1.2, MEDIAN_D, 11.4, right - 0.8]) {
       const p = at(d, -1);
       const top = level - thick;
       const across = foot ? [0] : Array.from({ length: Math.max(2, Math.round(width / 6)) }, (_, k, n = Math.max(2, Math.round(width / 6))) => ((k + 0.5) / n - 0.5) * width * 0.86);
@@ -477,12 +539,17 @@ export class IstanbulBlock {
 
   private nameBoard(s: number, cell: SignCell) {
     if (this.map.bridgeAt(s) || this.map.tunnelAt(s)) return;
-    const d = this.strand.row(s).right + 1.2, w = 3.6, h = 1.8, up = 2.2;
+    const w = 3.6, h = 1.8;
+    // Where a street runs beside the road there is only room for one post
+    const right = this.strand.row(s).right;
+    const edge = this.strand.path.point(s, right + 4, 0, { x: 0, y: 0, z: 0 });
+    const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0;
+    const d = tight ? right + 1.4 - w : right + 1.2, up = tight ? 5.6 : 2.2;
     this.picture(s, d, up, w, h, cell, 0.5);
     const [x, y, z] = this.place(s, d + w / 2, 0);
     this.props.at(x, y, z, (b) => {
       b.use(STEEL).at(0, up + h / 2, -0.06, () => b.box(w + 0.08, h + 0.08, 0.08, 0.02));
-      for (const side of [-1, 1]) b.at(side * w * 0.36, -1, -0.16, () => b.post(0.07, 0.07, up + h * 0.8 + 1, 8));
+      for (const side of tight ? [1] : [-1, 1]) b.at(side * w * (tight ? 0.47 : 0.36), -1, -0.16, () => b.post(0.07, 0.07, up + h * 0.8 + 1, 8));
     }, 0, -this.strand.route.getHeading(s));
   }
 

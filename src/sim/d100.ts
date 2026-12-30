@@ -54,6 +54,22 @@ export interface Street {
   points: Float64Array;
 }
 
+/** Where a street or ramp joins the D-100. */
+interface Mouth {
+  s: number;
+  /** 1 on our side, -1 on the other. */
+  side: 1 | -1;
+  /** Which way along the road the street points where it ends. */
+  way: 1 | -1;
+  width: number;
+}
+
+/** Metres between the edge of the road and the streets that run along it. */
+export const FRONTAGE = 2.1;
+/** How far an opening reaches back beside the street, and on past its end while it narrows. */
+const MOUTH_BACK = 20;
+const MOUTH_TAPER = 46;
+
 /** Real streets, packed by the same stretches as the buildings. */
 interface Streets {
   firsts: Uint32Array;
@@ -65,6 +81,7 @@ interface Streets {
   z: Int16Array;
   dx: Int8Array;
   dz: Int8Array;
+  mouths: Mouth[];
 }
 
 export interface Place {
@@ -336,11 +353,32 @@ export class D100Map {
     return list;
   }
 
-  /** Whether a street runs here, or closer than `margin`. */
-  onStreet(x: number, z: number, nearS: number, margin: number) {
+  /** How far the asphalt reaches beyond the edge of the road, where a street joins it. 0 where the edge is closed. */
+  opening(s: number, side: 1 | -1) {
+    const mouths = this.streets?.mouths ?? [];
+    let low = 0, high = mouths.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (mouths[middle].s < s - MOUTH_TAPER) low = middle + 1;
+      else high = middle;
+    }
+    let out = 0;
+    for (let i = low; i < mouths.length && mouths[i].s < s + MOUTH_TAPER; i++) {
+      const mouth = mouths[i];
+      if (mouth.side !== side) continue;
+      const past = (s - mouth.s) * mouth.way;
+      if (past > -MOUTH_BACK && past < MOUTH_TAPER) out = Math.max(out, (FRONTAGE + mouth.width) * (1 - Math.max(0, past) / MOUTH_TAPER));
+    }
+    return out;
+  }
+
+  /** Whether a street runs here, or closer than `margin`, other than `except`. */
+  onStreet(x: number, z: number, nearS: number, margin: number, except?: Street) {
     const k = Math.floor(nearS / BLOCK_LENGTH);
     for (let i = k - 1; i <= k + 1; i++) {
-      for (const { points, width } of this.streetsAt(i)) {
+      for (const street of this.streetsAt(i)) {
+        if (street === except) continue;
+        const { points, width } = street;
         const reach = width / 2 + margin;
         for (let p = 2; p < points.length; p += 2) {
           const ax = points[p - 2], az = points[p - 1], bx = points[p] - ax, bz = points[p + 1] - az;
@@ -379,7 +417,7 @@ export class D100Map {
     for (let i = k - 1; i <= k + 1; i++) {
       for (const b of this.buildings(i)) {
         const dx = x - b.x, dz = z - b.z;
-        if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
+        if (Math.abs(dx) > 200 || Math.abs(dz) > 200) continue;
         const c = Math.cos(b.turn), n = Math.sin(b.turn);
         if (Math.abs(dx * c - dz * n) < b.w / 2 + margin && Math.abs(dx * n + dz * c) < b.d / 2 + margin) return true;
       }
@@ -402,8 +440,8 @@ function planar16(bytes: Uint8Array, at: number, count: number) {
 
 function unpackStreets(packed: Uint8Array): Streets {
   const bytes = unzlibSync(packed);
-  const [chunks, count, steps] = new Uint32Array(bytes.slice(0, 12).buffer);
-  let at = 12;
+  const [chunks, count, steps, joins] = new Uint32Array(bytes.slice(0, 16).buffer);
+  let at = 16;
   const take8 = (length: number) => bytes.slice(at, at += length);
   const take16 = (length: number) => planar16(bytes, (at += length * 2) - length * 2, length);
   const sums = (list: ArrayLike<number>, less: number) => {
@@ -414,7 +452,10 @@ function unpackStreets(packed: Uint8Array): Streets {
   const firsts = sums(take16(chunks), 0);
   const width = take8(count), kind = take8(count), starts = sums(take8(count), 1);
   const x = take16(count), z = take16(count);
-  return { firsts, width, kind, steps: starts, x, z, dx: new Int8Array(take8(steps).buffer), dz: new Int8Array(take8(steps).buffer) };
+  const dx = new Int8Array(take8(steps).buffer), dz = new Int8Array(take8(steps).buffer);
+  const places = new Int32Array(take8(joins * 4).buffer), ways = take8(joins), widths = take8(joins);
+  const mouths = Array.from(places, (s, i): Mouth => ({ s, side: ways[i] & 1 ? 1 : -1, way: ways[i] & 2 ? 1 : -1, width: widths[i] / 4 }));
+  return { firsts, width, kind, steps: starts, x, z, dx, dz, mouths };
 }
 
 /** Unpacks the map from the script it travels in, if there is one. */

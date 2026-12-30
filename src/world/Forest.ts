@@ -504,7 +504,7 @@ export class Forest {
       strand.path.point(s, d, 0, p);
       this.land.ground(p.x, p.z, samples, 0, this.ground);
       const { biome, height, offRoad } = this.ground;
-      if (offRoad < 1 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;
+      if (offRoad < 1 || out1 < (right ? row.openRight : row.openLeft) + 0.4 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;
       const verge = out1 < 3 ? -0.05 - (out1 - 0.9) * 0.129 : -0.32 - (out1 - 3) * 0.347;
       const y = Math.max(height, p.y + verge);
       const kind = biome[2] > 0.5 ? 2 : biome[1] > 0.5 ? 1 : biome[3] > 0.5 ? 3 : 0;

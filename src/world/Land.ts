@@ -45,6 +45,8 @@ interface Sample {
   urban: number;
   cut: number;
   bridge: boolean;
+  /** Under a bridge: 0 at its ends to 1 where the land is left alone. */
+  free: number;
 }
 
 /** How far into a biome a distance is: which two biomes meet there and how they mix. */
@@ -113,10 +115,12 @@ export class Land {
       hill = Math.max(hill, smoothstep(tunnel.startS - 70, tunnel.startS + 6, s) * (1 - smoothstep(tunnel.endS - 6, tunnel.endS + 70, s)));
       if (s >= tunnel.startS && s <= tunnel.endS) bored = true;
     }
+    const span = row.bridge && strand.route.map?.bridgeAt(s);
+    const free = span ? clamp(Math.min(s - span[0], span[1] - s) / 34, 0, 1) : 0;
     return {
       strand, s, x: frame.x, y: frame.y, z: frame.z, cos: Math.cos(frame.heading), sin: Math.sin(frame.heading),
       bank: Math.tan(frame.bank), slope: frame.slope,
-      left: row.opposing ? -26 : row.left, right: row.right, hill, bored, urban: row.urban, cut: 0, bridge: row.bridge
+      left: row.opposing ? -26 : row.left, right: row.right, hill, bored, urban: row.urban, cut: 0, bridge: row.bridge, free
     };
   }
 
@@ -175,6 +179,7 @@ export class Land {
     let ceiling = Infinity;
     let hill = 0;
     let bored = false;
+    let free = 0;
     const reach = 130 * 130;
     if (bestDist < 300 * 300) {
       let last: Strand | null = null;
@@ -191,8 +196,9 @@ export class Land {
         const roadY = p.y + p.slope * along - p.bank * clamp(across, p.left, p.right);
         if (p.bridge) {
           // The land under a bridge stays as it is, but never reaches the deck
-          if (gap < 8 + margin) ceiling = Math.min(ceiling, roadY - 4.4);
-          return;
+          ceiling = Math.min(ceiling, roadY - 4.4 * p.free - 0.9 + Math.max(0, gap - 3 - margin) * 0.75);
+          free = Math.max(free, p.free);
+          if (p.free === 1) return;
         }
         off = Math.min(off, gap);
         const w = 1 / (1 + gap * gap * 0.02);
@@ -223,12 +229,13 @@ export class Land {
       level = best.y;
       weights = 1;
     }
-    out.offRoad = off;
+    out.offRoad = free > 0 ? Math.max(60, Math.sqrt(bestDist) - 26) : off;
     const base = level / weights;
     if (map) {
       const real = map.ground(x, z);
       const wide = Math.min(1, Math.abs(real - base) / 14) * 70;
-      let height = lerp(base - 1.1, real, smoothstep(4, 34 + wide, off));
+      // Earth slopes down from the ends of a bridge to the land it crosses
+      let height = lerp(base - 1.1, real, Math.max(free, smoothstep(4, 34 + wide, off)));
       if (ceiling < Infinity && height > ceiling) height = ceiling;
       out.height = height + fbm(x * 0.03, z * 0.03, 3, 3) * 0.9 * smoothstep(12, 60, off) * (1 - out.urban) * (real > SEA_LEVEL + 2 ? 1 : 0);
       return out;

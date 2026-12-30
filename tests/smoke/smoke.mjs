@@ -159,6 +159,9 @@ check('shows every camera in every weather', async (page) => {
 check('drives through a city and back', async (page) => {
   await page.goto(`${HOME}?debug`);
   await unlock(page);
+  await page.keyboard.press('Tab');
+  await page.locator('[data-set-road="COAST"]').first().click();
+  assert.equal(await game(page, 'g => g.view.route.map === null && g.economy.settings.road'), 'COAST');
   const zones = await game(page, `(g) => {
     const { drive } = g;
     const { player, traffic } = drive;
@@ -181,6 +184,45 @@ check('drives through a city and back', async (page) => {
     return [...seen];
   }`);
   assert.ok(zones.includes('city'), zones.join());
+});
+
+check('drives the real D-100 from end to end', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  await page.keyboard.press('Tab');
+  await page.locator('[data-set-traffic="3"]').first().click();
+  const busy = await game(page, `(g) => {
+    const { drive } = g;
+    let most = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      drive.step(1 / 60);
+      most = Math.max(most, drive.traffic.vehicles.length);
+    }
+    return most;
+  }`);
+  assert.ok(busy > 30, `${busy} cars in the rush hour`);
+  const seen = await game(page, `(g) => {
+    const { drive, view } = g;
+    const { player, traffic } = drive;
+    const { map } = view.route;
+    const blocks = [];
+    for (let part = 0; part < 12; part++) {
+      view.route.startS = (map.endS - 2000) * part / 11;
+      g.restartDrive();
+      for (let i = 0; i < 60 * 8; i++) {
+        traffic.vehicles.length = 0;
+        player.d = 1.85;
+        player.yawRel = 0;
+        drive.input.throttle = 1;
+        drive.step(1 / 60);
+        if (i % 60 === 0) g._redraw();
+      }
+      if (!Number.isFinite(player.s) || player.crashed) throw new Error('lost at ' + player.s);
+      blocks.push(view.world.blocks.size);
+    }
+    return blocks;
+  }`);
+  assert.ok(Math.min(...seen) > 4, `houses along the road: ${seen}`);
 });
 
 check('pauses when left, holds no keys, and remembers settings', async (page) => {
