@@ -47,7 +47,7 @@ export const LOOKS: readonly Look[] = [
     zenith: [0.07, 0.2, 0.6], horizon: [0.56, 0.78, 1.02], glow: [0.95, 0.88, 0.74], glowAmount: 0.35, skyFall: 3.4,
     ground: [0.36, 0.34, 0.25], ambient: 1.5,
     sight: 5200, mist: 0.25, haze: [0.07, 0.05, 0],
-    cloudCover: 0.33, cloudDensity: 1.35, cloudLight: [3, 2.8, 2.55], cloudShade: [0.72, 0.86, 1.1], stars: 0,
+    cloudCover: 0.27, cloudDensity: 1.35, cloudLight: [3, 2.8, 2.55], cloudShade: [0.72, 0.86, 1.1], stars: 0,
     exposure: 0.62, saturation: 1.1, contrast: 1.06, bloom: 0.35
   },
   {

@@ -12,17 +12,19 @@ export interface AirDetail {
   soft: boolean;
 }
 
-/** What each level of graphics quality draws. Every level has textures on all materials, bloom and light in the air. */
+/** What each level of graphics quality draws. Every level has textures on all materials, shadows, live clouds, bloom, motion blur and light in the air. */
 export interface Tier {
   name: string;
   pixelRatio: number;
   shadowSize: number;
-  shadowDistance: number;
+  /** How far from the eye each shadow map reaches, in metres. The more maps, the more work. */
+  shadowReach: readonly number[];
   ambientOcclusion: 'off' | 'half' | 'full';
   antialias: 'off' | 'fast' | 'smaa';
   bloomLevels: number;
   air: AirDetail;
-  motionBlur: boolean;
+  /** How many samples the blur of speed takes. */
+  motionBlur: number;
   roadReflections: boolean;
   surfaceSize: number;
   cloudWidth: number;
@@ -39,27 +41,27 @@ export interface Tier {
 
 export const TIERS = {
   ULTRA: {
-    name: 'Ultra', pixelRatio: 2, shadowSize: 4096, shadowDistance: 260, ambientOcclusion: 'full', antialias: 'smaa', bloomLevels: 8,
+    name: 'Ultra', pixelRatio: 2, shadowSize: 4096, shadowReach: [28, 130, 700], ambientOcclusion: 'full', antialias: 'smaa', bloomLevels: 8,
     air: { scale: 0.5, shadows: true, sunSteps: 40, beamSteps: 16, lampSteps: 6, cars: 6, soft: true },
-    motionBlur: true, roadReflections: true, surfaceSize: 1024, cloudWidth: 4096, cloudSteps: 64, viewDistance: 1700,
+    motionBlur: 15, roadReflections: true, surfaceSize: 1024, cloudWidth: 4096, cloudSteps: 64, viewDistance: 1700,
     terrainDetail: 1.15, trees: 1, treeDistance: 1100, grass: 26000, lamps: 10, rain: 9000, mirrorEvery: 1
   },
   HIGH: {
-    name: 'High', pixelRatio: 1.5, shadowSize: 2048, shadowDistance: 220, ambientOcclusion: 'half', antialias: 'smaa', bloomLevels: 7,
+    name: 'High', pixelRatio: 1.5, shadowSize: 2048, shadowReach: [26, 110, 560], ambientOcclusion: 'half', antialias: 'smaa', bloomLevels: 7,
     air: { scale: 0.5, shadows: true, sunSteps: 24, beamSteps: 12, lampSteps: 5, cars: 6, soft: true },
-    motionBlur: true, roadReflections: true, surfaceSize: 1024, cloudWidth: 3072, cloudSteps: 48, viewDistance: 1500,
+    motionBlur: 11, roadReflections: true, surfaceSize: 1024, cloudWidth: 3072, cloudSteps: 48, viewDistance: 1500,
     terrainDetail: 1, trees: 0.8, treeDistance: 850, grass: 14000, lamps: 8, rain: 7000, mirrorEvery: 2
   },
   MEDIUM: {
-    name: 'Medium', pixelRatio: 1, shadowSize: 1536, shadowDistance: 160, ambientOcclusion: 'off', antialias: 'fast', bloomLevels: 6,
+    name: 'Medium', pixelRatio: 1, shadowSize: 1536, shadowReach: [30, 190], ambientOcclusion: 'off', antialias: 'fast', bloomLevels: 6,
     air: { scale: 0.4, shadows: true, sunSteps: 14, beamSteps: 10, lampSteps: 4, cars: 4, soft: true },
-    motionBlur: false, roadReflections: false, surfaceSize: 512, cloudWidth: 2048, cloudSteps: 36, viewDistance: 1200,
+    motionBlur: 7, roadReflections: false, surfaceSize: 512, cloudWidth: 2048, cloudSteps: 36, viewDistance: 1200,
     terrainDetail: 0.85, trees: 0.55, treeDistance: 600, grass: 4000, lamps: 6, rain: 4500, mirrorEvery: 2
   },
   LOW: {
-    name: 'Low', pixelRatio: 0.75, shadowSize: 0, shadowDistance: 0, ambientOcclusion: 'off', antialias: 'off', bloomLevels: 5,
+    name: 'Low', pixelRatio: 0.75, shadowSize: 1024, shadowReach: [75], ambientOcclusion: 'off', antialias: 'off', bloomLevels: 5,
     air: { scale: 0.34, shadows: false, sunSteps: 10, beamSteps: 8, lampSteps: 3, cars: 2, soft: false },
-    motionBlur: false, roadReflections: false, surfaceSize: 256, cloudWidth: 1024, cloudSteps: 20, viewDistance: 800,
+    motionBlur: 5, roadReflections: false, surfaceSize: 256, cloudWidth: 1024, cloudSteps: 20, viewDistance: 800,
     terrainDetail: 0.6, trees: 0.3, treeDistance: 380, grass: 0, lamps: 4, rain: 2200, mirrorEvery: 3
   }
 } satisfies Record<string, Tier>;

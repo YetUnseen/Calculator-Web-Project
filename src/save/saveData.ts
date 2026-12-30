@@ -37,6 +37,9 @@ export interface Settings {
   road: RoadChoice;
   /** Which place on the D-100 a drive starts from. */
   start: number;
+  /** See `TRAFFIC_LEVELS`. */
+  traffic: number;
+  motionBlur: boolean;
   muted: boolean;
   bindings: Bindings;
 }
@@ -82,6 +85,8 @@ function makeDefaultSettings(): Settings {
     quality: 'AUTO',
     road: 'D100',
     start: 0,
+    traffic: 1,
+    motionBlur: true,
     muted: false,
     bindings: { ...DEFAULT_BINDINGS }
   };
@@ -153,6 +158,8 @@ function sanitizeSettings(raw: unknown): Settings {
     quality: oneOf(raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
+    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
+    motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
     bindings
   };

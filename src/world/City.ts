@@ -58,17 +58,53 @@ varying vec3 vAt, vFace, vEye; varying vec4 vWall; varying vec3 vSize; varying v
 vec3 gGlow; float gRough, gMetal; vec2 gTilt, gBump, gAt;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-// What can be seen through a window: a plain room, a little different each time
-vec3 room(vec2 inPane, vec3 eye, float depth, vec2 size, float id, float lamp){
+// What stands on an upright pane inside a room, seen at p (metres from the lower left corner of the room)
+vec4 thing(vec2 p, vec2 at, vec2 half2, vec3 c){ vec2 q=abs(p-at)-half2; return vec4(c,step(max(q.x,q.y),0.)); }
+vec3 dye(float n){ return .5+.42*cos(6.2831*(n+vec3(0.,.33,.62))); }
+/**
+ * What can be seen through a window. The view ray is followed into a box behind the pane until it meets a wall,
+ * the floor, the ceiling or some of the furniture. kind: 0 a home, 1 an office, 2 a shop.
+ */
+vec3 room(vec2 inPane, vec3 eye, float depth, vec2 size, float id, float lamp, float kind){
   vec3 dir=vec3(eye.x,eye.y,max(-eye.z,.05)); vec3 p=vec3(inPane*size,0.);
-  vec3 t=vec3((dir.x>0.?size.x-p.x:-p.x)/(abs(dir.x)<1e-4?1e-4:dir.x),(dir.y>0.?size.y-p.y:-p.y)/(abs(dir.y)<1e-4?1e-4:dir.y),depth/dir.z);
-  float n=min(t.x,min(t.y,t.z)); vec3 hit=p+dir*n;
-  vec3 wall=mix(vec3(.62,.58,.52),vec3(.4,.46,.52),h11(id*7.1));
-  vec3 c=wall;
-  if(n==t.y) c=dir.y>0.?vec3(.78):vec3(.24,.2,.17);
-  else if(n==t.z){ c=wall*.8; float shelf=step(.55,h11(id*3.3)); c=mix(c,vec3(.17,.14,.12),shelf*step(hit.y,size.y*.45)*step(fract(hit.x*1.7),.8)); }
-  float fall=1.-.62*clamp(hit.z/depth,0.,1.);
-  return c*fall*mix(.07,1.,lamp);
+  // The room is wider than the window, and its floor lies below the sill
+  vec3 big=kind>1.5?vec3(size.x,size.y,depth):vec3(size.x*1.5+1.2,2.75,depth); p.xy+=kind>1.5?vec2(0.):vec2((big.x-size.x)*(.25+.5*h11(id*2.3)),min(.95,big.y-size.y*.98));
+  vec3 inv=1./vec3(abs(dir.x)<1e-4?1e-4:dir.x,abs(dir.y)<1e-4?1e-4:dir.y,dir.z);
+  vec3 t=vec3((dir.x>0.?big.x-p.x:-p.x)*inv.x,(dir.y>0.?big.y-p.y:-p.y)*inv.y,(big.z-p.z)*inv.z);
+  float n=min(t.x,min(t.y,t.z)); vec3 hit=p+dir*n; float a=h11(id*7.1), e=h11(id*3.7), g=h11(id*11.9);
+  vec3 wall=kind>1.5?vec3(.72,.7,.66):kind>.5?vec3(.62,.64,.64):mix(mix(vec3(.72,.64,.52),vec3(.5,.58,.6),a),vec3(.66,.5,.44),step(.8,e));
+  vec3 c=wall; float bright=0.;
+  if(n==t.y){
+    if(dir.y>0.){ c=vec3(.74); vec2 q=kind>.5?abs(fract(hit.xz/vec2(2.4,1.6))-.5)-vec2(.36,.1):abs(hit.xz-big.xz*.5)-.24; bright=smoothstep(.02,-.02,max(q.x,q.y))*2.4; }
+    else c=kind>.5?vec3(.34,.34,.35):mix(vec3(.33,.2,.11),vec3(.4,.37,.33),step(.6,g))*(.85+.15*step(.08,fract(hit.x*5.)));
+    if(dir.y<0.&&kind<.5){ vec2 q=abs(hit.xz-big.xz*vec2(.5,.55))-big.xz*.27; c=mix(c,dye(g)*.42,step(max(q.x,q.y),0.)); }
+  } else if(n==t.z){
+    if(kind>1.5){
+      // Shelves full of goods
+      vec2 q=hit.xy/vec2(.36,.52); vec2 cell=floor(q), f=fract(q); float full=step(h21(cell+id),.86)*step(f.y,.35+.5*h21(cell*1.3+id))*step(.08,f.x)*step(f.x,.92)*step(hit.y,big.y*.72);
+      vec3 goods=dye(h21(cell+id*5.)*.35+id); goods=mix(vec3(dot(goods,vec3(.33))),goods,.55)*(.35+.6*h21(cell*2.1+id)); c=mix(wall*.5,goods,full); c=mix(c,vec3(.3,.27,.24),step(.9,f.y));
+    } else {
+      vec4 k=thing(hit.xy,vec2(big.x*(.2+.6*e),1.),vec2(.45,1.05),mix(vec3(.42,.27,.15),vec3(.78),step(.5,g))); c=mix(c,k.rgb,k.a); // a door
+      k=thing(hit.xy,vec2(big.x*fract(.72+.6*e),1.62),vec2(.42,.3),dye(a)*.6); c=mix(c,k.rgb,k.a*step(.35,g)); // a picture
+    }
+  } else c*=.86;
+  // Furniture on two upright panes at different depths
+  for(int i=0;i<2;i++){
+    float z=depth*(i==0?.78:.46), at=(z-p.z)*inv.z; if(at>=n) continue;
+    vec2 q=p.xy+dir.xy*at; float r=h11(id*5.3+float(i)*2.7); vec4 k=vec4(0.);
+    if(kind>1.5) k=i==0?vec4(0.):thing(q,vec2(big.x*(.25+.5*r),.5),vec2(big.x*.2,.5),mix(vec3(.6,.56,.5),dye(r)*.6,.5));
+    else if(kind>.5){ float bay=fract(q.x/1.9); k=thing(vec2(bay*1.9,q.y),vec2(.95,.72),vec2(.8,.04),vec3(.5,.42,.33)); vec4 s=thing(vec2(bay*1.9,q.y),vec2(.95,1.02),vec2(.3,.19),vec3(.05,.08,.12)); k=mix(k,s,s.a); }
+    else if(i==0){ k=thing(q,vec2(big.x*(.3+.4*r),.42),vec2(1.,.42),dye(r+.1)*.45); vec4 s=thing(q,vec2(big.x*(.3+.4*r),.66),vec2(.86,.2),dye(r+.1)*.55); k=mix(k,s,s.a); }
+    else {
+      k=thing(q,vec2(big.x*(.2+.6*r),.62),vec2(.5,.04),vec3(.3,.19,.1)); float x=q.x-big.x*(.2+.6*r); vec4 s=thing(vec2(abs(x),q.y),vec2(.42,.3),vec2(.03,.3),vec3(.24,.15,.08)); k=mix(k,s,s.a);
+      // Now and then a plant by the window
+      vec2 v=q-vec2(big.x*(.85-.7*r),1.15); float leaf=step(length(v*vec2(1.,.75)),.3+.09*sin(atan(v.y,v.x)*9.))*step(.6,g); k=mix(k,vec4(.09,.2,.07,1.),leaf);
+    }
+    if(k.a>.5){ c=k.rgb; hit=vec3(q,z); n=at; bright=0.; }
+  }
+  // Daylight fades towards the back; lamps light all of it
+  float day=(1.-uNight)*(.95*exp(-hit.z*(kind>1.5?.22:.38))+.08), corner=.72+.28*smoothstep(0.,.5,min(min(hit.x,big.x-hit.x),min(hit.y,big.y-hit.y)));
+  return c*corner*(day*.62+lamp*(1.-.3*hit.z/depth))+bright*lamp;
 }`;
 
 /** Walls of windows, with rooms behind them. */
@@ -136,7 +172,7 @@ export function facadeMaterial() {
           float near2=1.-blur; float hue=h11(seed*71.);
           if(balcony){
             float rail=step(f.y,.3)*step(.02,f.y); vec3 front=hue<.4?paint*1.12:hue<.7?vec3(.62,.63,.62):paint*vec3(.62,.6,.58);
-            float bars=hue<.4?1.:.55+.45*step(.5,fract(f.x*bay.x*7.)); wall=mix(wall,front*mix(1.,bars,near2),rail*.9);
+            float bars=hue<.4?1.:mix(.78,.55+.45*step(.5,fract(f.x*bay.x*7.)),smoothstep(60.,25.,dist)); wall=mix(wall,front*mix(1.,bars,near2),rail*.9);
             wall*=1.-.45*smoothstep(.86,.9,f.y)*step(f.y,.985)*near2;
           } else {
             // White frames, and air conditioners under some windows
@@ -156,15 +192,22 @@ export function facadeMaterial() {
         vec3 warm=mix(vec3(1.,.66,.34),vec3(.78,.9,1.),step(.68,h11(cellId*51.+seed)));
         vec3 inside=vec3(.05,.055,.06);
         if(dist<170.){
-          vec2 q=clamp((f-open.xy)/span,0.,1.); inside=room(q,e,street?6.:4.2,span*bay,cellId+seed,mix(.25,lampOn,uNight));
-          float blind=step(.62,h11(cellId*17.))*step(1.-h11(cellId*29.)*.7,q.y)*(street?0.:1.); inside=mix(inside,vec3(.62,.6,.55)*mix(.3,.8,lampOn*uNight),blind);
-        } else inside=mix(vec3(.05,.055,.06),vec3(.42,.4,.37),lampOn*uNight);
+          vec2 q=clamp((f-open.xy)/span,0.,1.); inside=room(q,e,street?7.:kind<.5||(kind>2.5&&kind<3.5)?6.5:4.4,span*bay,cellId+seed,lampOn*mix(street?.55:.22,1.,uNight),street?2.:kind<.5||(kind>2.5&&kind<3.5)?1.:0.);
+          float has=h11(cellId*17.), low=h11(cellId*29.);
+          if(!street&&has>.45){
+            // Blinds from above, or curtains from the sides
+            float cloth=has>.78?step(1.-low*.7,q.y):step(.5-(.1+low*.2),abs(q.x-.5)); vec3 dyed=mix(vec3(.66,.63,.56),mix(vec3(.7),dye(low),.35),step(.6,h11(cellId*41.)));
+            float folds=has>.78?.86+.14*sin(q.y*bay.y*42.):.82+.18*sin(q.x*bay.x*34.);
+            inside=mix(inside,dyed*folds*mix(.42,.8,max(lampOn*uNight,.35*(1.-uNight))),cloth);
+          }
+          inside=mix(inside,mix(vec3(.13,.13,.125),vec3(.42,.4,.37),lampOn*uNight),smoothstep(120.,170.,dist));
+        } else inside=mix(vec3(.13,.13,.125)*(1.-uNight*.6),vec3(.42,.4,.37),lampOn*uNight);
         vec3 tint=kind<.5?paint*1.5:vec3(.8,.9,.92);
-        gGlow=inside*warm*tint*lampOn*uNight*(street?2.6:1.5)*pane*(.5+cellId);
+        gGlow=inside*warm*tint*lampOn*uNight*(street?1.5:1.4)*pane*(.5+cellId);
         // A strip of light over the shops
         if(street) gGlow+=warm*smoothstep(.03,0.,abs(f.y-.79))*uNight*1.6;
         float frame=(1.-smoothstep(0.,.02,min(min(f.x-open.x,open.z-f.x)*bay.x,min(f.y-open.y,open.w-f.y)*bay.y)-.06))*pane*(1.-blur);
-        vec3 glassy=mix(inside*.55*(1.-uNight),kind<.5?paint*.16:vec3(.02,.026,.03),kind<.5?.72:.45);
+        vec3 glassy=mix(inside*(1.-uNight),kind<.5?paint*.2:vec3(.02,.026,.03),kind<.5?(street?.12:.55):street?.08:.2);
         gBump=slope(k)*(1.-pane)*near*(kind<.5||street?.3:1.); gOpen=mix(1.,kf.x,(1.-pane)*near);
         diffuseColor.rgb=mix(wall,mix(glassy,vec3(.05),frame),pane);
         gRough=mix(gRough,mix(.07,.4,frame),pane); gMetal=mix(gMetal,0.,pane);

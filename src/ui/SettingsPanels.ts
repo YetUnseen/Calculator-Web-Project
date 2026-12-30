@@ -14,7 +14,7 @@ const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number)
   fov: { scale: 1, text: (v) => `${v}°` }
 };
 
-export type Toggle = 'gauges' | 'units' | 'mirror' | 'mute' | 'quality';
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'mute' | 'quality' | 'blur';
 
 /** What each control does. */
 export interface SettingsActions {
@@ -23,6 +23,7 @@ export interface SettingsActions {
   setWeather(index: number): void;
   /** The places on the D-100 that a drive can start from. */
   readonly places: readonly string[];
+  setTraffic(level: number): void;
   setRoad(road: RoadChoice): void;
   setStart(place: number): void;
   setAssist(mode: AssistMode): void;
@@ -36,6 +37,7 @@ export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
   weather: number;
+  traffic: number;
   road: RoadChoice;
   start: number;
   assist: SpeedAssist;
@@ -43,6 +45,7 @@ export interface SettingsState {
   analog: boolean;
   mirror: boolean;
   muted: boolean;
+  motionBlur: boolean;
   quality: string;
   seat: SeatConfig;
 }
@@ -64,6 +67,7 @@ export class SettingsPanels {
     choose('data-set-camera', (value) => actions.setCamera(Number(value)));
     choose('data-set-trans', (value) => actions.setTransmission(value as TransmissionMode));
     choose('data-set-weather', (value) => actions.setWeather(Number(value)));
+    choose('data-set-traffic', (value) => actions.setTraffic(Number(value)));
     choose('data-set-road', (value) => actions.setRoad(value as RoadChoice));
     for (const list of all<HTMLSelectElement>('[data-start]')) {
       list.append(...actions.places.map((name, i) => new Option(name, String(i))));
@@ -94,10 +98,11 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, weather, road, start, assist, metric, analog, mirror, muted, quality, seat }: SettingsState) {
+  sync({ camera, transmission, weather, traffic, road, start, assist, metric, analog, mirror, muted, motionBlur, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-weather', weather);
+    this.mark('data-set-traffic', traffic);
     this.mark('data-set-road', road);
     for (const list of all<HTMLSelectElement>('[data-start]')) {
       list.value = String(start);
@@ -111,6 +116,7 @@ export class SettingsPanels {
       units: speedUnit(metric),
       mirror: mirror ? 'On' : 'Off',
       mute: muted ? 'Off' : 'On',
+      blur: motionBlur ? 'On' : 'Off',
       quality
     };
     for (const button of all('[data-toggle]')) {

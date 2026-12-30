@@ -17,7 +17,8 @@ const options = {
 };
 
 // The map of the real road travels as text in a script of its own, because a page opened from disk may not read files
-writeFileSync('dist/d100.js', `window.HIGHWAY_D100="${readFileSync('data/d100.bin').toString('base64')}";\n`);
+const packed = ['d100', 'streets'].map((name) => readFileSync(`data/${name}.bin`).toString('base64'));
+writeFileSync('dist/d100.js', `window.HIGHWAY_D100=${JSON.stringify(packed)};\n`);
 
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });

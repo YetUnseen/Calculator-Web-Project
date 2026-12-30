@@ -1,3 +1,4 @@
+import { flowAt, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
@@ -67,6 +68,10 @@ export class Drive {
   lastFine: number;
   _radarBeepPause: number;
   _lastRadarSlot: number;
+  /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
+  trafficLevel = 1;
+  readonly flow: Flow = { load: 1, pace: 1 };
+  _flowSeed = 0;
   _nextPlace: number;
   _atEnd: boolean;
   _blindSpotPause: number;
@@ -142,6 +147,7 @@ export class Drive {
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
     this._lastRadarSlot = -1;
+    this._flowSeed = Math.random();
     this._nextPlace = this.route.map?.nextPlace(this.player.s) ?? 0;
     this._atEnd = false;
     this._radarBeepPause = 0;
@@ -296,7 +302,9 @@ export class Drive {
 
     const { city } = this.zone;
     const payMult = weather.weatherMult * (city ? city.cashMult : 1);
-    traffic.targetCount = Math.round(clamp(25 + Math.max(0, player.speedKmh - 140) / 28, 25, 30));
+    const { load, pace } = flowAt(player.s, this.trafficLevel, this._flowSeed, this.route.map, this.flow);
+    traffic.targetCount = Math.round(clamp((25 + clamp((player.speedKmh - 140) / 28, 0, 5)) * load, 6, 54));
+    traffic.pace = pace;
 
     const stepInput = this._stepInput;
     stepInput.throttle = input.throttle;

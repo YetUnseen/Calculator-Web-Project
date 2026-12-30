@@ -324,7 +324,7 @@ export class Forest {
       const { biome, offRoad, height, urban } = ground;
       if (offRoad < 11 || height < SEA_LEVEL + 2 || (!land.map && urban > 0.05 && offRoad < 130)) continue;
       if (land.map && (chance > land.map.trees(x, z) * 0.9 + 0.035 || land.map.occupied(x, z, ground.s, 1.2))) continue;
-      if (land.map && ground.d > -50 && ground.d < 34 && ((ground.d > -36 && ground.d < 20 && land.map.bridgeAt(ground.s)) || land.map.sideRoad(ground.s, ground.d > 0 ? 1 : -1))) continue;
+      if (land.map && ((ground.d > -36 && ground.d < 20 && land.map.bridgeAt(ground.s)) || land.map.onStreet(x, z, ground.s, 1.6))) continue;
       let kind = 0;
       for (let b = 1, r = random() - biome[0]; b < 4 && r > 0; b++) {
         kind = b;
@@ -504,7 +504,7 @@ export class Forest {
       strand.path.point(s, d, 0, p);
       this.land.ground(p.x, p.z, samples, 0, this.ground);
       const { biome, height, offRoad } = this.ground;
-      if (offRoad < 1) continue;
+      if (offRoad < 1 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;
       const verge = out1 < 3 ? -0.05 - (out1 - 0.9) * 0.129 : -0.32 - (out1 - 3) * 0.347;
       const y = Math.max(height, p.y + verge);
       const kind = biome[2] > 0.5 ? 2 : biome[1] > 0.5 ? 1 : biome[3] > 0.5 ? 3 : 0;

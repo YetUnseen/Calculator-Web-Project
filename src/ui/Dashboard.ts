@@ -121,7 +121,7 @@ export class Dashboard {
       : `${this.assistMode === 'limit' ? 'Limit' : 'Cruise'} ${toDisplaySpeed(assist.targetKmh, metric)}`;
     this.wiperMode = drive.wiperMode;
     this.weatherName = drive.weather.name;
-    if (route.map) describeD100(route.map, drive.zone, player.s, route.getCurvature(player.s), this.nav);
+    if (route.map) describeD100(route.map, drive.zone, player.s, route.getCurvature(player.s), drive.flow.pace < 0.85, this.nav);
     else describeRoute(drive.zone, route.getUpcomingExitInfo(player.s, this._exit), route.getCurvature(player.s), metric, this.nav);
   }
 }

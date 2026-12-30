@@ -292,10 +292,12 @@ export class TrafficView {
     const fresh = oncoming.length === 0;
     this.laneTail.fill(playerS + (fresh ? -60 : ONCOMING_AHEAD - 260));
     for (const car of oncoming) if (car.strand === strand) this.laneTail[car.lane] = Math.max(this.laneTail[car.lane], car.s);
-    while (oncoming.length < ONCOMING_COUNT) {
+    const { load, pace } = this.world.flow;
+    const wanted = Math.round(clamp(ONCOMING_COUNT * load, 6, 34));
+    while (oncoming.length < wanted) {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
       const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
-      const s = this.laneTail[lane] + 38 + Math.random() ** 2 * 190;
+      const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
       this.laneTail[lane] = s;
       oncoming.push({
         strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
@@ -309,7 +311,7 @@ export class TrafficView {
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : car.strand.route.map ? 0.78 : 1) * dt;
+      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
       const gone = car.s < playerS + BEHIND || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);

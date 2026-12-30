@@ -44,6 +44,29 @@ export interface Building {
   kind: BuildingKind;
 }
 
+/** A piece of a real street near the D-100. */
+export interface Street {
+  width: number;
+  /** A main street, or a ramp, rather than one between houses. */
+  main: boolean;
+  bridge: boolean;
+  /** Its middle: x and z in turn. */
+  points: Float64Array;
+}
+
+/** Real streets, packed by the same stretches as the buildings. */
+interface Streets {
+  firsts: Uint32Array;
+  width: Uint8Array;
+  kind: Uint8Array;
+  /** Where each street's points begin in the lists of steps. */
+  steps: Uint32Array;
+  x: Int16Array;
+  z: Int16Array;
+  dx: Int8Array;
+  dz: Int8Array;
+}
+
 export interface Place {
   name: string;
   s: number;
@@ -54,10 +77,6 @@ export const BLOCK_LENGTH = 144;
 /** Metres of the real sea level in the game's world. */
 export const SEA_Y = -13;
 const TOWER_HEIGHT = 62;
-/** Where the side roads run, as metres from the middle of our side. */
-export const SIDE_ROAD = { [1]: [23.6, 30.4], [-1]: [-39.4, -46.2] } as const;
-const SIDE_STEP = 24;
-const SIDE_MIN = 9;
 
 const heading = { x: 0, z: 0, y: 0, dx: 0, dz: 0, dy: 0, ddx: 0, ddz: 0 };
 
@@ -83,18 +102,19 @@ export class D100Map {
   private readonly firsts: Uint32Array;
   private readonly boxes: { x: Int16Array; z: Int16Array; turn: Uint8Array; w: Uint8Array; d: Uint8Array; h: Uint8Array; kind: Uint8Array };
   private readonly blocks = new Map<number, Building[]>();
-  private readonly rooms = new Map<number, boolean>();
 
-  constructor(packed: Uint8Array) {
+  private readonly streets: Streets | null;
+  private readonly streetBlocks = new Map<number, Street[]>();
+
+  constructor(packed: Uint8Array, packedStreets?: Uint8Array) {
+    this.streets = packedStreets ? unpackStreets(packedStreets) : null;
     const bytes = unzlibSync(packed);
     const metaLength = bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24);
     const meta = this.meta = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + metaLength))) as Meta;
     let at = 4 + metaLength;
     const take8 = (count: number) => bytes.slice(at, at += count);
-    // Low bytes first, then high bytes: they pack better that way
     const take16 = (count: number) => {
-      const out = new Int16Array(count);
-      for (let i = 0; i < count; i++) out[i] = bytes[at + i] | (bytes[at + count + i] << 8);
+      const out = planar16(bytes, at, count);
       at += count * 2;
       return out;
     };
@@ -283,14 +303,63 @@ export class D100Map {
     return out;
   }
 
+  /** What the places in a stretch are relative to: a point on the straight line between the surveyed ones. */
+  private middle(k: number): [number, number] {
+    const { meta, xs, zs } = this;
+    const at = clamp((k * BLOCK_LENGTH + BLOCK_LENGTH / 2 - meta.s0) / meta.knot, 0, meta.n - 1.001);
+    const j = Math.floor(at);
+    return [lerp(xs[j], xs[j + 1], at - j), lerp(zs[j], zs[j + 1], at - j)];
+  }
+
+  /** The streets nearest to one stretch of the road. */
+  streetsAt(k: number): Street[] {
+    let list = this.streetBlocks.get(k);
+    if (list) return list;
+    if (this.streetBlocks.size > 90) this.streetBlocks.clear();
+    this.streetBlocks.set(k, list = []);
+    const { streets, meta } = this;
+    const i = k - meta.k0;
+    if (!streets || i < 0 || i >= meta.chunks) return list;
+    const [x0, z0] = this.middle(k);
+    for (let n = streets.firsts[i]; n < streets.firsts[i + 1]; n++) {
+      const from = streets.steps[n], count = streets.steps[n + 1] - from + 1;
+      const points = new Float64Array(count * 2);
+      let x = streets.x[n], z = streets.z[n];
+      for (let p = 0; p < count; p++) {
+        points[p * 2] = x0 + x / 2;
+        points[p * 2 + 1] = z0 + z / 2;
+        x += streets.dx[from + p];
+        z += streets.dz[from + p];
+      }
+      list.push({ width: streets.width[n] / 4, main: (streets.kind[n] & 3) > 0, bridge: (streets.kind[n] & 4) > 0, points });
+    }
+    return list;
+  }
+
+  /** Whether a street runs here, or closer than `margin`. */
+  onStreet(x: number, z: number, nearS: number, margin: number) {
+    const k = Math.floor(nearS / BLOCK_LENGTH);
+    for (let i = k - 1; i <= k + 1; i++) {
+      for (const { points, width } of this.streetsAt(i)) {
+        const reach = width / 2 + margin;
+        for (let p = 2; p < points.length; p += 2) {
+          const ax = points[p - 2], az = points[p - 1], bx = points[p] - ax, bz = points[p + 1] - az;
+          const px = x - ax, pz = z - az;
+          if (Math.abs(px) > 64 + reach || Math.abs(pz) > 64 + reach) continue;
+          const t = clamp((px * bx + pz * bz) / (bx * bx + bz * bz || 1), 0, 1);
+          const ox = px - bx * t, oz = pz - bz * t;
+          if (ox * ox + oz * oz < reach * reach) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private read(k: number): Building[] {
     const { boxes, firsts, meta } = this;
     const i = k - meta.k0;
     if (i < 0 || i >= meta.chunks) return [];
-    // Places are kept relative to the straight line between the surveyed points
-    const at = clamp((k * BLOCK_LENGTH + BLOCK_LENGTH / 2 - meta.s0) / meta.knot, 0, meta.n - 1.001);
-    const j = Math.floor(at);
-    const x = lerp(this.xs[j], this.xs[j + 1], at - j), z = lerp(this.zs[j], this.zs[j + 1], at - j);
+    const [x, z] = this.middle(k);
     const size = (byte: number) => (byte / 12.75) ** 2;
     const out: Building[] = [];
     for (let b = firsts[i]; b < firsts[i + 1]; b++) {
@@ -302,44 +371,6 @@ export class D100Map {
       });
     }
     return out;
-  }
-
-  /** Whether a side road runs along the D-100 here, on its right (1) or left (-1). There is one wherever the town leaves room. */
-  sideRoad(s: number, side: 1 | -1): boolean {
-    const k = Math.floor(s / SIDE_STEP);
-    // Short pieces would lead from nowhere to nowhere
-    let run = 1;
-    if (!this.sideRoom(k, side)) return false;
-    for (let i = k + 1; run < SIDE_MIN && this.sideRoom(i, side); i++) run++;
-    for (let i = k - 1; run < SIDE_MIN && this.sideRoom(i, side); i--) run++;
-    return run >= SIDE_MIN;
-  }
-
-  private sideRoom(k: number, side: 1 | -1): boolean {
-    const key = k * side + (side < 0 ? -0.5 : 0);
-    let room = this.rooms.get(key);
-    if (room === undefined) {
-      if (this.rooms.size > 4000) this.rooms.clear();
-      this.rooms.set(key, room = this.findRoom((k + 0.5) * SIDE_STEP, side));
-    }
-    return room;
-  }
-
-  private findRoom(s: number, side: 1 | -1) {
-    if (this.bridgeAt(s) || this.bridgeAt(s - 40) || this.bridgeAt(s + 40) || this.tunnelAt(s - 40) || this.tunnelAt(s + 40)) return false;
-    if (this.meta.over.some(([at, , width]) => width >= 5 && Math.abs(at - s) < width / 2 + 26)) return false;
-    const { x, z } = this.curve(s);
-    const h = this.heading(s);
-    const [from, to] = SIDE_ROAD[side];
-    let built = 0;
-    for (const d of [from, (from + to) / 2, to]) {
-      for (const along of [-SIDE_STEP / 3, SIDE_STEP / 3]) {
-        const px = x + Math.cos(h) * d + Math.sin(h) * along, pz = z + Math.sin(h) * d - Math.cos(h) * along;
-        if (this.occupied(px, pz, s, 1.6) || this.ground(px, pz) < SEA_Y + 1.5) return false;
-        built += this.built(px + Math.cos(h) * side * 14, pz + Math.sin(h) * side * 14);
-      }
-    }
-    return built / 6 > 0.28;
   }
 
   /** Whether a building stands here, or closer than `margin`. */
@@ -362,13 +393,40 @@ const half = (value: number) => value / 2;
 const high = (value: number) => (value >> 4) / 15;
 const low = (value: number) => (value & 15) / 15;
 
+/** Numbers of two bytes, all low bytes first and then all high bytes: they pack better that way. */
+function planar16(bytes: Uint8Array, at: number, count: number) {
+  const out = new Int16Array(count);
+  for (let i = 0; i < count; i++) out[i] = bytes[at + i] | (bytes[at + count + i] << 8);
+  return out;
+}
+
+function unpackStreets(packed: Uint8Array): Streets {
+  const bytes = unzlibSync(packed);
+  const [chunks, count, steps] = new Uint32Array(bytes.slice(0, 12).buffer);
+  let at = 12;
+  const take8 = (length: number) => bytes.slice(at, at += length);
+  const take16 = (length: number) => planar16(bytes, (at += length * 2) - length * 2, length);
+  const sums = (list: ArrayLike<number>, less: number) => {
+    const out = new Uint32Array(list.length + 1);
+    for (let i = 0; i < list.length; i++) out[i + 1] = out[i] + list[i] - less;
+    return out;
+  };
+  const firsts = sums(take16(chunks), 0);
+  const width = take8(count), kind = take8(count), starts = sums(take8(count), 1);
+  const x = take16(count), z = take16(count);
+  return { firsts, width, kind, steps: starts, x, z, dx: new Int8Array(take8(steps).buffer), dz: new Int8Array(take8(steps).buffer) };
+}
+
 /** Unpacks the map from the script it travels in, if there is one. */
 export function readD100(): D100Map | null {
-  const text = (globalThis as { HIGHWAY_D100?: string }).HIGHWAY_D100;
-  if (!text) return null;
-  const raw = atob(text);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  delete (globalThis as { HIGHWAY_D100?: string }).HIGHWAY_D100;
-  return new D100Map(bytes);
+  const scope = globalThis as { HIGHWAY_D100?: [string, string] };
+  if (!scope.HIGHWAY_D100) return null;
+  const [map, streets] = scope.HIGHWAY_D100.map((text) => {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  });
+  delete scope.HIGHWAY_D100;
+  return new D100Map(map, streets);
 }

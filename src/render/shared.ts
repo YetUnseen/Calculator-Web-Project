@@ -1,10 +1,15 @@
 import {
-  Color, Matrix4, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms
+  Color, Matrix4, ShaderChunk, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms
 } from 'three';
 import { FOG_GLSL, SKY_GLSL } from './glsl';
 import { SURFACE_GLSL } from './surfaceNames';
 
 export const MAX_LAMPS = 10;
+
+// The sun's light passes the clouds before it gets anywhere
+ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
+  /(getSunShadow\([^;]*;\s*#endif)/, '$1\n#ifdef CLOUD_SHADE\n directLight.color*=cloudShade(vWorld);\n#endif\n'
+);
 
 /** Uniforms that every material in the world shares. */
 export const shared = {
@@ -35,6 +40,9 @@ export const shared = {
   uLastFrame: { value: null as Texture | null },
   uLastMatrix: { value: new Matrix4() },
   uReflect: { value: 0 },
+  /** How much sunlight the clouds let through, and how to find a place in the picture of it: shift, 1/size, strength. */
+  tCloudShade: { value: null as Texture | null },
+  uCloudShade: { value: new Vector4(0, 0, 0, 0) },
   /** Every material's textures, see `surfaceNames.ts`. */
   tSurf: { value: null as Texture | null },
   /** Slow variation in four channels, to break up repetition. */
@@ -140,6 +148,13 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
         uniform vec4 uLamps[${MAX_LAMPS}];
         uniform int uLampCount;
         ${SKY_GLSL}${FOG_GLSL}${SURFACE_GLSL}
+        #define CLOUD_SHADE
+        uniform sampler2D tCloudShade; uniform vec4 uCloudShade;
+        float cloudShade(vec3 p){
+          if(uCloudShade.w<=0.) return 1.;
+          vec2 at=(p.xz+uCloudShade.xy)*uCloudShade.z;
+          return mix(1.,texture2D(tCloudShade,at+.5).r,uCloudShade.w*smoothstep(.5,.4,max(abs(at.x),abs(at.y))));
+        }
         /** How open a place is to the sky, from 0 in a deep gap to 1. */
         float gOpen=1.;
         /** How brightly a place shines by itself. It travels in the picture's alpha, above 1, and is what the bloom grows from. */

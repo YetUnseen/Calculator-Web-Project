@@ -7,7 +7,7 @@ import {
   Vector4, WebGLRenderTarget, type Texture, type WebGLRenderer
 } from 'three';
 import { N8AOPostPass } from 'n8ao';
-import type { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import type { Sun } from './SunShadows';
 import type { Look } from '../world/looks';
 import { AirEffect } from './Air';
 import { shared } from './shared';
@@ -66,7 +66,7 @@ class SpeedBlurEffect extends Effect {
   readonly boxes = Array.from({ length: MAX_BOXES }, () => new Matrix4());
   readonly halves = Array.from({ length: MAX_BOXES }, () => new Vector3());
 
-  constructor() {
+  constructor(samples: number) {
     super('SpeedBlurEffect', /* glsl */`
       uniform mat4 uToWorld, uBefore; uniform mat4 uBoxes[${MAX_BOXES}]; uniform vec3 uHalves[${MAX_BOXES}];
       uniform float uAmount; uniform int uBoxCount;
@@ -80,13 +80,14 @@ class SpeedBlurEffect extends Effect {
         }
         vec4 was=uBefore*vec4(world.xyz,1.);
         vec2 move=(uv-(was.xy/was.w*.5+.5))*uAmount;
-        float size=length(move*vec2(aspect,1.)); move*=min(1.,.05/max(size,1e-5));
+        float size=length(move*vec2(aspect,1.)); move*=min(1.,.07/max(size,1e-5));
         if(size<.0008){ outputColor=inputColor; return; }
         float jitter=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5;
         vec4 sum=vec4(0.); float weight=0.;
-        for(int i=0;i<9;i++){
-          float t=(float(i)+jitter)/8.-.5; vec2 at=uv+move*t;
-          float w=1.; sum+=min(texture2D(inputBuffer,at),vec4(24.,24.,24.,41.))*w; weight+=w;
+        for(int i=0;i<${samples};i++){
+          float t=(float(i)+.5+jitter)/${samples}.-.5; vec2 at=uv+move*t;
+          // The middle counts most, which leaves a hint of the sharp picture as a real shutter does
+          float w=1.-abs(t)*.9; sum+=min(texture2D(inputBuffer,at),vec4(24.,24.,24.,41.))*w; weight+=w;
         }
         outputColor=sum/weight;
       }`, {
@@ -175,7 +176,7 @@ export class Post {
   private fresh = true;
   private bloomLevel = 0.5;
 
-  constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: SunLight | null) {}
+  constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: Sun | null) {}
 
   /** Puts the passes together for a quality level. */
   rebuild(tier: Tier, width: number, height: number) {
@@ -200,8 +201,8 @@ export class Post {
       (pass as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
       composer.addPass(pass);
     }
-    if (tier.motionBlur) {
-      this.blur = new SpeedBlurEffect();
+    if (tier.motionBlur > 0) {
+      this.blur = new SpeedBlurEffect(tier.motionBlur);
       composer.addPass(new EffectPass(camera, this.blur));
     }
     const effects: Effect[] = [this.air = new AirEffect(tier.air)];
@@ -234,7 +235,7 @@ export class Post {
   }
 
   /** Draws another scene from now on. */
-  show(scene: Scene, camera: PerspectiveCamera, sun: SunLight | null) {
+  show(scene: Scene, camera: PerspectiveCamera, sun: Sun | null) {
     this.scene = scene;
     this.camera = camera;
     this.sun = this.air.sun = sun;

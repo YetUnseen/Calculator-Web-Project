@@ -6,6 +6,7 @@ import { Gamepad } from '../input/Gamepad';
 import { Keyboard } from '../input/Keyboard';
 import { TouchControls } from '../input/TouchControls';
 import { keyName } from '../input/actions';
+import { TRAFFIC_LEVELS } from '../sim/flow';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
 import { Radio } from '../radio/Radio';
@@ -103,7 +104,7 @@ export class Game {
   constructor(private readonly onLock: () => void) {
     this.economy = new HighwayEconomy(new SaveFile(this.storage));
     const { settings } = this.economy;
-    this.drawOptions = { cameraMode: settings.camera, seat: this.economy.getSeatConfig() };
+    this.drawOptions = { cameraMode: settings.camera, seat: this.economy.getSeatConfig(), motionBlur: settings.motionBlur };
     this.view = new View(byId<HTMLCanvasElement>('game-canvas'), settings.quality);
     this.map = readD100();
     this.chooseRoad();
@@ -155,6 +156,7 @@ export class Game {
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
+    this.drive.trafficLevel = economy.settings.traffic;
     this.applyWeather(economy.settings.weather);
     view.setDrive(this.drive);
     this.dashboard = new Dashboard(this.drive, economy);
@@ -263,6 +265,12 @@ export class Game {
     this.view.route.useMap(map, map ? map.startFrom(start) : 0);
   }
 
+  private setTraffic(level: number) {
+    this.economy.changeSetting('traffic', level);
+    this.drive.trafficLevel = level;
+    this.changed(`${TRAFFIC_LEVELS[level]} traffic`);
+  }
+
   private setRoad(road: RoadChoice, start: number) {
     this.economy.changeSetting('road', road);
     this.economy.changeSetting('start', start);
@@ -338,6 +346,7 @@ export class Game {
     dashboard.update(dt);
     this.drawOptions.cameraMode = economy.settings.camera;
     this.drawOptions.seat = economy.getSeatConfig();
+    this.drawOptions.motionBlur = economy.settings.motionBlur;
     view.draw(dt, this.alpha, dashboard, this.drawOptions);
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
@@ -399,6 +408,7 @@ export class Game {
       setCamera: (index) => this.setCamera(index),
       setTransmission: (mode) => this.setTransmission(mode),
       setWeather: (index) => this.setWeather(index),
+      setTraffic: (level) => this.setTraffic(level),
       places: this.map?.places.map(({ name }) => name) ?? [],
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
@@ -832,6 +842,10 @@ export class Game {
         this.placeMirror();
         this.changed(settings.mirror ? 'Mirror on' : 'Mirror off');
         break;
+      case 'blur':
+        economy.changeSetting('motionBlur', !settings.motionBlur);
+        this.changed(settings.motionBlur ? 'Motion blur on' : 'Motion blur off');
+        break;
       case 'mute':
         economy.changeSetting('muted', !settings.muted);
         this.audio.setMuted(settings.muted);
@@ -874,6 +888,7 @@ export class Game {
       camera: settings.camera,
       transmission,
       weather: settings.weather,
+      traffic: settings.traffic,
       road: this.view.route.map ? 'D100' : 'COAST',
       start: settings.start,
       assist: drive.assist,
@@ -881,6 +896,7 @@ export class Game {
       analog,
       mirror: settings.mirror,
       muted: settings.muted,
+      motionBlur: settings.motionBlur,
       quality: view.quality.label,
       seat: economy.getSeatConfig()
     });

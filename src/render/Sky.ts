@@ -1,6 +1,6 @@
 import {
   BackSide, BufferAttribute, BufferGeometry, Color, Data3DTexture, HalfFloatType, LinearFilter, Mesh, PMREMGenerator,
-  RedFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, UnsignedByteType, Vector3, WebGLRenderTarget,
+  RedFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type Texture, type WebGLRenderer
 } from 'three';
 import type { Look } from '../world/looks';
@@ -52,27 +52,48 @@ function billowTexture() {
   return texture;
 }
 
-/** Clouds as a picture of the sky above the horizon: turn across, height up (squared, for detail near the horizon). */
-const CLOUD_FRAGMENT = /* glsl */`
+/** Where the clouds hang, in metres above the ground. */
+const CLOUD_LOW = 1350, CLOUD_HIGH = 3300;
+/** Height at which the clouds are taken to be when the picture of them is shifted. */
+const CLOUD_MIDDLE = 1800;
+/** Metres a second. */
+const WIND = [9, 5] as const;
+/** Width of the piece of land whose cloud shadows are known, and of the picture of them. */
+const SHADE_SIZE = 16000, SHADE_PIXELS = 256;
+
+const CLOUD_SHAPE = /* glsl */`
 precision highp sampler3D;
 uniform sampler3D uBillow;
-uniform vec4 uCover; // cover, density, seed, thickness
-uniform vec3 uLight, uShade;
-${SKY_GLSL}
-const float LOW=1400., HIGH=3000.;
+uniform vec4 uCover; // cover, density, seed, slow change
+uniform vec2 uFrom; // where in the clouds the eye is
+const float LOW=${CLOUD_LOW.toFixed(1)}, HIGH=${CLOUD_HIGH.toFixed(1)};
+/** How thick the cloud is at a place, from 0 to 1. Heaps with flat undersides that boil slowly. */
 float shape(vec3 p, bool fine){
   float h=(p.y-LOW)/(HIGH-LOW);
   if(h<0.||h>1.) return 0.;
-  vec3 q=p*.00011; q.xz+=uCover.z;
+  vec3 q=vec3(p.x+uFrom.x,p.y,p.z+uFrom.y)*.00011; q.xz+=uCover.z; q.y+=uCover.w;
   float big=texture(uBillow,q).r;
   float wide=texture(uBillow,q*.27+.3).r;
   float body=big*.62+wide*.6;
   float cover=mix(.86,.3,uCover.x);
-  float round=smoothstep(0.,.12,h)*(1.-smoothstep(.25,1.,h)*.55);
-  float d=(body-cover)*round*2.4-smoothstep(.5,1.,h)*.25;
-  if(fine&&d>-.25){ float f=texture(uBillow,q*5.3).r*.6+texture(uBillow,q*13.1).r*.4; d-=(1.-f)*.42; }
+  float round=smoothstep(0.,.1,h)*(1.-smoothstep(.2,1.,h)*.6);
+  float d=(body-cover)*round*2.6-smoothstep(.45,1.,h)*.25;
+  if(fine&&d>-.3){
+    float f=texture(uBillow,q*5.3+vec3(0.,uCover.w*3.,0.)).r*.52+texture(uBillow,q*12.7).r*.3+texture(uBillow,q*29.).r*.18;
+    // Billows on top, torn wisps underneath
+    d-=mix(f*.7,1.-f,smoothstep(.02,.22,h))*.46*(1.-.35*clamp(d,0.,1.));
+  }
   return clamp(d,0.,1.);
-}
+}`;
+
+/**
+ * Marches through the clouds and draws them as a picture of the sky above the horizon: turn across,
+ * height up (squared, for detail near the horizon).
+ */
+const CLOUD_FRAGMENT = /* glsl */`
+uniform vec3 uLight, uShade; uniform float uJitter;
+${SKY_GLSL}
+${CLOUD_SHAPE}
 void main(){
   float turn=vUv.x*6.2831853, up=vUv.y*vUv.y;
   float flat1=sqrt(max(1.-up*up,0.));
@@ -81,19 +102,20 @@ void main(){
   if(up>.012){
     float from=LOW/up, to=min(HIGH/up,from+9000.);
     float stride=(to-from)/float(STEPS);
-    float t=from+stride*hash12(gl_FragCoord.xy);
+    float t=from+stride*fract(hash12(gl_FragCoord.xy)+uJitter);
     float mu=dot(d,uSunDir);
-    float phase=.55+.9*pow(max(mu,0.),5.)+.6*pow(max(mu,0.),40.);
+    float phase=.55+.8*pow(max(mu,0.),5.)+1.1*pow(max(mu,0.),40.);
+    vec3 toward=normalize(uSunDir+vec3(0.,.12,0.));
     for(int i=0;i<STEPS;i++){
       vec3 p=d*t; float s=shape(p,true);
       if(s>.004){
         float shade=0.;
-        vec3 toward=normalize(uSunDir+vec3(0.,.12,0.));
-        for(int j=1;j<=LIGHT_STEPS;j++) shade+=shape(p+toward*(130.*float(j)*float(j)*.6),j<2);
+        for(int j=1;j<=LIGHT_STEPS;j++) shade+=shape(p+toward*(70.*float(j)*float(j)),j<3)*(.4+.3*float(j));
         float h=(p.y-LOW)/(HIGH-LOW);
-        float sun=exp(-shade*uCover.y*1.5)*(1.-.55*exp(-s*5.));
-        vec3 c=mix(uShade*(.55+.75*h),uLight*phase,sun);
-        float a=1.-exp(-s*stride*.0042*uCover.y);
+        // Light that has bounced around inside reaches deeper than light that comes straight through
+        float deep=shade*uCover.y; float sun=(exp(-deep*1.5)*.74+exp(-deep*.36)*.3)*(1.-.6*exp(-s*6.));
+        vec3 c=uShade*(.45+.85*h)*(1.-.35*s)+uLight*phase*sun;
+        float a=1.-exp(-s*stride*.0052*uCover.y);
         light+=through*a*c; through*=1.-a;
         if(through<.02) break;
       }
@@ -107,13 +129,31 @@ void main(){
   gl_FragColor=vec4(light,through);
 }`;
 
+/** How much sunlight the clouds let through to each place on the land below. */
+const SHADE_FRAGMENT = /* glsl */`
+uniform vec3 uSunDir;
+${CLOUD_SHAPE}
+void main(){
+  vec2 at=(vUv-.5)*${SHADE_SIZE.toFixed(1)}; vec3 sun=uSunDir; sun.y=max(sun.y,.12); float sum=0.;
+  for(int i=0;i<9;i++){ float y=mix(LOW,HIGH,(float(i)+.5)/12.); sum+=shape(vec3(at.x,0.,at.y)+sun*(y/sun.y),i<3); }
+  gl_FragColor=vec4(vec3(exp(-max(sum-.85,0.)*uCover.y*1.3)),1.);
+}`;
+
 const DOME_FRAGMENT = /* glsl */`
 varying vec3 vDir;
 uniform sampler2D uClouds, uCloudsBefore;
-uniform float uCloudMix, uDrift, uStars, uDisc, uTime, uCityGlow;
+uniform float uCloudMix, uStars, uDisc, uTime, uCityGlow;
 uniform vec3 uDiscColor, uGround, uCityColor;
 uniform bool uForEnvironment;
+uniform vec4 uMoved; // how far the eye has moved through the clouds since each picture was drawn
+uniform vec2 uFrom;
+precision highp sampler3D; uniform sampler3D uBillow;
 ${SKY_GLSL}
+vec4 cloudsIn(sampler2D picture, vec3 d, vec2 moved){
+  vec3 p=d*(${CLOUD_MIDDLE.toFixed(1)}/max(d.y,.02)); p.xz+=moved; p=normalize(p);
+  // The seam where the turn wraps would pick the smallest mipmap
+  return textureLod(picture,vec2(atan(p.x,-p.z)/6.2831853,sqrt(max(p.y,0.))),0.);
+}
 float hash13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float stars(vec3 d){
   vec3 p=d*210.; vec3 i=floor(p), f=fract(p)-.5; float n=hash13(i);
@@ -137,9 +177,14 @@ void main(){
     sky+=uDiscColor*disc*uDisc; shine=dot(uDiscColor,vec3(.2126,.7152,.0722))*disc*uDisc;
   }
   if(d.y>0.){
-    float turn=atan(d.x,-d.z)/6.2831853+uDrift; vec2 at=vec2(turn,sqrt(d.y));
-    // The seam where the turn wraps would pick the smallest mipmap
-    vec4 c=mix(textureLod(uCloudsBefore,at,0.),textureLod(uClouds,at,0.),uCloudMix);
+    vec4 c=mix(cloudsIn(uCloudsBefore,d,uMoved.xy),cloudsIn(uClouds,d,uMoved.zw),uCloudMix);
+    float covered=1.-c.a;
+    if(!uForEnvironment&&covered>.01&&covered<.995){
+      // Finer edges than the picture can hold
+      vec3 p=vec3(d.xz*(${CLOUD_MIDDLE.toFixed(1)}/max(d.y,.05))+uFrom,0.).xzy*.0011;
+      float n=texture(uBillow,p).r*.6+texture(uBillow,p*2.7+.4).r*.4;
+      float torn=clamp(covered-(1.-n)*.75*covered*(1.-covered)*2.,0.,1.); c.rgb*=torn/covered; c.a=1.-torn;
+    }
     sky=sky*c.a+c.rgb; shine*=c.a;
   }
   sky+=uCityColor*uCityGlow*exp(-max(d.y,0.)*7.);
@@ -153,37 +198,54 @@ export class Sky {
   environment: Texture | null = null;
   private readonly uniforms;
   private readonly cloudMaterial: ShaderMaterial;
-  private readonly targets: WebGLRenderTarget[];
+  private readonly shadeMaterial: ShaderMaterial;
+  private readonly shade: WebGLRenderTarget;
+  /** Pictures of the clouds: the last one fades into the current one while the next is being drawn. */
+  private readonly pictures: { target: WebGLRenderTarget; from: Vector2 }[];
   private readonly pmrem: PMREMGenerator;
   private environmentTarget: WebGLRenderTarget | null = null;
-  private current = 0;
+  /** Where the eye is in the clouds, which drift with the wind. */
+  private readonly place = new Vector2();
+  private readonly shadeFrom = new Vector2();
+  private time = 0;
+  /** Which strip of the next picture is drawn next. */
+  private strip = 0;
+  private changing = false;
+  private shadeStrength = 0;
 
-  constructor(private readonly renderer: WebGLRenderer, cloudWidth: number, cloudSteps: number) {
-    this.targets = [0, 1].map(() => {
+  /** @param strips over how many frames each new picture of the clouds is spread */
+  constructor(private readonly renderer: WebGLRenderer, cloudWidth: number, cloudSteps: number, private readonly strips = 100) {
+    this.pictures = [0, 1, 2].map(() => {
       const target = new WebGLRenderTarget(cloudWidth, cloudWidth / 4, {
         type: HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter
       });
       target.texture.wrapS = RepeatWrapping;
-      return target;
+      return { target, from: new Vector2() };
     });
+    this.shade = new WebGLRenderTarget(SHADE_PIXELS, SHADE_PIXELS, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
     const sky = {
       uSunDir: shared.uSunDir, uZenith: shared.uZenith, uHorizon: shared.uHorizon, uGlow: shared.uGlow,
       uHalo: shared.uHalo, uAir: shared.uAir
     };
+    const clouds = { uBillow: { value: billowTexture() }, uCover: { value: [0.5, 1, 0, 0] }, uFrom: { value: new Vector2() } };
     this.cloudMaterial = quadMaterial(CLOUD_FRAGMENT, {
       ...sky,
-      uBillow: { value: billowTexture() },
-      uCover: { value: [0.5, 1, 0, 0] },
+      ...clouds,
       uLight: { value: new Color() },
-      uShade: { value: new Color() }
+      uShade: { value: new Color() },
+      uJitter: { value: 0 }
     }, { STEPS: String(cloudSteps), LIGHT_STEPS: cloudSteps > 30 ? '5' : '3' });
+    this.shadeMaterial = quadMaterial(SHADE_FRAGMENT, { uSunDir: shared.uSunDir, ...clouds });
+    shared.tCloudShade.value = this.shade.texture;
     this.uniforms = {
       ...sky,
       uTime: shared.uTime,
-      uClouds: { value: this.targets[0].texture },
-      uCloudsBefore: { value: this.targets[1].texture },
+      uBillow: clouds.uBillow,
+      uFrom: { value: this.place },
+      uMoved: { value: new Vector4() },
+      uClouds: { value: this.pictures[1].target.texture },
+      uCloudsBefore: { value: this.pictures[0].target.texture },
       uCloudMix: { value: 1 },
-      uDrift: { value: 0 },
       uStars: { value: 0 },
       uDisc: { value: 1 },
       uDiscColor: { value: new Color() },
@@ -222,15 +284,61 @@ export class Sky {
     this.uniforms.uGround.value.setRGB(...look.ground);
 
     const { uCover, uLight, uShade } = this.cloudMaterial.uniforms;
-    uCover.value = [look.cloudCover, look.cloudDensity, look.sunTurn * 0.013 + 0.2, 0];
+    uCover.value = [look.cloudCover, look.cloudDensity, look.sunTurn * 0.013 + 0.2, this.time * 0.0009];
     uLight.value.setRGB(...look.cloudLight);
     uShade.value.setRGB(...look.cloudShade);
-    this.current = 1 - this.current;
-    drawQuad(this.renderer, this.cloudMaterial, this.targets[this.current]);
-    this.uniforms.uClouds.value = this.targets[this.current].texture;
-    this.uniforms.uCloudsBefore.value = this.targets[1 - this.current].texture;
-    this.uniforms.uCloudMix.value = instantly ? 1 : 0;
+    // Under a weak sun there are no shadows to speak of
+    this.shadeStrength = look.sunPower > 2 ? 0.72 : 0;
+    this.begin();
+    drawQuad(this.renderer, this.cloudMaterial, this.pictures[2].target);
+    this.turnOver();
+    this.changing = !instantly;
+    if (instantly) this.uniforms.uCloudMix.value = 1;
+    this.follow();
     this.renewEnvironment();
+  }
+
+  /** Settles what the next picture shows, and what shadows go with it. */
+  private begin() {
+    const { uFrom, uCover, uJitter } = this.cloudMaterial.uniforms;
+    this.pictures[2].from.copy(this.place);
+    uFrom.value.copy(this.place);
+    uCover.value[3] = this.time * 0.0009;
+    uJitter.value = (uJitter.value + 0.618) % 1;
+    this.strip = 0;
+    this.shadeMaterial.uniforms.uCover.value = uCover.value;
+    this.shadeMaterial.uniforms.uFrom.value.copy(this.place);
+    drawQuad(this.renderer, this.shadeMaterial, this.shade);
+    this.shadeFrom.copy(this.place);
+  }
+
+  /** The next picture is done: the current one starts to fade into it. */
+  private turnOver() {
+    const [before, current, next] = this.pictures;
+    this.pictures.splice(0, 3, current, next, before);
+    this.uniforms.uCloudsBefore.value = current.target.texture;
+    this.uniforms.uClouds.value = next.target.texture;
+    this.uniforms.uCloudMix.value = 0;
+    this.strip = this.strips;
+  }
+
+  /** Shifts the pictures by how far the eye has come since they were drawn. */
+  private follow() {
+    const [before, current] = this.pictures;
+    const { place } = this;
+    this.uniforms.uMoved.value.set(place.x - before.from.x, place.y - before.from.y, place.x - current.from.x, place.y - current.from.y);
+  }
+
+  private drawStrip() {
+    const { target } = this.pictures[2];
+    const { width, height } = target;
+    const y0 = Math.floor((height * this.strip) / this.strips), y1 = Math.floor((height * (this.strip + 1)) / this.strips);
+    target.scissorTest = true;
+    target.scissor.set(0, y0, width, y1 - y0);
+    drawQuad(this.renderer, this.cloudMaterial, target);
+    target.scissorTest = false;
+    target.scissor.set(0, 0, width, height);
+    this.strip++;
   }
 
   private renewEnvironment() {
@@ -251,12 +359,42 @@ export class Sky {
     this.environment = target.texture;
   }
 
-  /** `cityGlow` is how brightly a nearby town lights the air at night. */
-  update(dt: number, cityGlow: number) {
-    const { uCloudMix, uDrift, uCityGlow } = this.uniforms;
-    uCloudMix.value = Math.min(1, uCloudMix.value + dt * 0.7);
-    uDrift.value += dt * 0.00012;
+  /**
+   * @param at where the player is in the world, and `origin` where the scene's own middle is
+   * @param cityGlow how brightly a nearby town lights the air at night
+   */
+  update(dt: number, at: { x: number; z: number }, origin: { x: number; z: number }, cityGlow: number) {
+    const { uCloudMix, uCityGlow } = this.uniforms;
     uCityGlow.value += (cityGlow - uCityGlow.value) * Math.min(1, dt * 1.5);
+    this.time += dt;
+    const x = at.x + WIND[0] * this.time, z = at.z + WIND[1] * this.time;
+    // The start of another drive may lie far away
+    const jumped = Math.hypot(x - this.place.x, z - this.place.y) > 1500;
+    this.place.set(x, z);
+    if (dt > 0 || jumped) {
+      if (jumped) {
+        this.begin();
+        for (const picture of this.pictures) picture.from.copy(this.place);
+        drawQuad(this.renderer, this.cloudMaterial, this.pictures[2].target);
+        this.turnOver();
+        uCloudMix.value = 1;
+        this.changing = true;
+      }
+      if (this.changing) {
+        uCloudMix.value = Math.min(1, uCloudMix.value + dt * 0.7);
+        if (uCloudMix.value >= 1) this.changing = false;
+      } else {
+        if (this.strip >= this.strips) this.begin();
+        this.drawStrip();
+        if (this.strip >= this.strips) this.turnOver();
+        else if (uCloudMix.value < 1) uCloudMix.value = this.strip / this.strips;
+      }
+    }
+    this.follow();
+    const { shadeFrom, place } = this;
+    shared.uCloudShade.value.set(
+      place.x - shadeFrom.x - (at.x - origin.x), place.y - shadeFrom.y - (at.z - origin.z), 1 / SHADE_SIZE, this.shadeStrength * (1 - shared.uTunnel.value)
+    );
   }
 }
 

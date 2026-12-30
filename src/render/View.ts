@@ -29,6 +29,7 @@ const RADAR_FLASH_SECONDS = 0.32;
 export interface DrawOptions {
   cameraMode: number;
   seat: Seat;
+  motionBlur: boolean;
 }
 
 /** Draws the drive: owns the 3D scene and everything in it. */
@@ -100,7 +101,7 @@ export class View {
     this.world.setWeather(0, this.weather, true);
     yield;
     yield* this.world.prepare(this.route.startS);
-    this.fleet = new Fleet(scene, 26, tier.surfaceSize >= 512 ? 1024 : 512);
+    this.fleet = new Fleet(scene, 40, tier.surfaceSize >= 512 ? 1024 : 512);
     for (const type of TrafficView.types) {
       this.fleet.get(type);
       yield;
@@ -149,6 +150,7 @@ export class View {
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
   setDrive(drive: Drive) {
     this.drive = drive;
+    this.world.flow = drive.flow;
     this.traffic = new TrafficView(this.world, this.fleet, this.glow, drive.traffic);
   }
 
@@ -383,7 +385,7 @@ export class View {
    * @param dt seconds since the last frame, 0 while paused
    * @param alpha how far to blend from the previous simulation step to the current one
    */
-  draw(dt: number, alpha: number, dashboard: Dashboard, { cameraMode, seat }: DrawOptions) {
+  draw(dt: number, alpha: number, dashboard: Dashboard, { cameraMode, seat, motionBlur }: DrawOptions) {
     const { drive, world, car, traffic, renderer, fleet, glow, camera } = this;
     if (this.lost || !car || !traffic || !this.width) return;
     const { player, weather } = drive;
@@ -447,8 +449,8 @@ export class View {
       half.set(width / 2 + 0.3, height / 2 + 0.12, (z1 - z0) / 2 + 0.12);
     });
     const speed = Math.abs(view.speed) / Math.max(40, player.maxSpeedMs);
-    this.blur += (smoothstep(0.12, 0.8, speed) * 0.85 - this.blur) * 0.1;
-    this.post.render(dt, this.blur, world.shift);
+    this.blur += (smoothstep(0.08, 0.7, speed) * 1.25 - this.blur) * 0.1;
+    this.post.render(dt, motionBlur ? this.blur : 0, world.shift);
     if (this.mirrorRect && !inside) this.mirrors.drawOnScreen(this.mirrorRect);
     renderer.setViewport(0, 0, this.width, this.height);
   }

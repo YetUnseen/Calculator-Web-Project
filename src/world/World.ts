@@ -1,5 +1,5 @@
 import { Group, Matrix4, Vector3, type Scene, type WebGLRenderer } from 'three';
-import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { Sun } from '../render/SunShadows';
 import type { Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
@@ -13,10 +13,11 @@ import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadC
 import { RoadNetwork, type Strand } from './RoadNetwork';
 import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
+import type { Flow } from '../sim/flow';
 import { Water } from './Water';
-import { IstanbulBlock, IstanbulSkyline } from './Istanbul';
+import { IstanbulBlock, IstanbulSkyline, type RealMaterials } from './Istanbul';
 import { IstanbulSigns } from './istanbulSigns';
-import { propMaterial, roadMaterial } from './materials';
+import { propMaterial, roadMaterial, streetMaterial } from './materials';
 import { signMaterial } from './signs';
 
 const REBASE_DISTANCE = 2048;
@@ -35,23 +36,26 @@ export class World {
   readonly terrain: Terrain;
   readonly forest: Forest;
   readonly sky: Sky;
-  readonly sun = new SunLight(0xffffff, 3);
+  readonly sun = new Sun(0xffffff, 3);
   look: Look = LOOKS[0];
   private readonly water = new Water();
   private readonly chunks = new Map<string, RoadChunk>();
   private readonly roadsides = new Map<string, Roadside>();
   private readonly blocks = new Map<string, CityBlock | IstanbulBlock>();
+  private unfinished: IstanbulBlock[] = [];
   private skyline: IstanbulSkyline | null = null;
   private boards: IstanbulSigns | null = null;
-  private readonly materials: ChunkMaterials & CityMaterials;
+  private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
+  /** How busy the road is. */
+  flow: Flow = { load: 1, pace: 1 };
 
   constructor(renderer: WebGLRenderer, private readonly scene: Scene, private readonly route: CityRouteController, private tier: Tier) {
     this.network = new RoadNetwork(route, tier.viewDistance);
     this.terrain = new Terrain(this.land, tier.terrainDetail);
     this.forest = new Forest(renderer, this.land, tier);
     this.sky = new Sky(renderer, tier.cloudWidth, tier.cloudSteps);
-    this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial() };
+    this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial(), street: streetMaterial() };
     this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
     scene.add(this.sky.dome, this.sun, this.group);
     this.applyTier();
@@ -66,12 +70,12 @@ export class World {
   }
 
   private applyTier() {
-    const { shadowSize, shadowDistance } = this.tier;
+    const { shadowSize, shadowReach } = this.tier;
     this.sun.castShadow = shadowSize > 0;
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.sun.shadow.mapSize.set(shadowSize || 1, shadowSize || 1);
-    this.sun.shadow.camera.far = shadowDistance;
+    this.sun.shadow.setReach(shadowReach);
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.035;
     this.sun.shadow.radius = 1.6;
@@ -98,6 +102,7 @@ export class World {
     this.chunks.clear();
     for (const block of this.blocks.values()) block.dispose();
     this.blocks.clear();
+    this.unfinished = [];
     for (const roadside of this.roadsides.values()) roadside.dispose();
     this.roadsides.clear();
     this.land.reset();
@@ -171,9 +176,13 @@ export class World {
         this.blocks.delete(key);
         this.forest.plant(block, null);
         block.dispose();
+        this.unfinished = this.unfinished.filter((other) => other !== block);
       }
     }
     wanted.sort((a, b) => a.dist - b.dist);
+    // Houses that were begun come first, a part at a time
+    for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) this.unfinished.shift();
+    if (this.unfinished.length && budget === 1) return wanted.length + 1;
     for (const { key, strand, from, to } of wanted.slice(0, budget)) {
       const chunk = new RoadChunk(strand, from, to, this.materials);
       chunks.set(key, chunk);
@@ -186,6 +195,7 @@ export class World {
         const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
         this.blocks.set(key, real);
         this.group.add(real.group);
+        this.unfinished.push(real);
         continue;
       }
       const { city, urban } = strand.row((from + to) / 2);
@@ -195,7 +205,7 @@ export class World {
       this.group.add(block.group);
       this.forest.plant(block, block.trees);
     }
-    return Math.max(0, wanted.length - budget);
+    return Math.max(0, wanted.length - budget) + this.unfinished.length;
   }
 
   private readonly names = new WeakMap<Strand, number>();
@@ -233,7 +243,7 @@ export class World {
     shared.uTunnel.value += (inTunnel - shared.uTunnel.value) * Math.min(1, dt * 4);
     this.scene.environmentIntensity = this.look.ambient * (1 - shared.uTunnel.value * 0.9);
     const nextExit = network.current.route.findNextExit(playerS - 200).exitS - playerS;
-    this.sky.update(dt, shared.uNight.value * (zone.city ? 1.2 : this.land.map ? 0.25 + this.land.map.built(at.x, at.z) : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
+    this.sky.update(dt, at, origin, shared.uNight.value * (zone.city ? 1.2 : this.land.map ? 0.25 + this.land.map.built(at.x, at.z) : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
   }
 
   /** Gives the shaders the street lamps nearest to the camera. */

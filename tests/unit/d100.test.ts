@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BuildingKind, D100Map, SEA_Y } from '../../src/sim/d100';
+import { flowAt } from '../../src/sim/flow';
 import { CityRouteController } from '../../src/sim/route';
 
-const map = new D100Map(new Uint8Array(readFileSync(new URL('../../data/d100.bin', import.meta.url))));
+const file = (name: string) => new Uint8Array(readFileSync(new URL(`../../data/${name}.bin`, import.meta.url)));
+const map = new D100Map(file('d100'), file('streets'));
 const spot = { x: 0, z: 0 };
 
 test('the D-100 runs from Tuzla to Silivri through the right places in order', () => {
@@ -84,4 +86,39 @@ test('the route follows the map and has no invented exits on it', () => {
   route.useMap(null);
   assert.equal(route.getHeading(5000), wild);
   assert.equal(route.startS, 0);
+});
+
+test('the real streets lie around the D-100, but not on it', () => {
+  let length = 0, onRoad = 0, points = 0;
+  const cos = { x: 0, z: 0 };
+  for (let k = 0; k * 144 < map.endS; k++) {
+    map.position(k * 144 + 72, spot);
+    const h = map.heading(k * 144 + 72);
+    cos.x = Math.cos(h);
+    cos.z = Math.sin(h);
+    for (const { points: list, width } of map.streetsAt(k)) {
+      assert.ok(width > 2 && width < 14);
+      for (let i = 0; i < list.length; i += 2) {
+        const dx = list[i] - spot.x, dz = list[i + 1] - spot.z;
+        const along = dx * cos.z - dz * cos.x, across = dx * cos.x + dz * cos.z;
+        points++;
+        assert.ok(Math.hypot(dx, dz) < 3000, `${Math.hypot(dx, dz)}`);
+        if (Math.abs(along) < 20 && across > -25 && across < 9) onRoad++;
+        if (i) length += Math.hypot(list[i] - list[i - 2], list[i + 1] - list[i - 1]);
+      }
+    }
+  }
+  assert.ok(length > 2.5e6, `${length} m`);
+  assert.ok(onRoad < points * 0.001, `${onRoad} of ${points} points on the road`);
+});
+
+test('traffic comes in waves and follows the chosen level', () => {
+  const out = { load: 0, pace: 0 };
+  const loads = (level: number) => Array.from({ length: 200 }, (_, i) => flowAt(i * 500, level, 0.3, map, out).load);
+  const mean = (list: number[]) => list.reduce((a, b) => a + b) / list.length;
+  const levels = [0, 1, 2, 3].map(loads);
+  for (let i = 1; i < 4; i++) assert.ok(mean(levels[i]) > mean(levels[i - 1]) * 1.2);
+  assert.ok(Math.max(...levels[1]) > Math.min(...levels[1]) * 2, 'it varies along the road');
+  assert.ok(flowAt(36000, 3, 0.3, map, out).pace < 0.75, 'jams at the bridge in the rush hour');
+  assert.equal(flowAt(100000, 1, 0.3, map, out).pace, 1);
 });

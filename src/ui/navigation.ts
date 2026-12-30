@@ -24,7 +24,7 @@ export function roughDistance(meters: number) {
 }
 
 /** What the route display says on the real D-100. */
-export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature: number, out: NavInfo) {
+export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature: number, jammed: boolean, out: NavInfo) {
   const next = map.places[map.nextPlace(s)];
   const here = map.places[map.nextPlace(s) - 1];
   out.inCity = false;
@@ -36,7 +36,7 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   const left = next.s - s;
   out.next = left > 0 ? next.name : 'End of the road';
   out.distance = roughDistance(left > 0 ? left : map.endS - s);
-  out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : '';
+  out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
 }
 
 /** What the route display says at this point of the road. */

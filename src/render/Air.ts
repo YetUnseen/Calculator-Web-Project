@@ -3,7 +3,7 @@ import {
   HalfFloatType, LinearFilter, Matrix4, Uniform, Vector2, Vector3, Vector4, WebGLRenderTarget, type PerspectiveCamera, type ShaderMaterial,
   type Texture, type WebGLRenderer
 } from 'three';
-import type { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { MAX_CASCADES, type Sun } from './SunShadows';
 import type { Look } from '../world/looks';
 import { drawQuad, quadMaterial } from './bake';
 import type { AirDetail } from './quality';
@@ -18,14 +18,14 @@ export const MAX_AIR_CARS = 6;
 const MARCH = /* glsl */`
 uniform highp sampler2D tDepth; uniform mat4 uToWorld; uniform vec3 uEye, uForward;
 uniform vec4 uHaze; // sun, headlights, street lamps, how far to look
-uniform vec3 uSunDir, uSunLight, uSunAt, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
+uniform vec3 uSunDir, uSun, uSunAt, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
 uniform vec4 uLamps[${MAX_LAMPS}]; uniform int uLampCount;
 uniform vec4 uCars[${MAX_AIR_CARS}]; uniform vec3 uCarsAhead[${MAX_AIR_CARS}]; uniform int uCarCount;
 #ifdef SHADOWS
-  uniform highp sampler2DShadow tShadow; uniform mat4 uShadow[2]; uniform vec2 uSplit;
+  uniform highp sampler2DShadow tShadow; uniform mat4 uShadow[${MAX_CASCADES}]; uniform vec3 uSplit;
   float sunAt(vec3 p, float deep){
-    if(deep>=uSplit.y) return 1.;
-    vec4 q=(deep<uSplit.x?uShadow[0]:uShadow[1])*vec4(p,1.); return texture(tShadow,q.xyz);
+    if(deep>=uSplit.z) return 1.;
+    vec4 q=(deep<uSplit.x?uShadow[0]:deep<uSplit.y?uShadow[1]:uShadow[2])*vec4(p,1.); return texture(tShadow,q.xyz);
   }
 #endif
 float beam(vec3 v, vec3 ahead, vec3 right, float high){
@@ -49,13 +49,13 @@ void main(){
     #ifdef SHADOWS
       float stride=end/float(SUN_STEPS), lit=0.;
       for(int i=0;i<SUN_STEPS;i++){ float t=(float(i)+noise)*stride; lit+=sunAt(uEye+ray*t,t*along); }
-      light+=uSunLight*phase*uHaze.x*lit*stride;
+      light+=uSun*phase*uHaze.x*lit*stride;
     #else
       if(uSunAt.z>0.){
         // Without a map of the shadows: whatever hides the sky on the way to the sun throws a beam's shadow
         vec2 way=uSunAt.xy-vUv; float far=length(way), lit=0.;
         for(int i=0;i<SUN_STEPS;i++) lit+=step(1.,texture2D(tDepth,vUv+way*min(1.,.7/max(far,1e-3))*(float(i)+noise)/float(SUN_STEPS)).r);
-        light+=uSunLight*phase*uHaze.x*lit/float(SUN_STEPS)*exp(-far*2.2)*90.*uSunAt.z;
+        light+=uSun*phase*uHaze.x*lit/float(SUN_STEPS)*exp(-far*2.2)*90.*uSunAt.z;
       }
     #endif
   }
@@ -88,7 +88,7 @@ void main(){
 
 /** Light in the air: lays the result of the march over the picture without letting it leak across edges. */
 export class AirEffect extends Effect {
-  sun: SunLight | null = null;
+  sun: Sun | null = null;
   camera: PerspectiveCamera | null = null;
   readonly cars: Vector4[] = Array.from({ length: MAX_AIR_CARS }, () => new Vector4());
   readonly carsAhead: Vector3[] = Array.from({ length: MAX_AIR_CARS }, () => new Vector3());
@@ -117,11 +117,11 @@ export class AirEffect extends Effect {
     this.carLimit = Math.min(detail.cars, MAX_AIR_CARS);
     this.material = quadMaterial(MARCH, {
       tDepth: { value: null }, uToWorld: { value: new Matrix4() }, uEye: { value: new Vector3() }, uForward: { value: new Vector3() },
-      uHaze: { value: new Vector4(0, 0, 0, 160) }, uSunLight: { value: new Vector3() }, uSunAt: { value: new Vector3() },
+      uHaze: { value: new Vector4(0, 0, 0, 160) }, uSun: { value: new Vector3() }, uSunAt: { value: new Vector3() },
       uSunDir: shared.uSunDir, uLampColor: shared.uLampColor, uLamps: shared.uLamps, uLampCount: shared.uLampCount,
       uBeam: shared.uBeam, uBeamAhead: shared.uBeamAhead, uBeamRight: shared.uBeamRight, uBeamHigh: shared.uBeamHigh,
       uCars: { value: this.cars }, uCarsAhead: { value: this.carsAhead }, uCarCount: { value: 0 },
-      tShadow: { value: null }, uShadow: { value: [new Matrix4(), new Matrix4()] }, uSplit: { value: new Vector2() }
+      tShadow: { value: null }, uShadow: { value: Array.from({ length: MAX_CASCADES }, () => new Matrix4()) }, uSplit: { value: new Vector3() }
     }, {
       SUN_STEPS: String(detail.sunSteps), BEAM_STEPS: String(detail.beamSteps), LAMP_STEPS: String(detail.lampSteps), CARS: String(Math.max(1, this.carLimit)),
       ...(detail.shadows ? { SHADOWS: '1' } : {})
@@ -133,9 +133,9 @@ export class AirEffect extends Effect {
   }
 
   setLook({ haze, sunColor, sunPower }: Look) {
-    const { uHaze, uSunLight } = this.material.uniforms;
+    const { uHaze, uSun } = this.material.uniforms;
     uHaze.value.set(haze[0] * 0.001, haze[1], haze[2], 160);
-    uSunLight.value.set(...sunColor).multiplyScalar(sunPower);
+    uSun.value.set(...sunColor).multiplyScalar(sunPower);
   }
 
   override setDepthTexture(texture: Texture) {
@@ -162,10 +162,10 @@ export class AirEffect extends Effect {
       const { shadow } = sun;
       if (shadow.map?.depthTexture && sun.castShadow) {
         uniforms.tShadow.value = shadow.map.depthTexture;
-        const { _matrices, _cascadeData } = shadow as unknown as { _matrices: Matrix4[]; _cascadeData: Vector4[] };
-        uniforms.uShadow.value[0].copy(_matrices[0]);
-        uniforms.uShadow.value[1].copy(_matrices[1]);
-        uniforms.uSplit.value.set(_cascadeData[0].z, _cascadeData[1].y);
+        const { matrices, depths } = shadow.cascades;
+        matrices.forEach((matrix, i) => uniforms.uShadow.value[i].copy(matrix));
+        const last = depths.reduce((far, { y }) => (y < 1e10 ? Math.max(far, y) : far), 0);
+        uniforms.uSplit.value.set(depths[0].z, Math.min(last, depths[1].z), last);
       } else reach = 0;
     } else {
       const facing = at.copy(shared.uSunDir.value).dot(uniforms.uForward.value);
