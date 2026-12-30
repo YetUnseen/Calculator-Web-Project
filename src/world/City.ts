@@ -1,6 +1,6 @@
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three';
 import { Builder } from '../render/Builder';
-import { lit } from '../render/shared';
+import { lit, ORDER } from '../render/shared';
 import type { City } from '../sim/route';
 import type { FixedPlant } from './Forest';
 import { OPPOSING_OUTER, type Strand } from './RoadNetwork';
@@ -61,6 +61,7 @@ float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); retur
 // What stands on an upright pane inside a room, seen at p (metres from the lower left corner of the room)
 vec4 thing(vec2 p, vec2 at, vec2 half2, vec3 c){ vec2 q=abs(p-at)-half2; return vec4(c,step(max(q.x,q.y),0.)); }
 vec3 dye(float n){ return .5+.42*cos(6.2831*(n+vec3(0.,.33,.62))); }
+#ifndef LITE
 /**
  * What can be seen through a window. The view ray is followed into a box behind the pane until it meets a wall,
  * the floor, the ceiling or some of the furniture. kind: 0 a home, 1 an office, 2 a shop.
@@ -105,7 +106,8 @@ vec3 room(vec2 inPane, vec3 eye, float depth, vec2 size, float id, float lamp, f
   // Daylight fades towards the back; lamps light all of it
   float day=(1.-uNight)*(.95*exp(-hit.z*(kind>1.5?.22:.38))+.08), corner=.72+.28*smoothstep(0.,.5,min(min(hit.x,big.x-hit.x),min(hit.y,big.y-hit.y)));
   return c*corner*(day*.62+lamp*(1.-.3*hit.z/depth))+bright*lamp;
-}`;
+}
+#endif`;
 
 /** Walls of windows, with rooms behind them. */
 export function facadeMaterial() {
@@ -162,7 +164,12 @@ export function facadeMaterial() {
         // What the wall is made of
         bool bricks=kind>1.5&&kind<2.5, boards=kind>3.5&&kind<4.5, stucco=kind>4.5; float near=smoothstep(95.,18.,dist);
         gAt=vec2(u,v)/(bricks||boards?2.:stucco?2.6:3.); float made=bricks?BRICK:boards?WOOD:stucco?PLASTER:CONCRETE;
-        vec4 k=relief(made,gAt); vec3 kf=finish(made,gAt).xyz;
+        vec4 k=relief(made,gAt);
+        #ifdef LITE
+          vec3 kf=vec3(1.,.8,smoothstep(.2,.4,k.b));
+        #else
+          vec3 kf=finish(made,gAt).xyz;
+        #endif
         vec3 wall=paint*(.5+k.b*.75)*(.72+.5*m.r); gRough=kf.y;
         if(bricks) wall=mix(vec3(.36,.34,.31)*(.4+k.b),paint*(.35+1.3*k.b)*(.72+.5*m.r),kf.z);
         else if(boards) wall=paint*(.25+1.6*k.b)*(.72+.5*m.r);
@@ -191,6 +198,8 @@ export function facadeMaterial() {
         float floorLit=step(.86,h21(vec2(id.y,seed*13.)))*step(id.y,60.)*step(kind,.5); lampOn=max(lampOn,floorLit*step(.2,cellId));
         vec3 warm=mix(vec3(1.,.66,.34),vec3(.78,.9,1.),step(.68,h11(cellId*51.+seed)));
         vec3 inside=vec3(.05,.055,.06);
+
+#ifndef LITE
         if(dist<170.){
           vec2 q=clamp((f-open.xy)/span,0.,1.); inside=room(q,e,street?7.:kind<.5||(kind>2.5&&kind<3.5)?6.5:4.4,span*bay,cellId+seed,lampOn*mix(street?.55:.22,1.,uNight),street?2.:kind<.5||(kind>2.5&&kind<3.5)?1.:0.);
           float has=h11(cellId*17.), low=h11(cellId*29.);
@@ -201,7 +210,13 @@ export function facadeMaterial() {
             inside=mix(inside,dyed*folds*mix(.42,.8,max(lampOn*uNight,.35*(1.-uNight))),cloth);
           }
           inside=mix(inside,mix(vec3(.13,.13,.125),vec3(.42,.4,.37),lampOn*uNight),smoothstep(120.,170.,dist));
-        } else inside=mix(vec3(.13,.13,.125)*(1.-uNight*.6),vec3(.42,.4,.37),lampOn*uNight);
+        } else
+#else
+        // No furniture, but blinds and curtains
+        float low=h11(cellId*29.); vec2 q=clamp((f-open.xy)/span,0.,1.); float cloth=dist<170.&&!street&&cellId>.45?step(.5-(.1+low*.2),abs(q.x-.5)):0.;
+        if(cloth>0.) inside=vec3(.66,.63,.56)*mix(.42,.8,max(lampOn*uNight,.35*(1.-uNight))); else
+#endif
+        inside=mix(vec3(.13,.13,.125)*(1.-uNight*.6),vec3(.42,.4,.37),lampOn*uNight);
         vec3 tint=kind<.5?paint*1.5:vec3(.8,.9,.92);
         gGlow=inside*warm*tint*lampOn*uNight*(street?1.5:1.4)*pane*(.5+cellId);
         // A strip of light over the shops
@@ -218,7 +233,8 @@ export function facadeMaterial() {
     }`,
     surface: 'roughnessFactor=gRough; metalnessFactor=gMetal;',
     normal: 'normal=normalize(tilted(normal,gAt,gBump)+vec3(gTilt,0.));',
-    emissive: 'totalEmissiveRadiance+=gGlow;'
+    emissive: 'totalEmissiveRadiance+=gGlow;',
+    liteLit: 'if(gRough<.2){ vec3 v=normalize(vWorld-cameraPosition); float k=1.-clamp(-dot(v,N),0.,1.); extra=mirrorOf(reflect(v,N),.1)*(.05+.95*k*k*k*k*k); }'
   });
 }
 
@@ -295,6 +311,7 @@ export class CityBlock {
       mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
       mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
       mesh.computeBoundingSphere();
+      mesh.renderOrder = ORDER.building;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -302,6 +319,7 @@ export class CityBlock {
     for (const [builder, material] of [[this.props, materials.prop], [this.signs, materials.sign]] as const) {
       if (builder instanceof Builder ? !builder.vertexCount : builder.isEmpty) continue;
       const mesh = new Mesh(builder.build(), material);
+      mesh.renderOrder = ORDER.prop;
       mesh.castShadow = builder === this.props;
       mesh.receiveShadow = true;
       this.group.add(mesh);

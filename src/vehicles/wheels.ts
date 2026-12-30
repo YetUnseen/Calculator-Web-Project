@@ -1,6 +1,6 @@
 import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, Vector4, type BufferGeometry } from 'three';
 import { Builder, type Point2 } from '../render/Builder';
-import { lit } from '../render/shared';
+import { lit, ORDER } from '../render/shared';
 import { buildSpokes, type RimDesign } from './rims';
 
 const RUBBER = { color: 0x121314, rough: 0.9 };
@@ -124,11 +124,13 @@ export class Wheels {
       fragmentPars: SPOKES,
       color: FACE,
       normal: 'normal=tilted(normal,gAt,gBump);',
-      surface: 'roughnessFactor=gR*(1.-.4*uWet); metalnessFactor=gM;'
+      surface: 'roughnessFactor=gR*(1.-.4*uWet); metalnessFactor=gM;',
+      liteLit: 'if(gM>.1){ vec3 d=reflect(normalize(vWorld-cameraPosition),N); extra=diffuseColor.rgb*mirrorOf(d,gR)*gM; diffuseColor.rgb*=1.-gM; }'
     });
     this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = ORDER.car;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;

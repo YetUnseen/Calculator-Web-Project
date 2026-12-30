@@ -66,6 +66,7 @@ export class World {
     this.tier = tier;
     this.network.viewDistance = tier.viewDistance;
     this.forest.setTier(tier);
+    this.sky.measure();
     this.applyTier();
   }
 
@@ -89,6 +90,7 @@ export class World {
     this.sun.position.copy(shared.uSunDir.value).multiplyScalar(100);
     this.sun.color.setRGB(...look.sunColor);
     this.sun.intensity = look.sunPower;
+    shared.uSunlight.value.set(...look.sunColor).multiplyScalar(look.sunPower / Math.PI);
     shared.uNight.value = weather.isNight ? 1 : 0;
     shared.uWet.value = weather.wetRoad ? 1 : 0;
     shared.uSnow.value = weather.snowy ? 1 : 0;
@@ -242,6 +244,7 @@ export class World {
     const inTunnel = zone.inTunnel ? 1 : 0;
     shared.uTunnel.value += (inTunnel - shared.uTunnel.value) * Math.min(1, dt * 4);
     this.scene.environmentIntensity = this.look.ambient * (1 - shared.uTunnel.value * 0.9);
+    shared.uAmbient.value = this.scene.environmentIntensity;
     const nextExit = network.current.route.findNextExit(playerS - 200).exitS - playerS;
     this.sky.update(dt, at, origin, shared.uNight.value * (zone.city ? 1.2 : this.land.map ? 0.25 + this.land.map.built(at.x, at.z) : Math.max(0.12, 1 - Math.abs(nextExit) / 1600)));
   }

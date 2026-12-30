@@ -1,6 +1,7 @@
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
+import { ORDER } from '../render/shared';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE, STUCCO } from './City';
 import type { IstanbulSigns } from './istanbulSigns';
@@ -68,6 +69,7 @@ class Facades {
     mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
     mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
     mesh.computeBoundingSphere();
+    mesh.renderOrder = ORDER.building;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     return mesh;
@@ -191,12 +193,13 @@ export class IstanbulBlock {
     });
 
     yield;
-    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true);
-    if (this.pavement.vertexCount) this.addMesh(new Mesh(this.pavement.build(), materials.street), false);
-    if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false);
+    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true, ORDER.prop);
+    if (this.pavement.vertexCount) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
+    if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
   }
 
-  private addMesh(mesh: Mesh, casts: boolean) {
+  private addMesh(mesh: Mesh, casts: boolean, order: number) {
+    mesh.renderOrder = order;
     mesh.castShadow = casts;
     mesh.receiveShadow = true;
     this.group.add(mesh);

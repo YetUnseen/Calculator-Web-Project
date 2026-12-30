@@ -3,6 +3,7 @@ import {
   type WebGLRenderer
 } from 'three';
 import { bake, drawQuad, quadMaterial } from './bake';
+import { crisp } from './filtering';
 import { shared } from './shared';
 import { SURFACE_NAMES, type SurfaceName } from './surfaceNames';
 
@@ -187,8 +188,9 @@ export function* bakeTextures(renderer: WebGLRenderer, size: number) {
   const layers = SURFACE_NAMES.length * 2;
   const target = new WebGLArrayRenderTarget(size, size, layers, {
     depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter,
-    wrapS: RepeatWrapping, wrapT: RepeatWrapping, anisotropy: Math.min(size > 512 ? 8 : 4, renderer.capabilities.getMaxAnisotropy())
+    wrapS: RepeatWrapping, wrapT: RepeatWrapping
   });
+  crisp(target.texture, size > 512 ? 8 : 4);
   const heights = new WebGLRenderTarget(size, size, {
     type: HalfFloatType, depthBuffer: false, minFilter: NearestFilter, magFilter: NearestFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping
   });

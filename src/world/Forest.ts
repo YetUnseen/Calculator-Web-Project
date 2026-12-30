@@ -43,6 +43,9 @@ const WIND = /* glsl */`
 const DITHER = /* glsl */`
   float speckle(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); }`;
 
+/** Sunlight that comes through the leaves. */
+const LITE_LEAVES = 'if(vLeaf>.5) light+=uSunlight*vec3(1.1,1.2,.5)*(pow(max(dot(normalize(vWorld-cameraPosition),uSunDir),0.),3.)*.3+.06)*(1.-uSnow*.8);';
+
 /** Leaves and bark. `fade` is where the detailed plants give way to pictures. */
 function plantMaterial(sheet: Texture, fade: { value: number }) {
   return lit(new MeshStandardMaterial({ map: sheet, vertexColors: true, roughness: 0.82, side: DoubleSide, alphaTest: 0.42 }), {
@@ -58,11 +61,15 @@ function plantMaterial(sheet: Texture, fade: { value: number }) {
     fragmentPars: `varying float vLeaf; varying vec3 vRound; uniform float uFade; vec2 gBump, gAt; float gBark; ${DITHER}`,
     color: /* glsl */`
       gBump=vec2(0.); gBark=0.; vec3 P=vWorld+uOrigin; gAt=vec2((P.x+P.z)*.9,P.y*.55);
+      #ifdef LITE
+      if(vLeaf<.5) diffuseColor.a=1.; else diffuseColor.rgb*=1.15;
+      #else
       if(vLeaf<.5){
         diffuseColor.a=1.; vec4 k=relief(BARK,gAt); vec3 kf=finish(BARK,gAt).xyz; gBark=kf.y;
         diffuseColor.rgb*=.4+1.1*k.z; gBump=slope(k)*smoothstep(60.,10.,length(vWorld-cameraPosition)); gOpen=kf.x;
       }
       else diffuseColor.rgb*=1.15;
+      #endif
       if(speckle()<smoothstep(uFade-14.,uFade,distance(vWorld,cameraPosition))) discard;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*smoothstep(-.1,.7,normalize(vRound).y)*.82);
       diffuseColor.rgb*=1.-.2*uWet;`,
@@ -76,6 +83,8 @@ function plantMaterial(sheet: Texture, fade: { value: number }) {
         reflectedLight.directDiffuse+=sunLights[0].color*diffuseColor.rgb*vec3(1.1,1.2,.5)*through*.22*(1.-uSnow*.8);
       }
     #endif`,
+    liteFacing: 'if(vLeaf>.5) N=normalize(vRound);',
+    liteLit: LITE_LEAVES,
     lampDiffuse: 1
   });
 }
@@ -115,6 +124,8 @@ function pictureMaterial(atlas: Texture, fade: { value: number }, columns: numbe
       float through=pow(max(dot(normalize(vWorld-cameraPosition),uSunDir),0.),3.)*.4+.06;
       reflectedLight.directDiffuse+=sunLights[0].color*diffuseColor.rgb*vec3(1.1,1.2,.5)*through*.2*(1.-uSnow*.8);
     #endif`,
+    liteFacing: 'N=gRound; const float vLeaf=1.;',
+    liteLit: LITE_LEAVES,
     lamps: false
   });
 }
@@ -553,7 +564,8 @@ function grassMaterial(sheet: Texture) {
       #endif`,
     fragmentPars: 'varying float vTip;',
     color: `diffuseColor.rgb*=.42+.75*vTip; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*(.35+.6*vTip)); diffuseColor.rgb*=1.-.2*uWet;`,
-    normal: 'normal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);'
+    normal: 'normal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);',
+    liteFacing: 'N=vec3(0.,1.,0.);'
   });
 }
 

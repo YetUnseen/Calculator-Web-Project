@@ -1,5 +1,6 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, SRGBColorSpace, type Texture } from 'three';
 import { smoothstep } from '../core/math';
+import { crisp } from '../render/filtering';
 import { Lines } from './bodyGeometry';
 
 /** How the pictures share one square sheet, as [top, height]. Kept in step with the shader. */
@@ -82,7 +83,7 @@ export function finishSheets(material: HTMLCanvasElement, lamps: HTMLCanvasEleme
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = color ? SRGBColorSpace : NoColorSpace;
     texture.flipY = false;
-    texture.anisotropy = 8;
+    crisp(texture, 8);
     texture.minFilter = LinearMipmapLinearFilter;
     texture.magFilter = LinearFilter;
     return texture;

@@ -2,6 +2,7 @@ import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Materi
 import { clamp, damp } from '../core/math';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
+import { ORDER } from '../render/shared';
 import { Builder, type Finish } from '../render/Builder';
 import type { Drive } from '../sim/Drive';
 import type { Dashboard } from '../ui/Dashboard';
@@ -118,6 +119,9 @@ export class Cockpit {
     this.buildWipers();
     this.group.add(this.own, this.others);
     this.look(false, false);
+    this.group.traverse((part) => {
+      if (part instanceof Mesh && !part.material.transparent) part.renderOrder = ORDER.cabin;
+    });
   }
 
   /** How far from the middle the inside of the body is, at the height of the window sills. */
@@ -569,7 +573,7 @@ export class Cockpit {
     this.wheel.rotation.z = clamp(-player.view.steer * 1.5 - follow, -1.7, 1.7);
     const pulling = player.paddleAnimTimer > 0 ? player.paddleAnimDir : 0;
     this.paddles.forEach((paddle, i) => { paddle.rotation.y = pulling === (i ? 1 : -1) ? (i ? -0.24 : 0.24) : 0; });
-    this.uniforms.uAmbient.value.setHex(zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff);
+    this.uniforms.uAccent.value.setHex(zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff);
 
     this.sweep(dt, wiperSpeed(drive.wiperMode, weather.precip));
     this.windscreen.rush.value = clamp(speedKmh / 130, 0, 1.6);

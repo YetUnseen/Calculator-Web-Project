@@ -1,7 +1,11 @@
-import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3, type Material, type Scene } from 'three';
+import {
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Sphere,
+  Vector3, type Camera, type Material, type Scene
+} from 'three';
 import type { ArchetypeId } from '../data/archetypes';
 import { Builder } from '../render/Builder';
-import { buildShell, buildWells, Lines } from './bodyGeometry';
+import { ORDER } from '../render/shared';
+import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
 import { paintBody, type BodySheets } from './bodyPaint';
 import { buildParts } from './bodyParts';
 import { paintDesign } from './designPaint';
@@ -17,25 +21,15 @@ export interface Lights {
   beacon: number;
 }
 
-/** A car model that can be drawn any number of times. */
-export class BodyModel {
+/** Any number of cars drawn at once from one geometry. */
+class Batch {
   readonly mesh: InstancedMesh;
-  readonly lines: Lines;
-  readonly uniforms: BodyUniforms;
-  private readonly sheets: BodySheets;
   private readonly paint: InstancedBufferAttribute;
   private readonly state: InstancedBufferAttribute;
   private readonly extra: InstancedBufferAttribute;
-  private readonly windows: InstancedMesh[] = [];
   count = 0;
 
-  constructor(readonly id: ArchetypeId, readonly capacity: number, detail: 1 | 2, sheetSize: number, spoiler?: string) {
-    const lines = this.lines = new Lines(bodyOf(id));
-    const b = new Builder();
-    buildShell(b, lines, detail === 2 ? 120 : 52, detail);
-    buildWells(b, lines, detail === 2 ? 28 : 14);
-    buildParts(b, lines, spoiler, detail === 2);
-    const geometry = b.build();
+  constructor(geometry: BufferGeometry, material: Material, private readonly capacity: number) {
     geometry.setAttribute('aColour', geometry.getAttribute('color') as BufferAttribute);
     geometry.deleteAttribute('color');
     const instanced = (size: number) => {
@@ -46,40 +40,13 @@ export class BodyModel {
     geometry.setAttribute('aPaint', this.paint = instanced(3));
     geometry.setAttribute('aState', this.state = instanced(4));
     geometry.setAttribute('aExtra', this.extra = instanced(2));
-    this.sheets = lines.body.shape.design ? paintDesign(lines, sheetSize) : paintBody(lines, sheetSize);
-    this.uniforms = bodyUniforms(lines, this.sheets);
-    this.mesh = new InstancedMesh(geometry, vehicleMaterial(this.uniforms), capacity);
+    this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = ORDER.car;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
-  }
-
-  /** Makes the windows see-through, for a car with a cabin of its own. Gives the glass, and the inside of the shell. */
-  openWindows() {
-    this.uniforms.uOpen.value = 1;
-    for (const kind of ['lining', 'glass'] as const) {
-      const mesh = new InstancedMesh(this.mesh.geometry, vehicleMaterial(this.uniforms, kind), this.capacity);
-      mesh.instanceMatrix = this.mesh.instanceMatrix;
-      mesh.frustumCulled = false;
-      mesh.renderOrder = kind === 'glass' ? 12 : 0;
-      mesh.count = 1;
-      this.windows.push(mesh);
-    }
-    return this.windows;
-  }
-
-  /** The glass is for those outside; the driver sees the inside of the shell, and a windscreen of their own. */
-  showWindows(outside: boolean, inside = false) {
-    const [lining, glass] = this.windows;
-    if (!glass) return;
-    lining.visible = outside || inside;
-    glass.visible = outside;
-  }
-
-  begin() {
-    this.count = 0;
   }
 
   add(matrix: Matrix4, paint: Color, lights: Lights, seed: number) {
@@ -95,14 +62,107 @@ export class BodyModel {
     const { mesh } = this;
     mesh.count = this.count;
     mesh.visible = this.count > 0;
+    if (!mesh.visible) return;
     mesh.instanceMatrix.needsUpdate = true;
     this.paint.needsUpdate = this.state.needsUpdate = this.extra.needsUpdate = true;
+  }
+}
+
+/** How finely a car is modelled: number of cross-sections, and of points around each. */
+const DETAIL = { far: [14, 0.4], traffic: [52, 1], plain: [72, 1.4], full: [120, 2] } satisfies Record<string, [number, number]>;
+export type Detail = Exclude<keyof typeof DETAIL, 'far'>;
+
+/** A car model that can be drawn any number of times. */
+export class BodyModel {
+  readonly mesh: InstancedMesh;
+  readonly lines: Lines;
+  readonly uniforms: BodyUniforms;
+  private readonly sheets: BodySheets;
+  private readonly near: Batch;
+  /** A much simpler model for cars in the distance, made when first needed. */
+  private far: Batch | null = null;
+  private readonly windows: InstancedMesh[] = [];
+  private readonly plain: boolean;
+
+  constructor(readonly id: ArchetypeId, readonly capacity: number, detail: Detail, sheetSize: number, private readonly spoiler?: string) {
+    const lines = this.lines = new Lines(bodyOf(id));
+    const b = new Builder();
+    this.plain = detail === 'plain';
+    const fine = detail !== 'traffic';
+    const [sections, around] = DETAIL[detail];
+    buildShell(b, lines, sections, around);
+    buildWells(b, lines, detail === 'full' ? 28 : 14);
+    buildParts(b, lines, spoiler, fine);
+    this.sheets = lines.body.shape.design ? paintDesign(lines, sheetSize) : paintBody(lines, sheetSize);
+    this.uniforms = bodyUniforms(lines, this.sheets);
+    this.near = new Batch(b.build(), vehicleMaterial(this.uniforms), capacity);
+    this.mesh = this.near.mesh;
+  }
+
+  /** Makes the windows see-through, for a car with a cabin of its own. Gives the glass, and the inside of the shell. */
+  openWindows() {
+    this.uniforms.uOpen.value = 1;
+    const { geometry } = this.mesh;
+    const { height } = this.lines.body;
+    for (const kind of ['lining', 'glass'] as const) {
+      const part = shellAbove(geometry, height * (kind === 'glass' ? 0.4 : 0.25));
+      const mesh = new InstancedMesh(part, vehicleMaterial(this.uniforms, kind), this.capacity);
+      mesh.instanceMatrix = this.mesh.instanceMatrix;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = kind === 'glass' ? 12 : ORDER.car;
+      mesh.count = 1;
+      this.windows.push(mesh);
+    }
+    return this.windows;
+  }
+
+  /** The glass is for those outside; the driver sees the inside of the shell, and a windscreen of their own. */
+  showWindows(outside: boolean, inside = false) {
+    const [lining, glass] = this.windows;
+    if (!glass) return;
+    if (this.plain) {
+      // Windows with a dark cabin painted on them, unless one sits inside
+      this.uniforms.uOpen.value = inside ? 1 : 0;
+      lining.visible = inside;
+      glass.visible = false;
+      return;
+    }
+    lining.visible = outside || inside;
+    glass.visible = outside;
+  }
+
+  /** Gives the simple model, the first time to be put into the scene. */
+  private simple() {
+    if (this.far) return this.far;
+    const { lines, mesh } = this;
+    const b = new Builder();
+    buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
+    buildParts(b, lines, this.spoiler, false);
+    this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
+    mesh.parent?.add(this.far.mesh);
+    return this.far;
+  }
+
+  begin() {
+    this.near.count = 0;
+    if (this.far) this.far.count = 0;
+  }
+
+  add(matrix: Matrix4, paint: Color, lights: Lights, seed: number, distant = false) {
+    (distant ? this.simple() : this.near).add(matrix, paint, lights, seed);
+  }
+
+  end() {
+    this.near.end();
+    this.far?.end();
   }
 
   /** Frees the model, except for its materials, which it hands over: see `PlayerCar.dispose()`. */
   dispose(): Material[] {
-    for (const mesh of [this.mesh, ...this.windows]) mesh.removeFromParent();
-    this.mesh.geometry.dispose();
+    for (const mesh of [this.mesh, ...this.windows]) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
     for (const texture of Object.values(this.sheets)) {
       texture.dispose();
       // Large pictures; not left for the collector to find
@@ -143,33 +203,84 @@ export function addWheels(wheels: Wheels, id: ArchetypeId, ground: Matrix4, roll
   });
 }
 
+/** The part of a car's shell above some height, without the parts mounted on it. Shares its points with the whole. */
+function shellAbove(geometry: BufferGeometry, height: number) {
+  const index = geometry.getIndex()!, position = geometry.getAttribute('position'), surface = geometry.getAttribute('aSurface');
+  const kept: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (surface.getW(corners[0]) >= PART.shell && corners.some((k) => position.getY(k) > height)) kept.push(...corners);
+  }
+  const part = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(geometry.attributes)) part.setAttribute(name, attribute);
+  part.setIndex(kept);
+  return part;
+}
+
 /** Models of every kind of car in traffic, made when first needed. */
 export class Fleet {
   readonly models = new Map<ArchetypeId, BodyModel>();
-  readonly wheels: Wheels;
+  private readonly wheels: Wheels;
+  private readonly farWheels: Wheels;
+  /** Whether cars that only a mirror shows are drawn from simple models. */
+  simpleInMirrors = false;
+  /** Beyond this many metres from the eye, cars are drawn from simple models. */
+  simpleFrom = 150;
+  private readonly eye = new Vector3();
+  private readonly view = new Frustum();
+  private readonly around = new Sphere();
+  /** How far outside the picture something may be and still matter, such as by its shadow; infinite to draw everything. */
+  private margin = Infinity;
+  private mirrored = false;
 
   constructor(private readonly scene: Scene, private readonly capacity: number, private readonly sheetSize: number) {
     this.wheels = new Wheels(capacity * 12, 20);
-    scene.add(this.wheels.mesh);
+    this.farWheels = new Wheels(capacity * 12, 8);
+    scene.add(this.wheels.mesh, this.farWheels.mesh);
   }
 
   get(id: ArchetypeId) {
     let model = this.models.get(id);
     if (!model) {
-      model = new BodyModel(id, this.capacity, 1, this.sheetSize * (id === 'city_bus' ? 2 : 1));
+      model = new BodyModel(id, this.capacity, 'traffic', this.sheetSize * (id === 'city_bus' ? 2 : 1));
       this.models.set(id, model);
       this.scene.add(model.mesh);
     }
     return model;
   }
 
+  /** Settles where the eye is, and which cars it can see. `margin` as above; `mirrored` if a mirror is drawn too. */
+  look(camera: Camera, margin: number, mirrored: boolean) {
+    this.mirrored = mirrored;
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    this.view.setFromProjectionMatrix(world.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.margin = margin;
+  }
+
+  /** Draws a car, unless it is out of sight. `ground` is its place on the road, `body` that of the body on its springs. */
+  add(id: ArchetypeId, ground: Matrix4, body: Matrix4, paint: Color, lights: Lights, seed: number, roll: number, steer: number, blur: number, rim: Color) {
+    const { length, z0, z1 } = bodyOf(id);
+    const { around, eye } = this;
+    around.center.set(0, 1.5, (z0 + z1) / 2).applyMatrix4(ground);
+    around.radius = length / 2 + 2 + (this.mirrored ? 0 : this.margin);
+    const seen = this.view.intersectsSphere(around);
+    if (!seen && !this.mirrored && this.margin < Infinity) return false;
+    // Small mirrors do not show how simple a model is
+    const distant = around.center.distanceTo(eye) > this.simpleFrom || (this.simpleInMirrors && this.mirrored && !seen);
+    this.get(id).add(body, paint, lights, seed, distant);
+    addWheels(distant ? this.farWheels : this.wheels, id, ground, roll, steer, blur, rim);
+    return true;
+  }
+
   begin() {
     this.wheels.begin();
+    this.farWheels.begin();
     for (const model of this.models.values()) model.begin();
   }
 
   end() {
     this.wheels.end();
+    this.farWheels.end();
     for (const model of this.models.values()) model.end();
   }
 }

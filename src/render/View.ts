@@ -18,6 +18,8 @@ import { Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
 import { Post } from './Post';
 import { Precipitation } from './Precipitation';
+import { refilter } from './filtering';
+import { keepFull, refreshMaterials, setLite } from './lite';
 import { guessTier, isPhone, Quality, type TierName } from './quality';
 import { shared } from './shared';
 import { GARAGE_LOOK, Showroom, type FreeArea } from './Showroom';
@@ -97,6 +99,7 @@ export class View {
   * build(): Generator<void> {
     const { renderer, scene, quality } = this;
     const { tier } = quality;
+    setLite(!!tier.lite);
     yield* bakeTextures(renderer, tier.surfaceSize);
     this.world = new World(renderer, scene, this.route, tier);
     yield;
@@ -116,10 +119,16 @@ export class View {
     this.rain = new Precipitation(tier.rain);
     scene.add(this.particles.mesh, this.skids.mesh, this.rain.mesh);
     this.showroom = new Showroom(renderer);
+    keepFull(this.showroom.scene);
     yield;
     this.post = new Post(renderer, scene, this.camera, this.world.sun);
     this.applyTier();
     quality.onChange = () => {
+      if (setLite(!!quality.tier.lite)) {
+        refreshMaterials(scene);
+        refilter(renderer);
+        if (this.car) this.setCar(this.car.specs);
+      }
       this.world.setTier(quality.tier);
       this.applyTier();
     };
@@ -137,6 +146,10 @@ export class View {
     this.post.rebuild(tier, this.width || 1, this.height || 1);
     this.post.setLook(this.inGarage ? GARAGE_LOOK : this.world.look);
     this.rain.resize(tier.rain);
+    this.mirrors.setPlain(!!tier.lite);
+    this.particles.setPlain(!!tier.lite);
+    this.fleet.simpleFrom = tier.lite ? 24 : 150;
+    this.fleet.simpleInMirrors = !!tier.lite;
   }
 
   private pixelRatio() {
@@ -201,7 +214,7 @@ export class View {
     const worn = this.car?.dispose() ?? [];
     for (const material of this.worn) material.dispose();
     this.worn = worn;
-    this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures);
+    this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures, this.quality.tier.lite ? 'plain' : 'full');
     this.car.setWeather(this.weather);
     this.snap = true;
   }
@@ -228,6 +241,7 @@ export class View {
   /** Puts a car in the garage. It is not the one on the road until `setCar()`. */
   setGarageCar(specs: CarSpecs) {
     this.showroom.setCar(specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024);
+    keepFull(this.showroom.scene);
   }
 
   /** Which part of the screen the garage's menus leave free. */
@@ -404,6 +418,9 @@ export class View {
     const wet = weather.wetRoad && tunnel < 0.5;
     const tier = this.quality.tier;
 
+    const mirrored = (inside || this.mirrorRect !== null) && this.mirrors.isDue(tier.mirrorEvery);
+    // Cars out of sight are left out, but for those that a mirror shows, or whose shadow may be seen
+    fleet.look(camera, this.snap ? Infinity : tier.shadowSize ? 30 : 1, mirrored);
     fleet.begin();
     glow.begin();
     world.carMatrix(strand, view.s, view.d, view.yawRel, car.ground);

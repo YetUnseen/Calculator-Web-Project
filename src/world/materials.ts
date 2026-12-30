@@ -17,6 +17,13 @@ export function propMaterial(side?: Side, key = 'prop') {
       vec3 P=vWorld+uOrigin; vec3 up=normalize(vUp);
       vec2 q=abs(up.y)>.7?P.xz:abs(up.x)>abs(up.z)?P.zy:P.xy; float near=smoothstep(70.,12.,length(vWorld-cameraPosition));
       gRough=vSurface.x; gMetal=vSurface.y; gBump=vec2(0.); gAt=q;
+
+#ifdef LITE
+      if(vSurface.w>0.){
+        vec4 k=relief(CONCRETE,q/2.4); float grain=min(mod(vSurface.w,2.),1.); diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*.97,grain); gOpen=mix(1.,.8,grain);
+      }
+      gSun=vSurface.w>1.9?0.:1.;
+#else
       if(vSurface.w>0.){
         gAt=q/2.4; vec4 k=relief(CONCRETE,gAt), m=texture2D(tMacro,q/vec2(32.,16.)); vec3 kf=finish(CONCRETE,gAt).xyz;
         float grain=min(mod(vSurface.w,2.),1.);
@@ -31,6 +38,7 @@ export function propMaterial(side?: Side, key = 'prop') {
         // Painted things are never perfectly flat
         gAt=q/1.7; vec4 k=relief(PLASTER,gAt); diffuseColor.rgb*=.9+.16*k.z; gRough=clamp(gRough*(.82+.3*k.z),.05,1.); gBump=slope(k)*.16*near;
       }
+#endif
       float snow=uSnow*smoothstep(.45,.8,up.y)*step(vSurface.z,.01);
       diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.25*uWet*step(.01,vSurface.w)),vec3(.82,.86,.92),snow*.9);
     }`,
@@ -38,7 +46,8 @@ export function propMaterial(side?: Side, key = 'prop') {
     normal: 'normal=tilted(normal,gAt,gBump);',
     emissive: 'totalEmissiveRadiance+=vColor.rgb*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);',
     lit: `if(vSurface.w>1.9){ // inside a tunnel
-      reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*.03+diffuseColor.rgb*vec3(1.,.8,.55)*(.16+.1*max(-normalize(vUp).y,0.)); reflectedLight.indirectSpecular*=.12; }`
+      reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*.03+diffuseColor.rgb*vec3(1.,.8,.55)*(.16+.1*max(-normalize(vUp).y,0.)); reflectedLight.indirectSpecular*=.12; }`,
+    liteLit: 'if(vSurface.w>1.9) light=light*.03+vec3(1.,.8,.55)*(.16+.1*max(-N.y,0.))+vLamps; light*=1.-.4*gMetal*step(.35,gMetal);'
   });
 }
 
@@ -94,18 +103,32 @@ export function roadMaterial() {
     fragmentPars: /* glsl */`
       varying vec4 vRoad, vLines; varying vec3 vAlong;
       vec2 gBump; float gRough, gPuddle, gPool, gDeep;
-      ${LAMP_POOL}${ROAD_REFLECTION}
+      ${LAMP_POOL}
+      #ifndef LITE
+      ${ROAD_REFLECTION}
+      #endif
+      #ifdef LITE
+      float gWide=.004;
+      float strip(float x, float at, float width){ return clamp((width*.5+gWide-abs(x-at))/gWide,0.,1.); }
+      #else
       float strip(float x, float at, float width){ float w=fwidth(x)+.004; return smoothstep(w,0.,abs(x-at)-width*.5); }
+      #endif
       float dashes(float s, float on, float every){ float t=mod(s,every); float w=fwidth(s)+.01; return smoothstep(0.,w,t)*smoothstep(on+w,on,t); }`,
     color: /* glsl */`
     {
       float s=vRoad.x, d=vRoad.y, lampGain=vRoad.z, urban=vRoad.w;
+      #ifdef LITE
+        gWide=fwidth(d)+.004;
+      #endif
       float lineL=vLines.x, lineR=vLines.y, extra=vLines.z, kind=vLines.w;
       float dist=length(vWorld-cameraPosition); float fine=smoothstep(60.,6.,dist);
       vec2 q=vec2(d,s);
-      vec4 a=relief(ASPHALT,q/1.44); vec3 af=finish(ASPHALT,q/1.44).xyz;
-      vec4 m=texture2D(tMacro,q/vec2(36.,72.)), m2=texture2D(tMacro,q/vec2(7.2,144.)+.4);
-      vec3 P=vWorld+uOrigin; vec4 mw=texture2D(tMacro,P.xz/256.);
+      vec4 a=relief(ASPHALT,q/1.44), m=texture2D(tMacro,q/vec2(36.,72.)); vec3 P=vWorld+uOrigin;
+      #ifdef LITE
+        vec3 af=vec3(.9); vec4 m2=m.gbra, mw=m;
+      #else
+        vec3 af=finish(ASPHALT,q/1.44).xyz; vec4 m2=texture2D(tMacro,q/vec2(7.2,144.)+.4), mw=texture2D(tMacro,P.xz/256.);
+      #endif
       float tone=mix(.5,a.b,.35+.65*fine);
       vec3 c=mix(vec3(.052,.053,.056),vec3(.092,.09,.086),mw.g)*(.45+tone*1.15)*(.78+.44*m.r);
 
@@ -118,10 +141,14 @@ export function roadMaterial() {
       c*=1.-tracks*.2*(.5+m2.g)-oil*.22;
       // Joints between strips of paving, patches and cracks
       float seam=strip(fract(lane/3.7+.5)*3.7,.12,.03)*inLanes*.55;
+
+#ifndef LITE
       float patchy=smoothstep(.71,.73,texture2D(tMacro,floor(q/vec2(3.7,9.))*.173).g)*inLanes*step(.5,fract(floor(s/18.)*.37));
       c*=1.-.24*patchy;
       float crack=smoothstep(.028,.0,abs(m2.b-.52)*fwidth(1.)+abs(texture2D(tMacro,q/vec2(5.,16.)).b-.5))*smoothstep(.55,.7,m.g);
-      c*=1.-(seam+crack*.6)*fine*.7;
+      c*=1.-crack*.6*fine*.7;
+      #endif
+      c*=1.-seam*fine*.7;
       gRough=mix(.89,af.y,fine)-.07*tracks-.1*oil; gBump=slope(a)*(.12+.88*fine)*.5; gOpen=mix(1.,af.x,fine);
 
       // Paint
@@ -143,18 +170,30 @@ export function roadMaterial() {
       c=mix(c,vec3(.72,.4,.03)*(.7+.35*a.b),min(yellow,1.)*.92);
       gRough=mix(gRough,.62,min(white+yellow,1.));
 
-      gPool=lampGain>0.?lampPool(s,d,urban)*lampGain:0.; gDeep=max(-lampGain,0.);
+      gPool=lampGain>0.&&uNight>0.?lampPool(s,d,urban)*lampGain:0.; gDeep=max(-lampGain,0.);
+      #ifdef LITE
+        gSun=1.-clamp(gDeep,0.,1.);
+      #endif
 
       // Water gathers in the tracks and in hollows
       float wet=uWet*(1.-gDeep), snowy=uSnow*(1.-gDeep);
-      float hollow=smoothstep(.5,.72,m.g*.62+texture2D(tMacro,P.xz/32.).r*.42+tracks*.12);
+      
+      #ifdef LITE
+        float hollow=smoothstep(.5,.72,m.g*.62+m.r*.42+tracks*.12);
+      #else
+        float hollow=smoothstep(.5,.72,m.g*.62+texture2D(tMacro,P.xz/32.).r*.42+tracks*.12);
+      #endif
       gPuddle=wet*hollow;
       c*=mix(1.,.55,wet*(.75+.25*hollow));
+
+#ifndef LITE
       if(wet>0.){
         vec2 rain=(texture2D(tRipples,P.xz/2.+floor(uTime*9.)*.217).xy-.5+texture2D(tRipples,P.xz/2.8+floor(uTime*9.+.5)*.391).xy-.5)*fine;
         gBump=mix(gBump*.45,rain*.9,gPuddle);
         gRough=mix(mix(gRough,.34,wet),.035,gPuddle);
       }
+#endif
+
       if(snowy>0.){
         float ruts=tracks*smoothstep(.2,.75,m2.w*.55+m.b*.6)+.35*exp(-across*across*2.2)*inLanes*m2.g;
         float drift=smoothstep(.2,.62,m.r*.45+mw.r*.35+.2+(a.a-.5)*.12-ruts*.62+(abs(d)>7.3&&kind<.5?.35:0.));
@@ -183,6 +222,11 @@ export function roadMaterial() {
         reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,hit.rgb*fres*1.05,hit.a*uReflect*(.45+.55*mirrorish));
       }
     }`,
+    liteLit: /* glsl */`
+      light=mix(light,vec3(1.,.8,.55)*.5,gDeep)+uLampColor*gPool*uNight*5.;
+      if(uWet>0.){ // the sky above, mirrored at a low angle
+        vec3 v=normalize(vWorld-cameraPosition); float k=1.-clamp(-v.y,0.,1.); k*=k; k*=k*k; extra=skyBase(vec3(v.x,abs(v.y),v.z))*k*mix(.28,.85,gPuddle)*uWet*(1.-gDeep);
+      }`,
     lampDiffuse: 0
   });
 }

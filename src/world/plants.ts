@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter,
   SRGBColorSpace, Vector3, type Texture
 } from 'three';
+import { crisp } from '../render/filtering';
 import { randomFrom } from './noise';
 
 export type PlantName = 'oak' | 'birch' | 'pine' | 'spruce' | 'cypress' | 'palm' | 'cactus' | 'shrub' | 'rock';
@@ -212,7 +213,7 @@ function foliageTexture(base: Uint8ClampedArray, size: number) {
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = false;
-  texture.anisotropy = 4;
+  crisp(texture, 4);
   texture.flipY = false;
   texture.needsUpdate = true;
   return texture;

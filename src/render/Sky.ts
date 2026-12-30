@@ -7,7 +7,8 @@ import type { Look } from '../world/looks';
 import { sunDirection } from '../world/looks';
 import { drawQuad, quadMaterial } from './bake';
 import { SKY_GLSL } from './glsl';
-import { shared } from './shared';
+import { isLite, readAmbient } from './lite';
+import { ORDER, shared } from './shared';
 
 const NOISE_SIZE = 48;
 
@@ -144,7 +145,7 @@ varying vec3 vDir;
 uniform sampler2D uClouds, uCloudsBefore;
 uniform float uCloudMix, uStars, uDisc, uTime, uCityGlow;
 uniform vec3 uDiscColor, uGround, uCityColor;
-uniform bool uForEnvironment;
+uniform bool uForEnvironment, uPlain;
 uniform vec4 uMoved; // how far the eye has moved through the clouds since each picture was drawn
 uniform vec2 uFrom;
 precision highp sampler3D; uniform sampler3D uBillow;
@@ -177,9 +178,9 @@ void main(){
     sky+=uDiscColor*disc*uDisc; shine=dot(uDiscColor,vec3(.2126,.7152,.0722))*disc*uDisc;
   }
   if(d.y>0.){
-    vec4 c=mix(cloudsIn(uCloudsBefore,d,uMoved.xy),cloudsIn(uClouds,d,uMoved.zw),uCloudMix);
+    vec4 c=cloudsIn(uClouds,d,uMoved.zw); if(uCloudMix<1.) c=mix(cloudsIn(uCloudsBefore,d,uMoved.xy),c,uCloudMix);
     float covered=1.-c.a;
-    if(!uForEnvironment&&covered>.01&&covered<.995){
+    if(!uPlain&&!uForEnvironment&&covered>.01&&covered<.995){
       // Finer edges than the picture can hold
       vec3 p=vec3(d.xz*(${CLOUD_MIDDLE.toFixed(1)}/max(d.y,.05))+uFrom,0.).xzy*.0011;
       float n=texture(uBillow,p).r*.6+texture(uBillow,p*2.7+.4).r*.4;
@@ -252,7 +253,9 @@ export class Sky {
       uGround: { value: new Color() },
       uCityGlow: { value: 0 },
       uCityColor: { value: new Color(0.05, 0.034, 0.02) },
-      uForEnvironment: { value: false }
+      uForEnvironment: { value: false },
+      /** Leaves out the fine edges of the clouds. */
+      uPlain: { value: false }
     };
     const material = new ShaderMaterial({
       uniforms: this.uniforms,
@@ -264,7 +267,8 @@ export class Sky {
     });
     this.dome = new Mesh(new SphereGeometry(1, 48, 32), material);
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
+    // Last of what is solid, so that it is only worked out where nothing hides it
+    this.dome.renderOrder = ORDER.sky;
     this.dome.matrixAutoUpdate = false;
     this.pmrem = new PMREMGenerator(renderer);
   }
@@ -357,6 +361,13 @@ export class Sky {
     this.environmentTarget?.dispose();
     this.environmentTarget = target;
     this.environment = target.texture;
+    this.measure();
+  }
+
+  /** Works out the plain light that the cheap way of drawing needs. */
+  measure() {
+    this.uniforms.uPlain.value = isLite();
+    if (isLite() && this.environment) readAmbient(this.renderer, this.environment, shared.uAmbientCube.value);
   }
 
   /**
@@ -387,7 +398,8 @@ export class Sky {
         if (this.strip >= this.strips) this.begin();
         this.drawStrip();
         if (this.strip >= this.strips) this.turnOver();
-        else if (uCloudMix.value < 1) uCloudMix.value = this.strip / this.strips;
+        // Two pictures at once cost more, so a slow computer gets over with it soon
+        else if (uCloudMix.value < 1) uCloudMix.value = Math.min(1, (this.strip / this.strips) * (isLite() ? 4 : 1));
       }
     }
     this.follow();

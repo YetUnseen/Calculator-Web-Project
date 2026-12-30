@@ -16,6 +16,8 @@ export interface AirDetail {
 export interface Tier {
   name: string;
   pixelRatio: number;
+  /** Draws the cheap way, see `lite.ts`. */
+  lite?: boolean;
   /** 0 for no shadows. */
   shadowSize: number;
   /** How far from the eye each shadow map reaches, in metres. The more maps, the more work. */
@@ -67,10 +69,10 @@ export const TIERS = {
     terrainDetail: 0.6, trees: 0.3, treeDistance: 380, grass: 0, lamps: 4, rain: 2200, mirrorEvery: 3
   },
   VERY_LOW: {
-    name: 'Very low', pixelRatio: 0.5, shadowSize: 0, shadowReach: [75], ambientOcclusion: 'off', antialias: 'off', bloomLevels: 4,
+    name: 'Very low', lite: true, pixelRatio: 1, shadowSize: 0, shadowReach: [75], ambientOcclusion: 'off', antialias: 'off', bloomLevels: 4,
     air: null,
     motionBlur: 0, roadReflections: false, surfaceSize: 256, cloudWidth: 1024, cloudSteps: 12, viewDistance: 600,
-    terrainDetail: 0.5, trees: 0.12, treeDistance: 240, grass: 0, lamps: 2, rain: 1000, mirrorEvery: 5
+    terrainDetail: 0.5, trees: 0.12, treeDistance: 240, grass: 0, lamps: 2, rain: 1000, mirrorEvery: 4
   }
 } satisfies Record<string, Tier>;
 

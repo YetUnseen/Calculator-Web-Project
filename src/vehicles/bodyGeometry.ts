@@ -121,7 +121,7 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
   const { shape } = body;
   const length = body.z1 - body.z0;
   const { design } = shape;
-  const SIDE = (design ? 11 : 8) * detail, RISE = 5 * detail, BEND = 3 * detail, ROOF = 5 * detail;
+  const [SIDE, RISE, BEND, ROOF] = [design ? 11 : 8, 5, 3, 5].map((steps) => Math.max(2, Math.round(steps * detail)));
   const ringSize = UNDER + SIDE + RISE + BEND + ROOF;
 
   // Sections stand closer together at the ends and around the wheels
@@ -130,7 +130,7 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     const u = i / sections;
     stops.push(u - (Math.sin(u * Math.PI * 2) / (Math.PI * 2)) * 0.62);
   }
-  for (const [t] of shape.top) if (t > 0.02 && t < 0.98) stops.push(t);
+  if (detail >= 1) for (const [t] of shape.top) if (t > 0.02 && t < 0.98) stops.push(t);
   stops.sort((p, q) => p - q);
   const ts = stops.filter((t, i) => i === 0 || t - stops[i - 1] > 0.0022 || t === 1);
 
@@ -242,7 +242,7 @@ export function buildShell(b: Builder, lines: Lines, sections: number, detail: n
     rings.push(ring);
   };
 
-  const shrinks = design && detail > 1 ? [0.002, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.95] : [0.002, 0.15, 0.4, 0.7, 0.9];
+  const shrinks = detail < 1 ? [0.002, 0.7] : design && detail > 1 ? [0.002, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.95] : [0.002, 0.15, 0.4, 0.7, 0.9];
   for (const s of shrinks) addRing(0, s, -0.02 * (1 - s * s));
   for (const t of ts) addRing(t, 1, 0);
   for (const s of [...shrinks].reverse()) addRing(1, s, 0.015 * (1 - s * s));

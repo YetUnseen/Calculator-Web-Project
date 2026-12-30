@@ -46,13 +46,32 @@ vec3 skyBase(vec3 d){
 /** `aerial(color, worldPosition)` puts the air between the camera and a surface in front of it. */
 export const FOG_GLSL = /* glsl */`
 uniform float uTunnel;
-vec3 aerial(vec3 color, vec3 world){
+/** The colour of the air on the way to a place, and how much of the place it hides. */
+vec4 haze(vec3 world){
   vec3 v=world-cameraPosition; float dist=length(v); vec3 d=v/max(dist,1e-3);
   float low=exp(-max(world.y+4.,0.)*.018);
   float mist=1.-exp(-dist*uAir.z*uAir.w*low*.55);
   float amount=1.-(1.-mist)*exp(-pow(dist*uAir.z,1.25));
   d.y=max(d.y,.004);
-  return mix(color,skyBase(normalize(d)),clamp(amount,0.,1.)*(1.-uTunnel*.85));
+  return vec4(skyBase(normalize(d)),clamp(amount,0.,1.)*(1.-uTunnel*.85));
+}
+vec3 aerial(vec3 color, vec3 world){ vec4 air=haze(world); return mix(color,air.rgb,air.a); }
+`;
+
+/** Exposure, film-like tones, colour and a soft dark edge. Needs the uniforms `uGrade`, `uTint`, `uVignette` and `uFade`. */
+export const FILM_GLSL = /* glsl */`
+// Stephen Hill's fit of the ACES film curve
+const mat3 IN=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
+const mat3 OUT=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
+vec3 film(vec3 c){ c=IN*c; c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return clamp(OUT*c,0.,1.); }
+vec3 graded(vec3 c, vec2 uv, float wide){
+  c=max(c,0.)*uGrade.x*uTint;
+  vec2 e=(uv-.5)*vec2(min(wide,1.9)*.62,1.); c*=mix(1.,smoothstep(1.05,.25,dot(e,e)*1.6),uVignette);
+  c=film(c*1.18);
+  float l=dot(c,vec3(.2126,.7152,.0722));
+  c=max(mix(vec3(l),c,uGrade.y),0.);
+  c=pow(c,vec3(uGrade.z))*pow(.22,1.-uGrade.z);
+  return mix(c,vec3(0.),uFade);
 }
 `;
 

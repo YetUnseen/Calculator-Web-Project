@@ -3,6 +3,7 @@ import {
   Scene, ShaderMaterial, UnsignedByteType, WebGLRenderTarget, type IUniform, type Texture, type TextureDataType,
   type WebGLRenderer
 } from 'three';
+import { crisp } from './filtering';
 import { NOISE_GLSL } from './glsl';
 
 const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -50,9 +51,9 @@ export function bake(renderer: WebGLRenderer, width: number, height: number, bod
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
     wrapS: repeat ? RepeatWrapping : ClampToEdgeWrapping,
-    wrapT: repeat ? RepeatWrapping : ClampToEdgeWrapping,
-    anisotropy: Math.min(anisotropy, renderer.capabilities.getMaxAnisotropy())
+    wrapT: repeat ? RepeatWrapping : ClampToEdgeWrapping
   });
+  crisp(target.texture, anisotropy);
   const material = quadMaterial(body, uniforms);
   drawQuad(renderer, material, target);
   material.dispose();

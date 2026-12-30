@@ -1,6 +1,7 @@
 import { Group, Mesh, Vector3, type Material } from 'three';
 import { hash01 } from '../core/math';
 import { Builder } from '../render/Builder';
+import { ORDER } from '../render/shared';
 import { MEDIAN_D, type Strand } from './RoadNetwork';
 import { SignBuilder, SIGNS, type SignCell } from './signs';
 
@@ -72,6 +73,7 @@ export class Roadside {
     for (const [builder, material] of [[this.props, materials.prop], [this.signs, materials.sign]] as const) {
       if (builder instanceof Builder ? !builder.vertexCount : builder.isEmpty) continue;
       const mesh = new Mesh(builder.build(), material);
+      mesh.renderOrder = ORDER.prop;
       mesh.castShadow = builder === this.props;
       mesh.receiveShadow = true;
       this.group.add(mesh);

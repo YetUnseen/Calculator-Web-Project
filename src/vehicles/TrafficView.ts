@@ -8,7 +8,7 @@ import { shared } from '../render/shared';
 import { CHUNK_LENGTH } from '../world/RoadChunk';
 import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
 import type { World } from '../world/World';
-import { addWheels, Fleet, type Lights } from './Fleet';
+import { Fleet, type Lights } from './Fleet';
 import { bodyOf, type Body } from './shapes';
 
 const BEHIND = -140;
@@ -380,9 +380,8 @@ export class TrafficView {
     const shape = bodyOf(id);
     tilt.compose(point.set(0, Math.sin(this.traffic.simTime * (5 + seed * 3) + seed * 9) * 0.0035 * smoothstep(5, 25, speed), 0), turn.setFromEuler(euler.set(pitch, 0, lean)), size.set(1, 1, 1));
     body.multiplyMatrices(ground, tilt);
-    fleet.get(id).add(body, paint, lights, seed);
-    addWheels(fleet.wheels, id, ground, roll, steer, smoothstep(4, 14, speed), HUB);
-    if (ahead < 260) glow.underneath(ground, shape, 0.8);
+    const seen = fleet.add(id, ground, body, paint, lights, seed, roll, steer, smoothstep(4, 14, speed), HUB);
+    if (seen && ahead < 260) glow.underneath(ground, shape, 0.8);
     if (lights.on > 0.4 && ahead < 420) glow.beams(ground, shape, lights.on * (0.012 + night * 0.075));
     glow.lamps(body, shape, lights, eye, night);
     if (lights.beacon > 0) glow.beacon(body, shape, shared.uTime.value, night);

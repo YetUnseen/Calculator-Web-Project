@@ -10,6 +10,8 @@ import { N8AOPostPass } from 'n8ao';
 import type { Sun } from './SunShadows';
 import type { Look } from '../world/looks';
 import { AirEffect } from './Air';
+import { FILM_GLSL } from './glsl';
+import { LitePicture } from './lite';
 import { shared } from './shared';
 import type { Tier } from './quality';
 
@@ -114,19 +116,10 @@ class GradeEffect extends Effect {
   constructor() {
     super('GradeEffect', /* glsl */`
       uniform vec4 uGrade; uniform float uFade; uniform float uVignette; uniform vec3 uTint;
-      // Stephen Hill's fit of the ACES film curve
-      const mat3 IN=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
-      const mat3 OUT=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
-      vec3 film(vec3 c){ c=IN*c; c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return clamp(OUT*c,0.,1.); }
+      ${FILM_GLSL}
       float grain(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
-        vec3 c=max(inputColor.rgb,0.)*uGrade.x*uTint;
-        vec2 e=(uv-.5)*vec2(min(aspect,1.9)*.62,1.); c*=mix(1.,smoothstep(1.05,.25,dot(e,e)*1.6),uVignette);
-        c=film(c*1.18);
-        float l=dot(c,vec3(.2126,.7152,.0722));
-        c=max(mix(vec3(l),c,uGrade.y),0.);
-        c=pow(c,vec3(uGrade.z))*pow(.22,1.-uGrade.z);
-        c=mix(c,vec3(0.),uFade);
+        vec3 c=graded(inputColor.rgb,uv,aspect);
         c+=(grain(gl_FragCoord.xy+fract(time)*97.)-.5)*.0035;
         outputColor=vec4(c,1.);
       }`, {
@@ -163,9 +156,10 @@ void main(){
 /** Everything that happens to the picture between drawing the scene and showing it. */
 export class Post {
   readonly grade = new GradeEffect();
-  private composer: EffectComposer;
-  private renderPass: RenderPass;
-  private bloom: BloomEffect;
+  private composer: EffectComposer | null = null;
+  /** Takes the place of the composer and its effects at the lowest quality. */
+  private lite: LitePicture | null = null;
+  private bloom: BloomEffect | null = null;
   private blur: SpeedBlurEffect | null = null;
   private keep: KeepFramePass | null = null;
   private occlusion: N8AOPostPass | null = null;
@@ -181,17 +175,24 @@ export class Post {
   /** Puts the passes together for a quality level. */
   rebuild(tier: Tier, width: number, height: number) {
     this.composer?.dispose();
+    this.lite?.dispose();
+    this.composer = this.bloom = this.lite = null;
+    this.keep = this.occlusion = this.blur = this.air = null;
+    this.fresh = true;
+    shared.uLastFrame.value = null;
     const { renderer, scene, camera } = this;
+    if (tier.lite) {
+      const uniform = (name: string) => this.grade.uniforms.get(name)!;
+      this.lite = new LitePicture(renderer, { uGrade: uniform('uGrade'), uFade: uniform('uFade'), uVignette: uniform('uVignette'), uTint: uniform('uTint') });
+      this.setSize(width, height);
+      return;
+    }
     const composer = this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
-    this.renderPass = new RenderPass(scene, camera);
-    composer.addPass(this.renderPass);
-    this.keep = null;
-    this.occlusion = null;
-    this.blur = null;
+    composer.addPass(new RenderPass(scene, camera));
     if (tier.roadReflections) {
       this.keep = new KeepFramePass(camera);
       composer.addPass(this.keep);
-    } else shared.uLastFrame.value = null;
+    }
     if (tier.ambientOcclusion !== 'off') {
       const pass = this.occlusion = new N8AOPostPass(scene, camera, width, height);
       Object.assign(pass.configuration, {
@@ -206,7 +207,6 @@ export class Post {
       composer.addPass(new EffectPass(camera, this.blur));
     }
     const effects: Effect[] = [];
-    this.air = null;
     if (tier.air) {
       this.air = new AirEffect(tier.air);
       this.air.camera = camera;
@@ -225,18 +225,20 @@ export class Post {
     if (tier.antialias === 'smaa') composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
     else if (tier.antialias === 'fast') composer.addPass(new EffectPass(camera, new FXAAEffect()));
     this.setSize(width, height);
-    this.fresh = true;
   }
 
   setSize(width: number, height: number) {
-    this.composer.setSize(width, height, false);
+    this.composer?.setSize(width, height, false);
+    if (!this.lite) return;
+    const ratio = this.renderer.getPixelRatio();
+    this.lite.setSize(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
   }
 
   setLook(look: Look) {
     this.grade.setLook(look);
     this.air?.setLook(look);
     this.bloomLevel = look.bloom;
-    this.bloom.intensity = look.bloom;
+    if (this.bloom) this.bloom.intensity = look.bloom;
   }
 
   /** Draws another scene from now on. */
@@ -249,8 +251,8 @@ export class Post {
       this.air.camera = camera;
       this.air.carCount = 0;
     }
-    this.composer.setMainScene(scene);
-    this.composer.setMainCamera(camera as Camera as never);
+    this.composer?.setMainScene(scene);
+    this.composer?.setMainCamera(camera as Camera as never);
     if (this.occlusion) {
       this.occlusion.scene = scene;
       this.occlusion.camera = camera;
@@ -284,12 +286,14 @@ export class Post {
       this.blur.set('uAmount', this.fresh || dt <= 0 ? 0 : blur * Math.min(1.6, (1 / 60) / dt));
     }
     if (this.fresh) shared.uReflect.value = 0;
-    this.composer.render(Math.max(dt, 1e-4));
+    if (this.lite) this.lite.render(this.scene, camera);
+    else this.composer?.render(Math.max(dt, 1e-4));
     if (this.blur) this.blur.before.copy(this.matrix);
     this.fresh = false;
   }
 
   dispose() {
-    this.composer.dispose();
+    this.composer?.dispose();
+    this.lite?.dispose();
   }
 }

@@ -2,9 +2,13 @@ import {
   Color, Matrix4, ShaderChunk, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms
 } from 'three';
 import { FOG_GLSL, SKY_GLSL } from './glsl';
+import { drawsLite, liteFragment, liteVertex } from './lite';
 import { SURFACE_GLSL } from './surfaceNames';
 
 export const MAX_LAMPS = 10;
+
+/** What is solid is drawn from near to far, so that little is worked out only to be hidden. Low numbers come first. */
+export const ORDER = { cabin: -7, car: -6, road: -4, prop: -3, building: -2, ground: 0, water: 1, sky: 10 } as const;
 
 // The sun's light passes the clouds before it gets anywhere
 ShaderChunk.lights_fragment_begin = ShaderChunk.lights_fragment_begin.replace(
@@ -36,6 +40,10 @@ export const shared = {
   uBeamRight: { value: new Vector3(1, 0, 0) },
   /** 0 dipped, 1 full beam. */
   uBeamHigh: { value: 0 },
+  /** For the cheap way to draw: sunlight on a surface that faces it, and light from the sky: from +x, -x, +y, -y, +z, -z, and how strong. */
+  uSunlight: { value: new Vector3() },
+  uAmbientCube: { value: Array.from({ length: 6 }, () => new Vector3()) },
+  uAmbient: { value: 1 },
   /** The picture from the frame before, with distances in alpha, for reflections in wet roads. */
   uLastFrame: { value: null as Texture | null },
   uLastMatrix: { value: new Matrix4() },
@@ -80,6 +88,12 @@ export interface Patch {
   /** How the street lamps' light reaches it: a factor for the diffuse part. */
   lampDiffuse?: number;
   fog?: boolean;
+  /** Only for the cheap way to draw. May change `N`, the way the surface faces in the world, and `gSun`. */
+  liteFacing?: string;
+  /** May change `light`, which `diffuseColor` is about to be lit by, and add to `extra`, such as reflections. */
+  liteLit?: string;
+  /** Haze for every pixel, for surfaces with corners far apart. */
+  liteFine?: boolean;
 }
 
 const LAMP_LOOP = (diffuse: number) => /* glsl */`
@@ -128,6 +142,11 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
   const { lamps = true, fog = true, lampDiffuse = 1 } = patch;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, shared, patch.uniforms);
+    if (drawsLite(material)) {
+      shader.vertexShader = liteVertex(shader.vertexShader, patch, MAX_LAMPS);
+      shader.fragmentShader = liteFragment(patch);
+      return;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nuniform float uTime, uWind;\nuniform vec3 uOrigin;\n${patch.vertexPars ?? ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${patch.vertexNormal ?? ''}`)
@@ -187,6 +206,6 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
     }
     shader.fragmentShader = fragment;
   };
-  material.customProgramCacheKey = () => patch.key;
+  material.customProgramCacheKey = () => (drawsLite(material) ? `${patch.key}/lite` : patch.key);
   return material;
 }

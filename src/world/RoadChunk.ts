@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
+import { ORDER } from '../render/shared';
 import { LAMP_SPACING, MEDIAN_D, OPPOSING_INNER, OPPOSING_OUTER, type Row, type Strand } from './RoadNetwork';
 import type { Frame } from './RoadPath';
 import type { Tunnel } from '../sim/route';
@@ -212,12 +213,13 @@ export class RoadChunk {
     const verge = this.verges();
     for (const tunnel of strand.route.getNearbyHighwayTunnel((from + to) / 2, CHUNK_LENGTH, CHUNK_LENGTH)) this.tunnel(props, verge, tunnel);
 
-    this.add(new Mesh(surface.build(), materials.road), false);
-    if (verge.position.length) this.add(new Mesh(verge.build(), materials.ground), false);
-    if (props.vertexCount) this.add(new Mesh(props.build(), materials.prop), true);
+    this.add(new Mesh(surface.build(), materials.road), false, ORDER.road);
+    if (verge.position.length) this.add(new Mesh(verge.build(), materials.ground), false, ORDER.ground);
+    if (props.vertexCount) this.add(new Mesh(props.build(), materials.prop), true, ORDER.prop);
   }
 
-  private add(mesh: Mesh, casts: boolean) {
+  private add(mesh: Mesh, casts: boolean, order: number) {
+    mesh.renderOrder = order;
     mesh.receiveShadow = true;
     mesh.castShadow = casts;
     this.group.add(mesh);

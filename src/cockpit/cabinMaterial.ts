@@ -14,7 +14,7 @@ export const cabinUniforms = () => ({
   /** Where the wheels are, how far their arches reach, and how high the hubs are: nothing of the cabin shows in there. */
   uWells: { value: new Vector4(99, 99, 0, 0) },
   uWellSide: { value: 9 },
-  uAmbient: { value: new Color(0x2aa8ff) }
+  uAccent: { value: new Color(0x2aa8ff) }
 });
 export type CabinUniforms = ReturnType<typeof cabinUniforms>;
 
@@ -25,7 +25,7 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     vertexPars: 'attribute vec4 aSurface; varying vec4 vSurface; varying vec3 vP, vN;',
     vertex: 'vSurface=aSurface; vP=position; vN=normal;',
     fragmentPars: /* glsl */`
-      varying vec4 vSurface; varying vec3 vP, vN; uniform vec3 uSunIn, uAmbient; uniform vec4 uHouse, uHouse2, uWells; uniform float uWellSide;
+      varying vec4 vSurface; varying vec3 vP, vN; uniform vec3 uSunIn, uAccent; uniform vec4 uHouse, uHouse2, uWells; uniform float uWellSide;
       vec2 gGrain, gBump, gAt; float gR, gM;
       float h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
@@ -61,7 +61,7 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     }`,
     surface: 'roughnessFactor=clamp(gR,.04,1.); metalnessFactor=gM;',
     normal: '{ normal=tilted(normal,gAt,gBump); vec3 t=normalize(cross(normal,vec3(.31,.9,.29))); normal=normalize(normal+t*gGrain.x+cross(normal,t)*gGrain.y); }',
-    emissive: 'totalEmissiveRadiance+=vSurface.z>0.?vColor.rgb*vSurface.z:uAmbient*(-vSurface.z*(.05+uNight));',
+    emissive: 'totalEmissiveRadiance+=vSurface.z>0.?vColor.rgb*vSurface.z:uAccent*(-vSurface.z*(.05+uNight));',
     lit: /* glsl */`
     {
       float sun=sunlit(vP)*.82; reflectedLight.directDiffuse*=sun; reflectedLight.directSpecular*=sun;
@@ -70,9 +70,14 @@ export function cabinMaterial(uniforms: CabinUniforms) {
       float see=mix(.45,1.15,high)*(.5+.5*clamp(n.y*.35+.5+n.z*.0,0.,1.));
       reflectedLight.indirectDiffuse*=see; reflectedLight.indirectSpecular*=see*.75;
       // Light that comes back off the road and the seats
-      reflectedLight.indirectDiffuse+=diffuseColor.rgb*(uAmbient*uNight*.012+vec3(.012,.014,.017)*uNight);
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*(uAccent*uNight*.012+vec3(.012,.014,.017)*uNight);
       reflectedLight.indirectDiffuse+=diffuseColor.rgb*(uHorizon*.2+uZenith*.12)*(1.-uTunnel)*(.6+.4*high);
     }`,
+    liteLit: /* glsl */`
+      float high=smoothstep(uHouse.z-.5,uHouse.z+.12,vP.y);
+      light=ambientOn(N)*uAmbient*gOpen*mix(.45,1.15,high)*.8+uSunlight*max(dot(N,uSunDir),0.)*sunlit(vP)*.82+vLamps
+        +(uAccent*uNight*.012+vec3(.012,.014,.017)*uNight)+(uHorizon*.2+uZenith*.12)*(1.-uTunnel)*(.6+.4*high);
+      if(gR<.5) extra=mix(vec3(.04),diffuseColor.rgb,gM)*mirrorOf(reflect(normalize(vWorld-cameraPosition),N),gR)*(1.-gR)*mix(.3,.8,high);`,
     fog: false,
     lampDiffuse: 1
   });

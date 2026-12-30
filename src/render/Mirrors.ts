@@ -49,6 +49,19 @@ export class Mirrors {
     this.overlay.add(quad);
   }
 
+  /** Smaller pictures that show less of the distance, for slow computers. */
+  setPlain(plain: boolean) {
+    const share = plain ? 0.5 : 1;
+    this.rear.setSize(REAR.width * share, REAR.height * share);
+    for (const side of [this.left, this.right]) side.setSize(SIDE.width * share, SIDE.height * share);
+    this.camera.far = plain ? 350 : 900;
+  }
+
+  /** Whether the next `update` will draw. */
+  isDue(every: number) {
+    return this.frame % every === 0;
+  }
+
   /** Draw on the next update, whichever frame it falls on. */
   refresh() {
     this.frame = 0;

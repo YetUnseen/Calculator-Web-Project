@@ -38,6 +38,15 @@ export function groundMaterial(key = 'ground') {
     {
       vec3 P=vWorld+uOrigin; vec2 p=P.xz; float dist=length(vWorld-cameraPosition);
       vec3 up=normalize(vUp);
+      #ifdef LITE
+        vec4 m=texture2D(tMacro,p/128.), g=relief(GROUND,p/4.); float steep=1.-up.y, fine=smoothstep(90.,8.,dist);
+        vec3 c=diffuseColor.rgb*(.55+mix(.42,g.b,.35+.5*fine)*1.12)*(.72+.56*m.r)*.98; c=mix(c,c*vec3(1.25,1.12,.76),smoothstep(.5,.75,m.g)*.45);
+        float rocky=smoothstep(.16,.34,steep*(.7+.75*m.b)+vGround.x*.5+(g.a-.5)*.12);
+        c=mix(c,mix(vec3(.2,.195,.185),vec3(.42,.165,.075),clamp(vGround.w,0.,1.))*(.5+g.b*.7),rocky);
+        float town=clamp(-vGround.z,0.,1.), paved=max(vGround.z,0.); vec3 paving=vec3(.27,.262,.25)*(.6+g.b*.5)*(.75+.4*m.g);
+        if(town>0.){ paving=mix(vec3(.155,.153,.15),vec3(.2,.178,.145),smoothstep(.42,.75,m.b))*(.65+g.b*.6)*(.85+.3*m.r); town*=1.-smoothstep(.52,.72,m.g)*.7; paved=town; }
+        c=mix(c,paving,paved); gRough=1.;
+      #else
       vec4 m=texture2D(tMacro,p/128.), m2=texture2D(tMacro,p/512.+.37);
       vec4 g=relief(GROUND,p/4.), g2=relief(GROUND,p/32.+.21); vec3 gf=finish(GROUND,p/4.).xyz;
       float fine=smoothstep(90.,8.,dist);
@@ -69,6 +78,7 @@ export function groundMaterial(key = 'ground') {
         town*=1.-yard*.7; paved=town;
       }
       c=mix(c,paving,paved); gBump=mix(gBump,slope(k)*.4,paved); gRough=mix(gRough,kf.y,paved); gOpen=mix(gOpen,kf.x,paved);
+      #endif
 
       float cap=max(vGround.y,uSnow*1.2);
       float snow=smoothstep(.35,.6,cap+(m.r-.5)*.5-steep*1.5+(g.a-.5)*.25*(1.-uSnow));

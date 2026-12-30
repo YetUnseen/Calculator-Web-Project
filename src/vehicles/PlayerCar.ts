@@ -5,7 +5,7 @@ import type { Weather } from '../data/weather';
 import { Cockpit } from '../cockpit/Cockpit';
 import type { BeamMode, CarSpecs } from '../sim/types';
 import type { CarGlow } from './TrafficView';
-import { addWheels, BodyModel, type Lights } from './Fleet';
+import { addWheels, BodyModel, type Detail, type Lights } from './Fleet';
 import { bodyOf } from './shapes';
 import { Wheels } from './wheels';
 
@@ -42,12 +42,12 @@ export class PlayerCar {
   private turned = 0;
   private within = false;
 
-  constructor(readonly scene: Scene, readonly specs: CarSpecs, sheetSize: number, mirrors?: { rear: Texture; left: Texture; right: Texture }) {
+  constructor(readonly scene: Scene, readonly specs: CarSpecs, sheetSize: number, mirrors?: { rear: Texture; left: Texture; right: Texture }, private readonly detail: Detail = 'full') {
     const { archetype, custom } = specs;
     this.shape = bodyOf(archetype);
     const { design } = this.shape.shape;
-    this.wheels = new Wheels(48, 48, design?.wheels);
-    this.model = new BodyModel(archetype, 1, 2, sheetSize, custom.spoiler);
+    this.wheels = new Wheels(48, detail === 'full' ? 48 : 24, design?.wheels);
+    this.model = new BodyModel(archetype, 1, detail, sheetSize, custom.spoiler);
     const { uniforms } = this.model;
     uniforms.uTint.value.setRGB(...(TINTS[custom.tint] ?? TINTS.light));
     const stripe = colorOf(STRIPE_STYLES, custom.stripe);
@@ -131,6 +131,7 @@ export class PlayerCar {
     this.within = inside;
     this.model.showWindows(!inside, inside);
     this.cockpit.look(inside, driven);
+    if (this.detail === 'plain') this.cabin.visible = inside;
   }
 
   /**
