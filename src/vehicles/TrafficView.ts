@@ -43,8 +43,14 @@ interface Extra {
   away: number;
 }
 
+/** Metres along the D-100 where line 500T ends, at Cevizlibağ. West of there, buses are coaches again. */
+const END_500T = 51500;
+const YELLOW = new Color(0xf2b705);
+const is500T = (strand: Strand, s: number) => strand.route.map !== null && s < END_500T;
+
 interface Shown {
   npc: Npc;
+  type: ArchetypeId;
   roll: number;
   brake: number;
   seed: number;
@@ -179,7 +185,7 @@ export class TrafficView {
 
   /** The kinds of car that can turn up, so that they can be made before the drive starts. */
   static readonly types: ArchetypeId[] = [
-    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
+    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'city_bus', 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
   ];
 
   /** @param headlights how strongly other drivers' lamps shine in this weather */
@@ -216,7 +222,7 @@ export class TrafficView {
   private toGhost(npc: Npc, strand: Strand) {
     const entry = this.shown.get(npc.id);
     this.ghosts.push({
-      strand, type: npc.typeKey, s: npc.s, d: npc.d, v: npc.v, yaw: npc.yaw, way: 1, paint: entry?.paint ?? new Color(npc.paint),
+      strand, type: entry?.type ?? npc.typeKey, s: npc.s, d: npc.d, v: npc.v, yaw: npc.yaw, way: 1, paint: entry?.paint ?? new Color(npc.paint),
       seed: entry?.seed ?? 0.4, roll: entry?.roll ?? 0, lane: 0, away: 0
     });
   }
@@ -229,7 +235,10 @@ export class TrafficView {
       const s = lerp(npc.prevS, npc.s, alpha);
       let entry = this.shown.get(npc.id);
       if (!entry) {
-        entry = { npc, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: new Color(npc.paint) };
+        const city = npc.typeKey === 'bus' && is500T(strand, s);
+        entry = {
+          npc, type: city ? 'city_bus' : npc.typeKey, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: city ? YELLOW : new Color(npc.paint)
+        };
         this.shown.set(npc.id, entry);
       }
       entry.frame = this.frame;
@@ -252,7 +261,7 @@ export class TrafficView {
 
       entry.roll += (npc.v * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
       this.world.carMatrix(strand, s, lerp(npc.prevD, npc.d, alpha), lerp(npc.prevYaw, npc.yaw, alpha), ground);
-      this.draw(npc.typeKey, entry.paint, entry.seed, entry.roll, npc.steerAngle, npc.v, clamp(npc.accel * 0.009, -0.032, 0.026), npc.roll, night, eye, s - playerS);
+      this.draw(entry.type, entry.paint, entry.seed, entry.roll, npc.steerAngle, npc.v, clamp(npc.accel * 0.009, -0.032, 0.026), npc.roll, night, eye, s - playerS);
     }
     for (const [id, entry] of this.shown) {
       if (entry.frame === this.frame) continue;
@@ -296,12 +305,13 @@ export class TrafficView {
     const wanted = Math.round(clamp(ONCOMING_COUNT * load, 6, 34));
     while (oncoming.length < wanted) {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
-      const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
+      const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
       const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
       this.laneTail[lane] = s;
+      const city = type === 'bus' && is500T(strand, s);
       oncoming.push({
-        strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
-        paint: new Color(type === 'taxi' ? 0xf5b400 : PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
+        strand, type: city ? 'city_bus' : type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
+        paint: city ? YELLOW : new Color(type === 'taxi' ? 0xf5b400 : PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
       });
     }
     for (let i = oncoming.length - 1; i >= 0; i--) {

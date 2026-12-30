@@ -120,14 +120,14 @@ export class Fleet {
   readonly wheels: Wheels;
 
   constructor(private readonly scene: Scene, private readonly capacity: number, private readonly sheetSize: number) {
-    this.wheels = new Wheels(capacity * 8, 20);
+    this.wheels = new Wheels(capacity * 12, 20);
     scene.add(this.wheels.mesh);
   }
 
   get(id: ArchetypeId) {
     let model = this.models.get(id);
     if (!model) {
-      model = new BodyModel(id, this.capacity, 1, this.sheetSize);
+      model = new BodyModel(id, this.capacity, 1, this.sheetSize * (id === 'city_bus' ? 2 : 1));
       this.models.set(id, model);
       this.scene.add(model.mesh);
     }

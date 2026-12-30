@@ -127,7 +127,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
   };
 
   const car = L < 7;
-  const box1 = shape.livery === 'coach' || shape.livery === 'freight';
+  const box1 = shape.livery === 'coach' || shape.livery === 'cityBus' || shape.livery === 'freight';
   const span = (from: number, to: number, steps: number, at: (t: number) => number): P[] =>
     Array.from({ length: steps + 1 }, (_, i) => {
       const t = from + ((to - from) * i) / steps;
@@ -582,7 +582,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
           fill(g, [[hw * 0.12, H * 0.57], [hw * 0.14, H * 0.83], [hw * 0.68, H * 0.83], [hw * 0.72, H * 0.57]], GLASS, 0.02);
         });
         fill(g, [[-hw, 0], [-hw, H * 0.17], [hw, H * 0.17], [hw, 0]], PLASTIC);
-      } else if (shape.livery === 'coach') {
+      } else if (shape.livery === 'coach' || shape.livery === 'cityBus') {
         fill(g, [[-hw * 0.82, H * 0.52], [-hw * 0.78, H * 0.86], [hw * 0.78, H * 0.86], [hw * 0.82, H * 0.52]], PLASTIC, 0.1);
         fill(g, [[-hw * 0.79, H * 0.54], [-hw * 0.75, H * 0.85], [hw * 0.75, H * 0.85], [hw * 0.79, H * 0.54]], GLASS, 0.05);
         for (let i = 0; i < 7; i++) line(g, [[-hw * 0.6, H * (0.2 + i * 0.028)], [hw * 0.6, H * (0.2 + i * 0.028)]], PLASTIC, 0.04);
@@ -619,11 +619,14 @@ export function paintBody(lines: Lines, size: number): BodySheets {
   const plate = (g: G, y: number, text: string) => {
     box(g, -0.26, y - 0.056, 0.52, 0.112, '#e9ecec', 0.012);
     box(g, -0.256, y - 0.052, 0.045, 0.104, '#1d4fa3', 0.008);
-    words(g, text, 0.02, y, 0.094, '#15181c', '700', 0.82);
+    words(g, text, 0.022, y, 0.092, '#15181c', '700', 0.76);
+    words(g, 'TR', -0.2335, y - 0.028, 0.034, '#e9ecec', '700', 0.9);
   };
   const [a, b] = [body.id.charCodeAt(0), body.id.charCodeAt(body.id.length - 1)];
-  const number = `${String.fromCharCode(65 + (a % 26), 65 + ((a * b) % 26))} ${100 + ((a * 37 + b * 91) % 899)} ${String.fromCharCode(65 + (b % 26))}`;
-  if (!box1 || shape.livery === 'coach') {
+  // Istanbul's plates begin with 34; Q, W and X are not used
+  const letter = (i: number) => 'ABCDEFGHJKLMNPRSTUVYZ'[i % 21];
+  const number = `34 ${letter(a)}${letter(a * b)}${letter(b * 5)} ${100 + ((a * 37 + b * 91) % 899)}`;
+  if (!box1 || shape.livery !== 'freight') {
     rear(k, (g) => plate(g, car ? plateY() : H * 0.21, number));
     if (car && shape.grille !== 'none') front(k, (g) => plate(g, lines.floor(0) + 0.14, number));
   }
@@ -652,16 +655,16 @@ export function paintBody(lines: Lines, size: number): BodySheets {
       const [d0, , d2] = shape.doors;
       const y0 = 0, y1 = H * 0.68;
       box(g, lines.z(d0), y0, lines.z(d2 + 0.03) - lines.z(d0), y1, '#eef1f3', 0);
-      write('POLICE', lines.z(0.5), H * 0.5, 0.21, '#10151c', '800', 1.15);
-      write('HIGHWAY PATROL', lines.z(0.5), H * 0.385, 0.066, '#1d4fa3', '700', 1.1);
-      write('911', lines.z(0.865), H * 0.57, 0.1, '#eef1f3', '800');
+      write('POLİS', lines.z(0.5), H * 0.5, 0.21, '#10151c', '800', 1.15);
+      write('TRAFİK', lines.z(0.5), H * 0.385, 0.066, '#1d4fa3', '700', 1.1);
+      write('112', lines.z(0.865), H * 0.57, 0.1, '#eef1f3', '800');
     });
-    rear(k, (g) => words(g, 'POLICE', 0, yt - 0.055, 0.075, '#eef1f3', '800', 1.2));
+    rear(k, (g) => words(g, 'POLİS', 0, yt - 0.055, 0.075, '#eef1f3', '800', 1.2));
   } else if (shape.livery === 'taxi') {
     sides((g, write) => {
       const y = H * 0.485, s = 0.05;
       for (let i = 0; i < 38; i++) for (const row of [0, 1]) if ((i + row) % 2) box(g, lines.z(0.29) + i * s, y + row * s, s, s, '#15171a', 0);
-      write('CITY CAB', lines.z(0.4), H * 0.4, 0.09, '#15171a', '800', 1.1);
+      write('TAKSİ', lines.z(0.4), H * 0.4, 0.09, '#15171a', '800', 1.1);
       write('24 h', lines.z(0.62), H * 0.4, 0.09, '#15171a', '800', 1.1);
     });
   } else if (shape.livery === 'coach') {
@@ -674,6 +677,25 @@ export function paintBody(lines: Lines, size: number): BodySheets {
       write('Halcyon Lines', lines.z(0.56), H * 0.36, 0.34, 'rgba(255,255,255,.95)', '800');
     });
     front(k, (g) => words(g, 'EXPRESS 101', 0, H * 0.885, 0.2, '#ffb52e', '700'));
+  }
+
+  if (shape.livery === 'cityBus') {
+    const LED = '#ffb000';
+    sides((g, write) => {
+      fill(g, [...span(0, 1, 2, () => 0), ...span(1, 0, 2, () => H * 0.2)], '#23272b');
+      fill(g, [...span(0, 1, 2, () => H * 0.2), ...span(1, 0, 2, () => H * 0.215)], '#e9ecec');
+      write('500T', lines.z(0.14), H * 0.75, 0.32, LED, '800', 1.05);
+      write('TUZLA - CEVİZLİBAĞ', lines.z(0.315), H * 0.75, 0.2, LED, '700', 0.85);
+    });
+    side(m, (g) => box(g, lines.z(0.097), H * 0.69, lines.z(0.387) - lines.z(0.097), H * 0.12, PLASTIC, 0.02));
+    front(m, (g) => box(g, -W * 0.45, H * 0.835, W * 0.9, H * 0.125, PLASTIC, 0.04));
+    rear(m, (g) => box(g, -W * 0.3, H * 0.75, W * 0.6, H * 0.115, PLASTIC, 0.03));
+    front(k, (g) => {
+      words(g, '500T', -W * 0.27, H * 0.895, 0.33, LED, '800', 1);
+      words(g, 'TUZLA', W * 0.16, H * 0.92, 0.155, LED, '700', 1);
+      words(g, 'CEVİZLİBAĞ', W * 0.16, H * 0.868, 0.155, LED, '700', 1);
+    });
+    rear(k, (g) => words(g, '500T', 0, H * 0.805, 0.36, LED, '800', 1.1));
   }
 
   const finish = (canvas: HTMLCanvasElement, color: boolean) => {

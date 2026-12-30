@@ -42,7 +42,7 @@ export interface Shape {
   tailAt: number;
   tailWrap: number;
   grille: GrilleStyle;
-  livery?: 'police' | 'taxi' | 'coach' | 'freight';
+  livery?: 'police' | 'taxi' | 'coach' | 'cityBus' | 'freight';
   /** Metres from the front of the vehicle to the front and back of the body itself. */
   span?: readonly [number, number];
   /** The car's own height, where the vehicle is taller. */
@@ -136,6 +136,17 @@ const coach: Shape = {
   head: 'slim', headAt: 0.22, headWrap: 0.28, tailLamp: 'upright', tailAt: 0.3, tailWrap: 0.08, grille: 'none', livery: 'coach', exhausts: 0
 };
 
+/** A low-floor bus with big windows, as in every Turkish city. */
+const cityBus: Shape = {
+  ...coach,
+  belt: [[0, 0.34], [0.05, 0.36], [1, 0.36]],
+  floor: [[0, 0.85], [0.08, 0.72], [0.92, 0.72], [1, 1.05]],
+  roof: 0.96,
+  windows: [[0.018, 0.085], [0.095, 0.235], [0.243, 0.39], [0.398, 0.545], [0.553, 0.7], [0.708, 0.84], [0.848, 0.965]],
+  doors: [], axles: [0.225, 0.735], nose: 0.1, tail: 0.08, bow: 0.1, rake: 0.1,
+  head: 'block', headAt: 0.2, headWrap: 0.16, tailAt: 0.27, livery: 'cityBus'
+};
+
 /** A European tractor unit: the driver sits over the engine. */
 const cabOver: Shape = {
   ...coach,
@@ -217,6 +228,7 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   sport_pickup: { ...pickup, sport: true, flare: 0.055, head: 'slim', headWrap: 0.35, exhausts: 2 },
   van,
   bus: coach,
+  city_bus: cityBus,
   semi: cabOver,
   big_rig: longNose
 };

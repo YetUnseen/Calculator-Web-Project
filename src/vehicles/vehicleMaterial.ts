@@ -42,6 +42,14 @@ vec3 inside(vec3 o, vec3 d, vec3 worldDir, vec3 through){
   vec3 out_=mix(uHorizon*.32,skyBase(worldDir),smoothstep(-.03,.03,worldDir.y));
   return mix(best*(uZenith+uHorizon)*.6,out_*through,open);
 }
+/** People standing and sitting in a lit bus, in front of its far wall. */
+vec3 busLight(vec3 P, vec3 d){
+  if(uSeats.w<=0.) return vec3(0.);
+  float t=.9/max(abs(d.x),.2); vec3 q=P+d*t; float n=floor(q.z/.62), k=fract(sin(n*12.99)*43758.5), x=fract(q.z/.62)-.5-(k-.5)*.3;
+  float head=uCabin.z+.12+k*.42; float body=step(abs(x),.3-.1*step(head-.12,q.y))*step(q.y,head)*step(length(vec2(x*.62,max(q.y-head+.13,0.))),.13+.3*step(q.y,head-.2))*step(.3,fract(k*7.));
+  float lamp=smoothstep(uCabin.z-.3,uCabin.w,q.y); float ribs=.85+.15*step(.08,fract(q.z/1.6));
+  return vec3(1.,.93,.78)*uSeats.w*(.03+.97*uNight)*(.25+.75*lamp*lamp)*ribs*mix(1.,.12,body);
+}
 vec4 sideOr(sampler2D t, vec2 a, vec2 b, float top){ return mix(texture2D(t,a),texture2D(t,b),top); }
 `;
 
@@ -97,9 +105,11 @@ const COLOUR = /* glsl */`
     // Windows
     if(m.g>.02){
       vec3 d=normalize(vEye); vec3 w=normalize(vWorld-cameraPosition);
-      vec3 seen=inside(P,d,w,uTint)*uTint;
+      vec3 seen=inside(P,d,w,uTint)*uTint+busLight(P,d);
       gGlow=mix(gGlow,seen,m.g); gSeen=dot(seen,vec3(.2126,.7152,.0722))*m.g; gBump*=1.-m.g; diffuseColor.rgb=mix(diffuseColor.rgb,uTint*.012,m.g); gRough=mix(gRough,.03,m.g); gMetal*=1.-m.g; gCoat=mix(gCoat,1.,m.g);
     }
+    // Displays with lit amber letters, on black or behind glass
+    float led=plate*smoothstep(.5,.8,decal.a)*step(.55,decal.r)*step(decal.b,.2*decal.r); gGlow=mix(gGlow,vec3(1.,.36,.02)*(1.6+uNight*1.2),led);
   } else {
     diffuseColor.rgb=vColour; gCoat=0.;
     if(part>6.5&&part<7.5){ diffuseColor.rgb=paint; gRough=.42; gMetal=.32; gCoat=1.; }
@@ -132,7 +142,7 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
     tDecal: { value: sheets.decal },
     uBox: { value: new Vector4(body.z1 - body.z0, body.width, body.height, body.z0) },
     uCabin: { value: new Vector4(lines.z(cowl), lines.z(deck), lines.belt((brow + deck) / 2), lines.top(Math.min(0.9, brow + 0.08))) },
-    uSeats: { value: new Vector4(seat, hasSecond ? second : 99, body.width * 0.195, 0) },
+    uSeats: { value: new Vector4(seat, hasSecond ? second : 99, body.width * 0.195, shape.livery === 'cityBus' ? 0.2 : shape.livery === 'coach' ? 0.05 : 0) },
     uAxles: { value: axles },
     uArch: { value: new Vector4(body.width / 2 - body.wheelWidth - 0.12, body.wheelRadius, lines.arch, 0) },
     uReach: { value: new Vector4(shape.headWrap + (car ? 0 : 0.15), Math.max(shape.tailWrap, 0.12), shape.headAt * body.height, car ? 1 : 0) },

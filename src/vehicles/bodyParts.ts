@@ -27,7 +27,7 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
   const sides = fine ? 16 : 10;
 
   // Door mirrors
-  if (shape.livery !== 'coach' && shape.livery !== 'freight') {
+  if (shape.livery !== 'coach' && shape.livery !== 'cityBus' && shape.livery !== 'freight') {
     const t = shape.windows[0][0] + (car ? 0.018 : 0.012);
     const y = lines.belt(t) + (car ? 0.075 : 0.2), z = lines.z(t), x = lines.half(t);
     const s = car ? 1 : 1.7;
@@ -109,15 +109,26 @@ export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined
     addSpoiler(b, lines, spoiler);
   } else if (body.id === 'van') {
     b.use({ color: 0xff5a18, rough: 0.3, grain: PART.tail });
-  } else if (body.id === 'bus') {
+  } else if (body.id === 'bus' || body.id === 'city_bus') {
     for (const side of [1, -1]) {
       b.use(PLASTIC).bar([side * 1.05, 2.95, z0 + 0.35], [side * 1.32, 2.8, z0 - 0.22], 0.028, 6);
       b.use(PLASTIC).at(side * 1.34, 2.5, z0 - 0.22, () => b.box(0.24, 0.5, 0.11, 0.04));
       b.use({ color: 0xaab7c4, rough: 0.04, metal: 1 }).at(side * 1.34, 2.5, z0 - 0.162, () => b.box(0.19, 0.43, 0.004));
     }
+    if (body.id === 'city_bus') {
+      // Doors are on the right only: two glass leaves each, front, middle and back
+      for (const t of [0.052, 0.47, 0.88]) {
+        const x = body.width / 2, z = lines.z(t), wide = t < 0.1 ? 0.86 : 1.24;
+        b.use({ color: 0x141618, rough: 0.5 }).at(x - 0.02, 1.36, z, () => b.box(0.06, 2.12, wide + 0.1, 0.015));
+        for (const leaf of [-1, 1]) {
+          b.use({ color: 0x0b1013, rough: 0.05, metal: 0.3 }).at(x + 0.008, 1.42, z + (leaf * wide) / 4, () => b.box(0.02, 1.86, wide / 2 - 0.07, 0.008));
+          b.use({ color: 0xd9a514, rough: 0.4 }).at(x + 0.024, 1.3, z + leaf * 0.07, () => b.box(0.02, 0.7, 0.025, 0.008));
+        }
+      }
+    }
     for (const z of [-2.4, 2.2]) b.use({ color: 0xdfe3e6, rough: 0.5 }).at(0, body.height + 0.06, z, () => b.box(1.6, 0.18, 2.3, 0.06));
   }
-  if (!car && body.id !== 'bus') {
+  if (!car && body.id !== 'bus' && body.id !== 'city_bus') {
     for (const side of [1, -1]) {
       b.use({ color: 0xffa030, rough: 0.4, glow: -2.5 });
       for (let z = z0 + 2.6; z < body.length / 2 - 0.3; z += 2.4) b.at(side * (body.width / 2 - 0.01), 0.95, z, () => b.box(0.02, 0.045, 0.1));

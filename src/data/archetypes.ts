@@ -1,7 +1,7 @@
 export type ArchetypeId =
   | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
-  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'police';
+  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police';
 
 /** Size on the road, in metres, and the speeds traffic of this kind drives at. */
 export interface Archetype {
@@ -297,6 +297,19 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
   bus: {
     id: 'bus',
     label: 'Highway Coach',
+    length: 11.40,
+    width: 2.45,
+    height: 3.30,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  /** Only a different body for a `bus`, so it has the same size. */
+  city_bus: {
+    id: 'city_bus',
+    label: 'City Bus',
     length: 11.40,
     width: 2.45,
     height: 3.30,

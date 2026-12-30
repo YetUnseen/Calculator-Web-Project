@@ -201,6 +201,8 @@ export class HighwayTraffic {
       return 'police';
     }
 
+    // City buses are common on the D-100
+    if (this.route.map && lane >= 2 && this.rng() < 0.08) return 'bus';
     if (lane === 3) {
       if (r < 0.18) return 'semi';
       if (r < 0.26) return 'bus';
