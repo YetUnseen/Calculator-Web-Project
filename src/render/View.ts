@@ -126,6 +126,7 @@ export class View {
     quality.onChange = () => {
       if (setLite(!!quality.tier.lite)) {
         refreshMaterials(scene);
+        refreshMaterials(this.showroom.scene);
         refilter(renderer);
         if (this.car) this.setCar(this.car.specs);
       }
@@ -148,6 +149,7 @@ export class View {
     this.rain.resize(tier.rain);
     this.mirrors.setPlain(!!tier.lite);
     this.particles.setPlain(!!tier.lite);
+    this.showroom.setPlain(!!tier.lite);
     this.fleet.simpleFrom = tier.lite ? 24 : 150;
     this.fleet.simpleInMirrors = !!tier.lite;
   }

@@ -68,8 +68,11 @@ class Batch {
   }
 }
 
-/** How finely a car is modelled: number of cross-sections, and of points around each. */
-const DETAIL = { far: [14, 0.4], traffic: [52, 1], plain: [72, 1.4], full: [120, 2] } satisfies Record<string, [number, number]>;
+/**
+ * `plain` and `show` are for slow computers: on the road the windows are painted on, in the garage one sees through them.
+ * How finely a car is modelled: number of cross-sections, and of points around each.
+ */
+const DETAIL = { far: [14, 0.4], traffic: [52, 1], plain: [72, 1.4], show: [72, 1.4], full: [120, 2] } satisfies Record<string, [number, number]>;
 export type Detail = Exclude<keyof typeof DETAIL, 'far'>;
 
 /** A car model that can be drawn any number of times. */

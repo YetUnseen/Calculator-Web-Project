@@ -76,4 +76,7 @@ and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
 is chosen from the graphics card and lowered if the game runs slowly; it can be set by hand in Menu, Settings.
-Very low is only ever set by hand: it draws half the pixels across and leaves out shadows, motion blur and light in the air.
+Very low is only ever set by hand and meant for computers without a real graphics card. It keeps the full resolution and
+everything on and along the road, but works out light in a much simpler way (`render/lite.ts`): no shadows, motion blur,
+bloom or light in the air, no rooms behind the windows, simple models for cars further than 24 m away, fewer trees, and
+fewer but thicker puffs of spray. At every level, cars that neither the camera nor a mirror can see are not drawn.

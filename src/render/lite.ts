@@ -22,7 +22,7 @@ export function setLite(on: boolean) {
   return changed;
 }
 
-/** Whether a material is drawn the cheap way now. Those of the garage never are. */
+/** Whether a material is drawn the cheap way now. The car in the garage never is. */
 export const drawsLite = (material: Material) => lite && !material.userData.full;
 
 const eachMaterial = (scene: Scene, visit: (material: Material) => void) => scene.traverse((object) => {
@@ -35,9 +35,9 @@ export const refreshMaterials = (scene: Scene) => eachMaterial(scene, (material)
   material.needsUpdate = true;
 });
 
-/** Keeps everything in a scene drawn with all care. */
+/** Keeps everything in a scene drawn with all care, but for materials that say otherwise. */
 export const keepFull = (scene: Scene) => eachMaterial(scene, (material) => {
-  material.userData.full = true;
+  material.userData.full ??= true;
 });
 
 const LAMPS = (max: number) => /* glsl */`

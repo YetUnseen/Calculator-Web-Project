@@ -12,6 +12,7 @@ import { LOOKS } from '../world/looks';
 import { propMaterial } from '../world/materials';
 import { Builder } from './Builder';
 import { SAFE_GLSL } from './glsl';
+import { readAmbient } from './lite';
 import { shared } from './shared';
 import { SURFACE_GLSL } from './surfaceNames';
 
@@ -36,6 +37,11 @@ const FLOOR_SHADER = {
     uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vP;
     void main(){ vUv=textureMatrix*vec4(position,1.); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
   fragmentShader: /* glsl */`
+    #ifdef PLAIN
+      #define SAMPLES 5
+    #else
+      #define SAMPLES 20
+    #endif
     ${SURFACE_GLSL} uniform sampler2D tDiffuse; uniform vec3 uGlowColor, uCar; varying vec4 vUv; varying vec3 vP;
     float line(float x,float at,float half_){ float w=fwidth(x)+.004; return smoothstep(half_+w,half_-w,abs(x-at)); }
     void main(){
@@ -58,9 +64,9 @@ const FLOOR_SHADER = {
       vec3 eye=normalize(cameraPosition-vP); float f=.045+.7*pow(1.-max(eye.y,0.),4.);
       vec2 uv=vUv.xy/vUv.w+slope(k)*.006; float turn=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;
       float spread=.004+.022*kf.y*wear; vec3 seen=vec3(0.);
-      for(int i=0;i<20;i++){ float r=sqrt((float(i)+.5)/20.)*spread, a=turn+float(i)*2.4;
+      for(int i=0;i<SAMPLES;i++){ float r=sqrt((float(i)+.5)/float(SAMPLES))*spread, a=turn+float(i)*2.4;
         seen+=min(texture2D(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r).rgb,vec3(2.4)); }
-      c+=seen/20.*f*mix(1.,.55,wear)*(1.-paint*.5);
+      c+=seen/float(SAMPLES)*f*mix(1.,.55,wear)*(1.-paint*.5);
       gl_FragColor=vec4(c,1.); ${SAFE_GLSL}
     }`
 };
@@ -113,6 +119,10 @@ export class Showroom {
   private idle = 0;
   private distance = 9;
   private restore: (() => void) | null = null;
+  private plain = false;
+  private frame = 0;
+  /** The hall's light from six sides, for drawing the cheap way. */
+  private readonly ambient = Array.from({ length: 6 }, () => new Vector3());
   private area: FreeArea = { left: 0, top: 0, right: 1, bottom: 1 };
   private size = { width: 1, height: 1 };
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -123,6 +133,8 @@ export class Showroom {
     const { scene } = this;
     scene.background = new Color(0.004, 0.0045, 0.005);
     const material = propMaterial();
+    // The hall may be drawn the cheap way, the car may not
+    material.userData.full = false;
     const hall = new Mesh(buildHall(false), material);
     this.near = new Mesh(buildHall(true), material);
     const mural = new MeshBasicMaterial({ map: muralTexture(), transparent: true, color: new Color(0.13, 0.13, 0.125), depthWrite: false });
@@ -140,6 +152,10 @@ export class Showroom {
     const key = new DirectionalLight(0xfff4e6, 0.9);
     key.position.set(-4, 9, -6);
     scene.add(hall, this.near, this.floor, key);
+    const mirror = this.floor.onBeforeRender;
+    this.floor.onBeforeRender = (...args) => {
+      if (this.frame++ % (this.plain ? 3 : 1) === 0) mirror.apply(this.floor, args);
+    };
     this.glow = new CarGlow(scene);
     this.refresh();
   }
@@ -165,16 +181,29 @@ export class Showroom {
     this.environment = pmrem.fromScene(scene, 0, 0.1, 100, { size: 256 });
     pmrem.dispose();
     this.scene.environment = this.environment.texture;
+    if (this.plain) readAmbient(this.renderer, this.environment.texture, this.ambient);
+  }
+
+  /** A coarser mirror in the floor and simpler walls, for slow computers. */
+  setPlain(plain: boolean) {
+    if (plain === this.plain) return;
+    this.plain = plain;
+    this.frame = 0;
+    const floor = this.floor.material as ShaderMaterial;
+    floor.defines = plain ? { PLAIN: '' } : {};
+    floor.needsUpdate = true;
+    this.floor.getRenderTarget().setSize(plain ? 512 : 1024, plain ? 288 : 576);
+    if (plain && this.environment) readAmbient(this.renderer, this.environment.texture, this.ambient);
   }
 
   /** Lends the shared light to the garage until `leave()`. */
   enter() {
     if (this.restore) return;
-    const { uZenith, uHorizon, uGlow, uHalo, uAir, uNight, uWet, uSnow, uTunnel, uLampCount, uLampColor, uLamps, uBeam, uOrigin, uSunDir, uReflect } = shared;
+    const { uZenith, uHorizon, uGlow, uHalo, uAir, uNight, uWet, uSnow, uTunnel, uLampCount, uLampColor, uLamps, uBeam, uOrigin, uSunDir, uReflect, uAmbient, uAmbientCube, uSunlight } = shared;
     const colors = [uZenith, uHorizon, uGlow, uHalo, uLampColor].map((u) => [u.value, u.value.clone()] as const);
     const vectors = [uAir, uBeam, ...uLamps.value.map((value) => ({ value }))].map((u) => [u.value, u.value.clone()] as const);
-    const places = [uOrigin, uSunDir].map((u) => [u.value, u.value.clone()] as const);
-    const numbers = [uNight, uWet, uSnow, uTunnel, uLampCount, uReflect].map((u) => [u, u.value] as const);
+    const places = [uOrigin, uSunDir, uSunlight, ...uAmbientCube.value.map((value) => ({ value }))].map((u) => [u.value, u.value.clone()] as const);
+    const numbers = [uNight, uWet, uSnow, uTunnel, uLampCount, uReflect, uAmbient].map((u) => [u, u.value] as const);
     this.restore = () => {
       for (const [now, before] of colors) now.copy(before);
       for (const [now, before] of vectors) now.copy(before);
@@ -190,6 +219,9 @@ export class Showroom {
     uBeam.value.w = 0;
     uOrigin.value.set(0, 0, 0);
     uSunDir.value.set(0, 1, 0);
+    uSunlight.value.set(1, 0.9, 0.79).multiplyScalar(0.26);
+    uAmbient.value = 1;
+    uAmbientCube.value.forEach((side, i) => side.copy(this.ambient[i]).multiplyScalar(1.5));
     uLampColor.value.setRGB(1, 0.95, 0.87);
     let count = 0;
     for (const x of TUBE_ROWS) for (const z of [-4, 4]) uLamps.value[count++].set(x, TUBES, z, 0.16);
@@ -207,7 +239,7 @@ export class Showroom {
     const worn = this.car?.dispose() ?? [];
     for (const material of this.worn) material.dispose();
     this.worn = worn;
-    const car = this.car = new PlayerCar(this.scene, specs, sheetSize);
+    const car = this.car = new PlayerCar(this.scene, specs, sheetSize, undefined, this.plain ? 'show' : 'full');
     const { shape } = car;
     car.setInside(false, false);
     car.ground.makeTranslation(0, 0, -(shape.z0 + shape.z1) / 2);
