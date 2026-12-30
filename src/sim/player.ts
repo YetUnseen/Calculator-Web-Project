@@ -42,6 +42,9 @@ const VIEW_FIELDS = [
 
 export type PlayerView = Record<(typeof VIEW_FIELDS)[number], number>;
 
+/** How much of a blow reaches the car. Lower is tougher: less damage, and harder hits before it is wrecked. */
+const FRAGILITY = 0.5;
+
 /** The player's car: engine, gearbox, steering, grip, damage and collisions. */
 export class HighwayPlayer {
   _lastThrottle: number;
@@ -185,7 +188,7 @@ export class HighwayPlayer {
     this.weatherGripMult = specs.weatherGripMult;
     this.gearCount = specs.gearCount;
     this.shiftTimeMult = specs.shiftTimeMult;
-    this.damageResist = specs.damageResist * this.damageScale;
+    this.damageResist = specs.damageResist * FRAGILITY * this.damageScale;
     this.engineTone = specs.engineTone;
     this.turboLevel = specs.turboLevel;
     this.turboSpoolMult = specs.turboSpoolMult;
@@ -941,7 +944,7 @@ export class HighwayPlayer {
             events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
             break;
           } else {
-            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 6, dmgAdd));
+            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 2 : 3, dmgAdd));
             this.chassis.push(this, along, 0, turn);
             this.speed = clamp(this.speed, 0, this.maxSpeedMs);
             traffic.onPlayerCollision(npc, npcAlong, 0, -turn);
@@ -969,7 +972,7 @@ export class HighwayPlayer {
             events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
             break;
           } else {
-            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 3 : 5, dmgAdd));
+            this.damage = Math.min(99, this.damage + Math.max(this.isBigRig ? 2 : 3, dmgAdd));
             traffic.onPlayerCollision(npc, 0, npcAcross, npcAcross * 0.18);
             events.push({
               type: 'minor',
@@ -1301,7 +1304,7 @@ export class HighwayPlayer {
         this.chassis.push(this, -this.speed * 0.8, 0, ddGap > 0 ? -1.4 : 1.4);
         events.push({ type: 'crash', intensity: 1.0, impactMs });
       } else {
-        this.damage = Math.min(99, this.damage + Math.max(6, dmgAdd));
+        this.damage = Math.min(99, this.damage + Math.max(3, dmgAdd));
         this.speed *= 0.45;
         events.push({ type: 'minor', intensity: clamp(impactMs / 12, 0.3, 0.9), impactMs });
       }
@@ -1320,7 +1323,7 @@ export class HighwayPlayer {
         this.lastCrashReason = crashReason;
         events.push({ type: 'crash', intensity: 1.0, impactMs });
       } else {
-        this.damage = Math.min(99, this.damage + Math.max(5, dmgAdd));
+        this.damage = Math.min(99, this.damage + Math.max(3, dmgAdd));
         events.push({ type: 'minor', intensity: clamp(impactMs / 10, 0.25, 0.85), impactMs });
       }
     }

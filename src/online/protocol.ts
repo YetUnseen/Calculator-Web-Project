@@ -83,8 +83,9 @@ export const MAX_TRAFFIC = 90;
 export type ToServer =
   | { k: 'ping'; t: number }
   | { k: 'list' }
-  | { k: 'create'; room: RoomConfig; driver: DriverInfo }
-  | { k: 'join'; id: string; password: string; driver: DriverInfo }
+  | { k: 'create'; room: RoomConfig; driver: DriverInfo; token: string }
+  /** `token` gets a driver back into the seat they had; `room` opens the room again if a new server does not know it. */
+  | { k: 'join'; id: string; password: string; driver: DriverInfo; token: string; room?: RoomConfig }
   | { k: 'leave' }
   | { k: 'room'; room: RoomConfig }
   | { k: 'remove'; id: number }
@@ -95,8 +96,9 @@ export type ToServer =
 
 export type ToGame =
   | { k: 'pong'; t: number; now: number }
-  | { k: 'rooms'; rooms: RoomInfo[]; online: number }
-  | { k: 'joined'; you: number; room: RoomInfo; drivers: RoomDriver[] }
+  /** `server` tells one server from another behind the same address. */
+  | { k: 'rooms'; rooms: RoomInfo[]; online: number; server: string }
+  | { k: 'joined'; you: number; room: RoomInfo; drivers: RoomDriver[]; again: boolean }
   | { k: 'room'; room: RoomInfo }
   | { k: 'in'; driver: RoomDriver }
   | { k: 'driver'; driver: RoomDriver }
@@ -119,7 +121,7 @@ const yes = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ?
 /** One line of ordinary text: no control characters, nothing that turns the writing around or piles up on it. */
 export function cleanText(value: unknown, length: number) {
   if (typeof value !== 'string') return '';
-  return [...value.slice(0, length * 4).normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}\p{M}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, length).join('').trim();
+  return [...value.slice(0, length * 4).normalize('NFC').replace(/\s+/g, ' ').replace(/[\p{C}\p{M}]/gu, '').trim()].slice(0, length).join('').trim();
 }
 
 export const DEFAULT_ROOM: RoomConfig = {

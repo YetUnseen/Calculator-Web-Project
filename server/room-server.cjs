@@ -3851,19 +3851,6 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// server/main.ts
-var import_node_http = require("node:http");
-
-// node_modules/ws/wrapper.mjs
-var import_stream = __toESM(require_stream(), 1);
-var import_extension = __toESM(require_extension(), 1);
-var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
-var import_receiver = __toESM(require_receiver(), 1);
-var import_sender = __toESM(require_sender(), 1);
-var import_subprotocol = __toESM(require_subprotocol(), 1);
-var import_websocket = __toESM(require_websocket(), 1);
-var import_websocket_server = __toESM(require_websocket_server(), 1);
-
 // src/core/math.ts
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -4623,7 +4610,7 @@ var oneOf = (value, allowed, fallback) => allowed.includes(value) ? value : fall
 var yes = (value, fallback) => typeof value === "boolean" ? value : fallback;
 function cleanText(value, length) {
   if (typeof value !== "string") return "";
-  return [...value.slice(0, length * 4).normalize("NFC").replace(/[\p{C}\p{Zl}\p{Zp}\p{M}]/gu, "").replace(/\s+/g, " ").trim()].slice(0, length).join("").trim();
+  return [...value.slice(0, length * 4).normalize("NFC").replace(/\s+/g, " ").replace(/[\p{C}\p{M}]/gu, "").trim()].slice(0, length).join("").trim();
 }
 var DEFAULT_ROOM = {
   name: "",
@@ -4695,6 +4682,19 @@ function cleanHit(raw) {
   return { id, along: clamp(along, -HIT_LIMIT, HIT_LIMIT), across: clamp(across, -HIT_LIMIT, HIT_LIMIT), turn: clamp(turn, -5, 5) };
 }
 
+// server/http.ts
+var import_node_http = require("node:http");
+
+// node_modules/ws/wrapper.mjs
+var import_stream = __toESM(require_stream(), 1);
+var import_extension = __toESM(require_extension(), 1);
+var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
+var import_receiver = __toESM(require_receiver(), 1);
+var import_sender = __toESM(require_sender(), 1);
+var import_subprotocol = __toESM(require_subprotocol(), 1);
+var import_websocket = __toESM(require_websocket(), 1);
+var import_websocket_server = __toESM(require_websocket_server(), 1);
+
 // server/Lobby.ts
 var import_node_crypto = require("node:crypto");
 var MAX_ROOMS = 60;
@@ -4703,11 +4703,12 @@ var SHARE_UNTIL = 700;
 var NEAR = 1500;
 var FAR_EVERY = 10;
 var LEAD_EVERY = 5;
-var newClient = (send, key = "") => ({ send, room: null, id: 0, driver: null, state: null, fresh: false, lead: 0, followers: 0, key });
+var KEEP_MS = 12e3;
+var ROOM_ID = /^[0-9a-f]{12}$/;
+var newClient = (send, key = "") => ({ send, room: null, id: 0, driver: null, state: null, fresh: false, lead: 0, followers: 0, key, token: "", lostAt: null });
 var digest = (text) => (0, import_node_crypto.createHash)("sha256").update(text).digest();
 var Room = class {
-  constructor(config, lasting, now) {
-    this.id = (0, import_node_crypto.randomBytes)(6).toString("hex");
+  constructor(config, now, id = "", lasting = false) {
     this.clients = [];
     /** 0 for the rooms that are always there. */
     this.host = 0;
@@ -4715,6 +4716,7 @@ var Room = class {
     this.ticks = 0;
     this.removed = /* @__PURE__ */ new Set();
     this.config = config;
+    this.id = id || (0, import_node_crypto.randomBytes)(6).toString("hex");
     this.lasting = lasting;
     this.weatherAt = now;
   }
@@ -4741,9 +4743,28 @@ var Room = class {
     client.driver = { ...this.driver(rawDriver), id: client.id };
     this.clients.push(client);
     if (!this.lasting && !this.host) this.host = client.id;
-    client.send({ k: "joined", you: client.id, room: this.info, drivers: this.clients.filter((other) => other !== client).map(({ driver }) => driver) });
+    this.greet(client, false);
     this.send({ k: "in", driver: client.driver }, client);
     this.send({ k: "room", room: this.info }, client);
+  }
+  greet(client, again) {
+    const drivers = this.clients.filter((other) => other !== client).map(({ driver }) => driver);
+    client.send({ k: "joined", you: client.id, room: this.info, drivers, again });
+  }
+  /** Gives a driver who comes over a new connection the seat they had. */
+  resume(client, rawDriver) {
+    const at = this.clients.findIndex(({ token }) => token !== "" && token === client.token);
+    if (at < 0) return false;
+    const before = this.clients[at];
+    const { id, driver, state, lead, followers } = before;
+    Object.assign(client, { room: this, id, driver, state, lead, followers });
+    this.clients[at] = client;
+    before.room = null;
+    this.greet(client, true);
+    client.send({ k: "lead", id: lead, count: followers });
+    const news = JSON.stringify(driver);
+    if (JSON.stringify({ ...this.driver(rawDriver, client), id }) !== news) this.redress(client, rawDriver);
+    return true;
   }
   /** What a driver says about themselves, under a name nobody else here has. */
   driver(raw, self) {
@@ -4787,6 +4808,7 @@ var Room = class {
   /** Passes on who is where. Call ten times a second. */
   tick(now) {
     this.ticks++;
+    for (const client of [...this.clients]) if (client.lostAt !== null && now - client.lostAt > KEEP_MS) this.drop(client);
     const { change, weather } = this.config;
     if (change && now - this.weatherAt >= change * 6e4) {
       this.weatherAt = now;
@@ -4810,7 +4832,7 @@ var Room = class {
   shareTraffic() {
     const leads = /* @__PURE__ */ new Map();
     const placed = /* @__PURE__ */ new Set();
-    const drives = (client) => client.state !== null && !(client.state[7] & FLAG.away);
+    const drives = (client) => client.state !== null && client.lostAt === null && !(client.state[7] & FLAG.away);
     for (const client of this.clients) {
       if (placed.has(client) || !drives(client)) continue;
       placed.add(client);
@@ -4839,25 +4861,34 @@ var LASTING = [
   { name: "Istanbul by night", about: "Lights on, a little more traffic, everyone welcome.", weather: 2, start: 4, traffic: 2 },
   { name: "Empty road meet", about: "No traffic and no damage, to drive together and show your cars.", traffic: -1, damage: 0, contact: false }
 ];
+var cleanToken = (raw) => typeof raw === "string" && /^[\w-]{16,64}$/.test(raw) ? raw : "";
 var Lobby = class {
   constructor(now) {
     this.rooms = [];
     this.clients = /* @__PURE__ */ new Set();
     this.changed = true;
+    this.name = (0, import_node_crypto.randomBytes)(4).toString("hex");
     this.now = now;
-    for (const room of LASTING) this.rooms.push(new Room(cleanRoom(room), true, now()));
+    LASTING.forEach((room, i) => this.rooms.push(new Room(cleanRoom(room), now(), `always-${i + 1}`, true)));
   }
   enter(client) {
     this.clients.add(client);
     client.send(this.list());
   }
+  /** The connection is gone. A driver in a room may come back over another one. */
   leave(client) {
-    this.quit(client);
+    if (client.room && client.token) {
+      client.lostAt = this.now();
+      client.send = () => {
+      };
+    } else {
+      this.quit(client);
+    }
     this.clients.delete(client);
     this.changed = true;
   }
   list() {
-    return { k: "rooms", rooms: this.rooms.map(({ info }) => info), online: this.clients.size };
+    return { k: "rooms", rooms: this.rooms.map(({ info }) => info), online: this.clients.size, server: this.name };
   }
   quit(client) {
     const { room } = client;
@@ -4878,7 +4909,16 @@ var Lobby = class {
   }
   tick() {
     const now = this.now();
-    for (const room of this.rooms) if (room.clients.length) room.tick(now);
+    let empty = false;
+    for (const room of this.rooms) {
+      const { length } = room.clients;
+      if (!length) continue;
+      room.tick(now);
+      if (room.clients.length === length) continue;
+      this.changed = true;
+      if (!room.clients.length) empty = true;
+    }
+    if (empty) this.tidy();
   }
   handle(client, message) {
     const { room } = client;
@@ -4896,14 +4936,21 @@ var Lobby = class {
           break;
         }
         this.quit(client);
-        const made = new Room(cleanRoom(message.room), false, this.now());
+        client.token = cleanToken(message.token);
+        const made = new Room(cleanRoom(message.room), this.now());
         this.rooms.unshift(made);
         made.add(client, message.driver);
         this.changed = true;
         break;
       }
       case "join": {
-        const wanted = this.rooms.find(({ id }) => id === message.id);
+        client.token = cleanToken(message.token);
+        let wanted = this.rooms.find(({ id }) => id === message.id);
+        if (!wanted && message.room && typeof message.id === "string" && ROOM_ID.test(message.id) && this.rooms.length < MAX_ROOMS) {
+          wanted = new Room(cleanRoom(message.room), this.now(), message.id);
+          this.rooms.unshift(wanted);
+        }
+        if (wanted && wanted !== room && wanted.resume(client, message.driver)) break;
         const why = !wanted ? "This room has closed." : wanted === room ? "" : wanted.refusal(client, message.password);
         if (!wanted || why) client.send({ k: "no", why });
         else if (wanted !== room) {
@@ -4953,8 +5000,7 @@ var Lobby = class {
   }
 };
 
-// server/main.ts
-var port = Number(process.env.PORT) || DEFAULT_PORT;
+// server/http.ts
 var MAX_CLIENTS = 400;
 var MAX_PER_ADDRESS = 80;
 var MAX_MESSAGE = 16 * 1024;
@@ -5029,4 +5075,7 @@ setInterval(() => {
     socket.ping();
   }
 }, ALIVE_MS);
+
+// server/main.ts
+var port = Number(process.env.PORT) || DEFAULT_PORT;
 http.listen(port, () => console.log(`Rooms on port ${port}`));

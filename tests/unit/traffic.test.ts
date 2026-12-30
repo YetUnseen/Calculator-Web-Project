@@ -55,6 +55,12 @@ test('a gentle bump damages the car but the drive goes on', () => {
   assert.ok(car.damage > 0 && car.damage < 100);
 });
 
+test('a car survives running into one that is 60 km/h slower, and a few such bumps', () => {
+  const { car } = hit('starter_hatch', 'sedan', { gap: 7, kmh: 130, npcKmh: 70 });
+  assert.equal(car.crashed, false);
+  assert.ok(car.damage > 5 && car.damage < 34, `${car.damage}%`);
+});
+
 test('a hard hit ends the drive', () => {
   const { car, events } = hit('starter_hatch', 'sedan', { gap: 9, kmh: 160, npcKmh: 60 });
   assert.ok(events.some(({ type }) => type === 'crash'));

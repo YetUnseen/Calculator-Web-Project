@@ -6,6 +6,7 @@
  *   node tests/smoke/smoke.mjs [name]    runs every check, or those whose name contains [name]
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -172,7 +173,7 @@ check('drives through a city and back', async (page) => {
       traffic.vehicles.length = 0;
       const { route } = g.view;
       const b = route.getRoadBounds(player.s, {});
-      if (drive.zone.zone === 'highway') player.d = route.findNextExit(player.s - 25).exitS - player.s < 60 ? 8 : 1.85;
+      if (drive.zone.zone === 'highway') player.d = route.findNextExit(player.s - 25).exitS - player.s < 60 ? 10 : 2.05;
       else player.d = (b.minD + b.maxD) / 2;
       player.yawRel = 0;
       player.chassis.slideSpeed = 0;
@@ -343,6 +344,79 @@ check('plays by touch on a phone', async (page) => {
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 10);
   assert.equal(await page.evaluate(() => window.scrollY + document.documentElement.scrollLeft), 0);
 }, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+check('meets somebody in an online room', async (page) => {
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const rooms = spawn(process.execPath, [join(ROOT, 'server/room-server.cjs')], { env: { ...process.env, PORT: String(port) } });
+  const other = new Stranger(port);
+  try {
+    await new Promise((resolve) => rooms.stdout.once('data', resolve));
+    await page.goto(`${HOME}?debug&rooms=ws://localhost:${port}`);
+    await unlock(page);
+    await page.keyboard.press('i');
+    await inState(page, 'rooms');
+    await page.fill('#rooms-name', 'Ada i');
+    await page.locator('[data-rooms-tab="rooms-tab-create"]').click();
+    await page.fill('#new-name', 'Test run');
+    await page.selectOption('#new-weather', { label: 'Rain' });
+    await page.locator('#btn-room-create').click();
+    await inState(page, 'driving');
+    assert.equal(await game(page, 'g => g.drive.weather.name'), 'Rain');
+    const { rooms: [room] } = await other.open();
+    assert.deepEqual([room.name, room.drivers, room.slots], ['Test run', 1, 15]);
+    other.say({ k: 'join', id: room.id, driver: { name: 'Ben', car: 'm5_v8', color: 0x123456, custom: { plateText: 'BEN 1' } } });
+    const s = await game(page, 'g => g.drive.player.s + 15');
+    const standing = setInterval(() => other.say({ k: 's', s: [other.clock(), s, -2, 0, 0, 0, 0, 1, -1] }), 100);
+    await page.locator('.name-tag', { hasText: 'Ben' }).waitFor();
+    await page.locator('#hud-room', { hasText: 'Ben' }).waitFor();
+    assert.match(await page.locator('#hud-room').textContent(), /Test run\s*2\/15\s*Ben/);
+    await page.keyboard.press('t');
+    assert.equal(await game(page, 'g => g.drive.weather.name'), 'Rain');
+    clearInterval(standing);
+    await page.keyboard.press('i');
+    await page.locator('#btn-room-leave').click();
+    await page.keyboard.press('Escape');
+    await inState(page, 'driving');
+    assert.equal(await game(page, 'g => g.session === null && g.drive.weather.name'), 'Afternoon');
+  } finally {
+    other.close();
+    rooms.kill();
+  }
+});
+
+/** Somebody else, who only knows how to talk to the room server. */
+class Stranger {
+  constructor(port) {
+    this.port = port;
+    this.offset = 0;
+  }
+
+  open() {
+    return new Promise((resolve, reject) => {
+      this.socket = new WebSocket(`ws://localhost:${this.port}`);
+      this.socket.onerror = reject;
+      this.socket.onmessage = ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.k === 'pong') this.offset = message.now - performance.now();
+        if (message.k !== 'rooms') return;
+        this.say({ k: 'ping', t: 0 });
+        resolve(message);
+      };
+    });
+  }
+
+  clock() {
+    return (performance.now() + this.offset) / 1000;
+  }
+
+  say(message) {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  close() {
+    this.socket?.close();
+  }
+}
 
 const chosen = checks.filter(({ name }) => name.includes(process.argv[2] || ''));
 let failed = 0;

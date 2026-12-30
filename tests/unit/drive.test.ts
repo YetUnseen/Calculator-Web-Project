@@ -32,6 +32,9 @@ test('random driving in full traffic stays sound, and every crash can be restart
   for (const { id } of PLAYER_CARS) {
     const drive = makeDrive({ crash: () => crashes++ }, id);
     const { player, input } = drive;
+    // Cars that break more easily than usual, for enough crashes
+    player.damageScale = 2;
+    player.applyCarSpecs(drive.economy.getActiveCarSpecs());
     for (let i = 0; i < 60 * 60; i++) {
       if (i % 20 === 0) {
         input.throttle = random() < 0.8 ? 1 : 0;

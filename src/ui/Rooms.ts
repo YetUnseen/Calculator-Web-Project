@@ -267,7 +267,7 @@ export class Rooms {
 
   setLink(link: Link, possible: boolean) {
     this.link = link;
-    const words = { open: '', opening: 'Connecting to the rooms', off: possible ? 'The rooms cannot be reached. Trying again.' : 'Online rooms are not set up yet.' };
+    const words = { open: '', opening: 'Connecting to the rooms', off: possible ? 'The rooms cannot be reached. Trying again.' : 'Open the game from its website to drive with others.' };
     byId('rooms-link').textContent = words[link];
     byId('rooms-link').classList.toggle('hidden', !words[link]);
     if (link !== 'open') this.rooms = [];

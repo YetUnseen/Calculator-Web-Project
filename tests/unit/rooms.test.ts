@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SaveFile } from '../../src/save/saveData.ts';
+import { Drive } from '../../src/sim/Drive.ts';
+import { HighwayEconomy } from '../../src/sim/economy.ts';
+import { RoadFeatures } from '../../src/sim/roadFeatures.ts';
+import { CityRouteController } from '../../src/sim/route.ts';
 import { Lobby, newClient, type Client } from '../../server/Lobby.ts';
 import { cleanDriver, cleanRoom, cleanText, FLAG, MAX_DRIVERS, type ToGame } from '../../src/online/protocol.ts';
+import { Session } from '../../src/online/Session.ts';
 import { Track } from '../../src/online/Track.ts';
 
 type Of<K extends ToGame['k']> = Extract<ToGame, { k: K }>;
@@ -89,7 +95,8 @@ test('drivers hear where the others are, and share the traffic of whoever was th
     for (let i = 0; i < 10; i++) lobby.tick();
   };
   move(1000, 1200, 9000);
-  assert.deepEqual(ben.last('s')!.s.map(([from]) => from).sort(), [ada.client.id, eve.client.id]);
+  const heardOf = new Set(ben.heard.flatMap((message) => (message.k === 's' ? message.s.map(([from]) => from) : [])));
+  assert.deepEqual([...heardOf].sort(), [ada.client.id, eve.client.id]);
   assert.deepEqual([ada, ben, eve].map(({ client }) => client.lead), [0, ada.client.id, 0]);
   assert.equal(ada.last('lead')!.count, 1);
   ada.say({ k: 'n', t: 1, n: [[7, 0, 0xffffff, 1100, 2, 25, 0, 0]] });
@@ -119,6 +126,43 @@ test('the weather of a room moves on by itself', () => {
   pass(60000);
   lobby.tick();
   assert.equal(last('room')!.room.weather, 0);
+});
+
+test('a driver whose connection breaks keeps their seat for a moment', () => {
+  const { lobby, enter, pass } = setUp();
+  const token = 'a-secret-of-adas-own';
+  const ada = enter('Ada'), ben = enter('Ben');
+  ada.say({ k: 'create', room: { name: 'Mine', password: 'pw' }, driver: ada.driver, token });
+  const { id } = ada.last('joined')!.room;
+  ben.say({ k: 'join', id, password: 'pw', driver: ben.driver });
+  const seat = ada.client.id;
+  lobby.leave(ada.client);
+  pass(3000);
+  lobby.tick();
+  const again = enter('Ada');
+  again.say({ k: 'join', id, driver: again.driver, token });
+  assert.deepEqual([again.last('joined')!.you, again.last('joined')!.again, again.last('joined')!.room.host], [seat, true, seat]);
+  assert.equal(ben.last('out'), undefined, 'nobody else noticed');
+  // The next connection may also be there before the old one is gone
+  const third = enter('Ada');
+  third.say({ k: 'join', id, driver: third.driver, token });
+  lobby.leave(again.client);
+  assert.equal(third.client.id, seat);
+  assert.equal(lobby.rooms[0].clients.length, 2);
+
+  lobby.leave(third.client);
+  lobby.leave(ben.client);
+  assert.equal(lobby.rooms[0].clients.length, 1, 'Ben has no token, so his seat is not kept');
+  pass(13000);
+  lobby.tick();
+  assert.ok(!lobby.rooms.some((room) => room.id === id));
+  // On a server that has never heard of the room it is opened again
+  const back = enter('Ada');
+  back.say({ k: 'join', id, password: 'pw', driver: back.driver, token, room: { name: 'Mine', password: 'pw' } });
+  assert.equal(back.last('joined')!.room.id, id);
+  const stranger = enter('Eve');
+  stranger.say({ k: 'join', id, password: '', driver: stranger.driver });
+  assert.match(stranger.last('no')!.why, /password/i);
 });
 
 test('nonsense from outside does no harm', () => {
@@ -166,4 +210,96 @@ test('a car heard of ten times a second is shown close to where it really is', (
   }
   assert.ok(worst < 0.7, `off by ${worst}`);
   assert.ok(step < 3, `jerks of ${step} m/s`);
+});
+
+/** Two games in one room, with news that takes 60 ms each way. */
+function twoGames(room: Record<string, unknown>) {
+  let now = 0;
+  const lobby = new Lobby(() => now * 1000);
+  const mail: [at: number, deliver: () => void][] = [];
+  const later = (deliver: () => void) => mail.push([now + 0.06, deliver]);
+  const crashes: string[] = [];
+  const games = ['Ada', 'Ben'].map((name) => {
+    const route = new CityRouteController();
+    const game = { name, session: null as Session | null, drive: null as unknown as Drive, client: null as unknown as Client };
+    game.drive = new Drive(route, new RoadFeatures(route), new HighwayEconomy(new SaveFile(null)), { crash: () => crashes.push(name) });
+    game.drive.trafficLevel = room.traffic as number;
+    game.drive.restart();
+    game.client = newClient((message) => later(() => {
+      if (message.k === 'joined') game.session = new Session({ get now() { return now; }, send: (out) => later(() => lobby.handle(game.client, structuredClone(out))) }, game.drive, message.you, message.room, message.drivers, () => false);
+      else game.session?.hear(message);
+    }));
+    lobby.enter(game.client);
+    return game;
+  });
+  const [ada, ben] = games;
+  lobby.handle(ada.client, { k: 'create', room, driver: { name: 'Ada' } });
+  lobby.handle(ben.client, { k: 'join', id: ada.client.room!.id, driver: { name: 'Ben' } });
+  const run = (seconds: number, each: () => void = () => {}) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      now += 1 / 60;
+      while (mail.length && mail[0][0] <= now) mail.shift()![1]();
+      each();
+      for (const { session, drive } of games) {
+        session?.before(1 / 60);
+        drive.step(1 / 60);
+        session?.after(1 / 60);
+      }
+      if (i % 6 === 0) lobby.tick();
+    }
+  };
+  return { ada, ben, run, crashes, close: () => games.forEach(({ session }) => session?.close()) };
+}
+
+/** Holds a car in the middle of a lane. */
+function steer({ player, input }: Drive, d: number) {
+  input.steer = Math.max(-1, Math.min(1, (d - player.d) * 0.25 - player.yawRel * 3));
+}
+
+test('running into someone else in the room pushes both cars, unless the room says no', () => {
+  for (const contact of [true, false]) {
+    const { ada, ben, run, close } = twoGames({ traffic: -1, contact });
+    run(1);
+    ben.drive.player.s = ada.drive.player.s - 60;
+    ben.drive.player.speed = 9;
+    run(14, () => {
+      ben.drive.input.throttle = 0.4;
+      for (const { drive } of [ada, ben]) steer(drive, ada.drive.player.d);
+    });
+    const bumps = [ada, ben].map(({ drive }) => drive.player.collisionCount);
+    if (contact) {
+      assert.ok(bumps[0] > 0 && bumps[1] > 0, `felt by both, not ${bumps}`);
+      assert.ok(ben.drive.player.damage > 0 || ben.drive.player.crashed);
+    } else {
+      assert.deepEqual(bumps, [0, 0]);
+      assert.ok(ben.drive.player.s > ada.drive.player.s + 20, 'drives through');
+    }
+    close();
+  }
+});
+
+test('people who drive together see the same traffic', () => {
+  const { ada, ben, run, close } = twoGames({ traffic: 1, damage: 0 });
+  ben.drive.player.s = ada.drive.player.s + 40;
+  run(25, () => {
+    for (const { drive } of [ada, ben]) {
+      drive.player.damage = 0;
+      drive.input.throttle = drive.player.speed < 24 ? 1 : 0.1;
+      steer(drive, ada.drive === drive ? -2 : 2);
+    }
+  });
+  assert.equal(ben.drive.traffic.led, true);
+  const own = ada.drive.traffic.vehicles, seen = ben.drive.traffic.vehicles;
+  assert.ok(own.length > 8 && Math.abs(own.length - seen.length) <= 2, `${own.length} and ${seen.length}`);
+  for (const car of seen) {
+    const twin = own.find((other) => Math.abs(other.s - car.s) < 3 && Math.abs(other.d - car.d) < 1);
+    assert.ok(twin || car.s > ada.drive.player.s + 560 || car.s < ada.drive.player.s - 100, `a ${car.typeKey} at ${car.s} that only one of them sees`);
+  }
+  // Whoever stays alone keeps the cars that are there, and they drive on by themselves
+  ada.session!.stepAway();
+  ada.drive.player.s += 5000;
+  run(3);
+  assert.equal(ben.drive.traffic.led, false);
+  assert.ok(ben.drive.traffic.vehicles.length > 8);
+  close();
 });

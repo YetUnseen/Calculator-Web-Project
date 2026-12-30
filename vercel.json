@@ -3,6 +3,11 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": ".",
+  "fluid": true,
+  "regions": ["fra1"],
+  "functions": {
+    "api/rooms.js": { "maxDuration": 300 }
+  },
   "headers": [
     {
       "source": "/(.*)",

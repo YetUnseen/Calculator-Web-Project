@@ -13,6 +13,9 @@ const SHARE_UNTIL = 700;
 const NEAR = 1500;
 const FAR_EVERY = 10;
 const LEAD_EVERY = 5;
+/** How long a seat is kept for someone who lost the connection. */
+const KEEP_MS = 12000;
+const ROOM_ID = /^[0-9a-f]{12}$/;
 
 /** Someone connected, and how to reach them. */
 export interface Client {
@@ -30,14 +33,18 @@ export interface Client {
   followers: number;
   /** Something that stays the same when they come back, to keep out who was removed. */
   key: string;
+  /** A secret of this driver's, which gets them back into their seat after the connection was lost. */
+  token: string;
+  /** When the connection was lost, or null. */
+  lostAt: number | null;
 }
 
-export const newClient = (send: Client['send'], key = ''): Client => ({ send, room: null, id: 0, driver: null, state: null, fresh: false, lead: 0, followers: 0, key });
+export const newClient = (send: Client['send'], key = ''): Client => ({ send, room: null, id: 0, driver: null, state: null, fresh: false, lead: 0, followers: 0, key, token: '', lostAt: null });
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
 
 export class Room {
-  readonly id = randomBytes(6).toString('hex');
+  readonly id: string;
   readonly clients: Client[] = [];
   config: RoomConfig;
   /** Stays when everyone has left. */
@@ -49,8 +56,9 @@ export class Room {
   private weatherAt: number;
   private readonly removed = new Set<string>();
 
-  constructor(config: RoomConfig, lasting: boolean, now: number) {
+  constructor(config: RoomConfig, now: number, id = '', lasting = false) {
     this.config = config;
+    this.id = id || randomBytes(6).toString('hex');
     this.lasting = lasting;
     this.weatherAt = now;
   }
@@ -81,9 +89,30 @@ export class Room {
     client.driver = { ...this.driver(rawDriver), id: client.id };
     this.clients.push(client);
     if (!this.lasting && !this.host) this.host = client.id;
-    client.send({ k: 'joined', you: client.id, room: this.info, drivers: this.clients.filter((other) => other !== client).map(({ driver }) => driver as RoomDriver) });
+    this.greet(client, false);
     this.send({ k: 'in', driver: client.driver }, client);
     this.send({ k: 'room', room: this.info }, client);
+  }
+
+  private greet(client: Client, again: boolean) {
+    const drivers = this.clients.filter((other) => other !== client).map(({ driver }) => driver as RoomDriver);
+    client.send({ k: 'joined', you: client.id, room: this.info, drivers, again });
+  }
+
+  /** Gives a driver who comes over a new connection the seat they had. */
+  resume(client: Client, rawDriver: unknown) {
+    const at = this.clients.findIndex(({ token }) => token !== '' && token === client.token);
+    if (at < 0) return false;
+    const before = this.clients[at];
+    const { id, driver, state, lead, followers } = before;
+    Object.assign(client, { room: this, id, driver, state, lead, followers });
+    this.clients[at] = client;
+    before.room = null;
+    this.greet(client, true);
+    client.send({ k: 'lead', id: lead, count: followers });
+    const news = JSON.stringify(driver);
+    if (JSON.stringify({ ...this.driver(rawDriver, client), id }) !== news) this.redress(client, rawDriver);
+    return true;
   }
 
   /** What a driver says about themselves, under a name nobody else here has. */
@@ -134,6 +163,7 @@ export class Room {
   /** Passes on who is where. Call ten times a second. */
   tick(now: number) {
     this.ticks++;
+    for (const client of [...this.clients]) if (client.lostAt !== null && now - client.lostAt > KEEP_MS) this.drop(client);
     const { change, weather } = this.config;
     if (change && now - this.weatherAt >= change * 60000) {
       this.weatherAt = now;
@@ -158,7 +188,7 @@ export class Room {
   private shareTraffic() {
     const leads = new Map<Client, number>();
     const placed = new Set<Client>();
-    const drives = (client: Client) => client.state !== null && !(client.state[7] & FLAG.away);
+    const drives = (client: Client) => client.state !== null && client.lostAt === null && !(client.state[7] & FLAG.away);
     for (const client of this.clients) {
       if (placed.has(client) || !drives(client)) continue;
       placed.add(client);
@@ -190,16 +220,19 @@ const LASTING: Partial<RoomConfig>[] = [
   { name: 'Empty road meet', about: 'No traffic and no damage, to drive together and show your cars.', traffic: -1, damage: 0, contact: false }
 ];
 
+const cleanToken = (raw: unknown) => (typeof raw === 'string' && /^[\w-]{16,64}$/.test(raw) ? raw : '');
+
 /** All rooms, and everyone connected. Knows nothing of sockets, so it can run in a test. */
 export class Lobby {
   readonly rooms: Room[] = [];
   readonly clients = new Set<Client>();
   private changed = true;
   private readonly now: () => number;
+  private readonly name = randomBytes(4).toString('hex');
 
   constructor(now: () => number) {
     this.now = now;
-    for (const room of LASTING) this.rooms.push(new Room(cleanRoom(room), true, now()));
+    LASTING.forEach((room, i) => this.rooms.push(new Room(cleanRoom(room), now(), `always-${i + 1}`, true)));
   }
 
   enter(client: Client) {
@@ -207,14 +240,20 @@ export class Lobby {
     client.send(this.list());
   }
 
+  /** The connection is gone. A driver in a room may come back over another one. */
   leave(client: Client) {
-    this.quit(client);
+    if (client.room && client.token) {
+      client.lostAt = this.now();
+      client.send = () => {};
+    } else {
+      this.quit(client);
+    }
     this.clients.delete(client);
     this.changed = true;
   }
 
   private list(): ToGame {
-    return { k: 'rooms', rooms: this.rooms.map(({ info }) => info), online: this.clients.size };
+    return { k: 'rooms', rooms: this.rooms.map(({ info }) => info), online: this.clients.size, server: this.name };
   }
 
   private quit(client: Client) {
@@ -239,7 +278,16 @@ export class Lobby {
 
   tick() {
     const now = this.now();
-    for (const room of this.rooms) if (room.clients.length) room.tick(now);
+    let empty = false;
+    for (const room of this.rooms) {
+      const { length } = room.clients;
+      if (!length) continue;
+      room.tick(now);
+      if (room.clients.length === length) continue;
+      this.changed = true;
+      if (!room.clients.length) empty = true;
+    }
+    if (empty) this.tidy();
   }
 
   handle(client: Client, message: Record<string, unknown>) {
@@ -258,14 +306,22 @@ export class Lobby {
           break;
         }
         this.quit(client);
-        const made = new Room(cleanRoom(message.room), false, this.now());
+        client.token = cleanToken(message.token);
+        const made = new Room(cleanRoom(message.room), this.now());
         this.rooms.unshift(made);
         made.add(client, message.driver);
         this.changed = true;
         break;
       }
       case 'join': {
-        const wanted = this.rooms.find(({ id }) => id === message.id);
+        client.token = cleanToken(message.token);
+        let wanted = this.rooms.find(({ id }) => id === message.id);
+        // The room was on a server that is gone: whoever gets here first opens it again
+        if (!wanted && message.room && typeof message.id === 'string' && ROOM_ID.test(message.id) && this.rooms.length < MAX_ROOMS) {
+          wanted = new Room(cleanRoom(message.room), this.now(), message.id);
+          this.rooms.unshift(wanted);
+        }
+        if (wanted && wanted !== room && wanted.resume(client, message.driver)) break;
         const why = !wanted ? 'This room has closed.' : wanted === room ? '' : wanted.refusal(client, message.password);
         if (!wanted || why) client.send({ k: 'no', why });
         else if (wanted !== room) {

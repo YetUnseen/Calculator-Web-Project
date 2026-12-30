@@ -79,6 +79,8 @@ export class Game {
   private rooms: Rooms;
   private roomHud: RoomHud;
   private line: Connection;
+  /** Lets the player back into their seat in a room after the connection was lost. */
+  private readonly token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   /** The stay in an online room, or null when driving alone. */
   private session: Session | null = null;
   /** How to get back in after the connection was lost. */
@@ -456,11 +458,11 @@ export class Game {
       owns: (car) => this.economy.state.ownedCars.includes(car),
       create: (room, car) => {
         this.entry = { id: '', password: room.password, car };
-        this.line.send({ k: 'create', room, driver: this.driverInfo(car) });
+        this.line.send({ k: 'create', room, driver: this.driverInfo(car), token: this.token });
       },
       join: ({ id }, password, car) => {
         this.entry = { id, password, car };
-        this.line.send({ k: 'join', id, password, driver: this.driverInfo(car) });
+        this.line.send({ k: 'join', id, password, driver: this.driverInfo(car), token: this.token });
       },
       leave: () => {
         this.line.send({ k: 'leave' });
@@ -495,9 +497,11 @@ export class Game {
     if (!this.session) return;
     if (link === 'open' && this.entry) {
       const { id, password, car } = this.entry;
-      this.line.send({ k: 'join', id, password, driver: this.driverInfo(car) });
+      this.line.send({ k: 'join', id, password, driver: this.driverInfo(car), token: this.token, room: { ...this.session.room, password } });
     } else if (link === 'off') {
-      this.toasts.message('Lost the connection to the room', 2);
+      setTimeout(() => {
+        if (this.session && this.line.link !== 'open') this.toasts.message('Lost the connection to the room', 2);
+      }, 2500);
     }
   }
 
@@ -522,6 +526,11 @@ export class Game {
         return;
       case 'joined': {
         const back = session?.room.id === message.room.id;
+        if (session && back && message.again) {
+          session.resume(message.room, message.drivers);
+          rooms.refreshSession();
+          return;
+        }
         session?.close();
         this.session = new Session(this.line, this.drive, message.you, message.room, message.drivers, () => this.isAway());
         this.entry = { password: '', car: null, ...this.entry, id: message.room.id };

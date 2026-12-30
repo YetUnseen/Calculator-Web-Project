@@ -10,6 +10,31 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
 highway with exits into cities. Settings also has the traffic, from light to rush hour, and the place to start from.
 
+Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
+the handbrake (button B on a gamepad), `G` for the garage and `I` for online rooms. The garage's Style tab changes how a
+car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number plate with your own text in the
+style of several countries.
+
+## Online rooms
+
+`I`, or Online in the bar at the top, shows the rooms that are open. Everybody sees every room. Whoever creates one
+decides about it: name, description, password, up to 15 drivers, road and starting place, traffic, grip, weather and how
+often it changes, collisions, damage, gearbox, speed assist, cockpit view, upgrades, and which cars may be driven.
+Drivers who do not own such a car are lent one. The host can change all of this while people are driving, and remove
+drivers. A room closes when its last driver leaves; a few are always open.
+
+Drivers near each other see the same traffic. It is worked out in the game of whoever among them was in the room first.
+
+The rooms need a server, which keeps the list and passes on who is where. On Vercel that is `api/rooms.js`, which is
+deployed together with the page, so nothing has to be set up; every deployment has rooms of its own. Vercel ends a
+connection after five minutes, so the game opens the next one in time and the driver keeps the seat. Nothing is stored:
+after a new deployment the rooms start afresh. If Vercel ever ran several copies of the server at once, because hundreds
+of people were online, each copy would have its own list.
+
+`node server/room-server.cjs` is the same server for any other machine with Node 20 or newer (port 8190, or the one in
+`PORT`). On `localhost` the game uses that one, and `?rooms=wss://...` in the address of the page names another. Rooms do
+not work when `index.html` is opened straight from disk.
+
 ## Working on it
 
 Needs Node 22 or newer.
@@ -19,7 +44,8 @@ Needs Node 22 or newer.
 | `npm install` | Fetches TypeScript, esbuild, three.js and the fonts |
 | `npm run build` | Checks the types and writes `dist/`. Commit the result |
 | `npm run dev` | Rebuilds `dist/` on every change |
-| `npm test` | Unit tests: physics, traffic, money, saves, input, calculator |
+| `npm test` | Unit tests: physics, traffic, money, saves, input, rooms, calculator |
+| `npm run rooms` | Starts the room server on this computer |
 | `npm run test:smoke` | Plays the game in Chromium. Needs Playwright |
 
 One smoke test can be run by part of its name: `npm run test:smoke -- "gamepad"`. `AT_ONCE` sets how many pages are
@@ -39,13 +65,15 @@ minutes.
 | `world/` | Land, road, cities, trees, signs, water, and how each weather looks (`looks.ts`) |
 | `vehicles/`, `cockpit/` | Car bodies, wheels, paint, interiors and instruments |
 | `ui/` | Gauges, garage menu, settings, messages |
+| `online/` | The connection to the room server, and where the others in a room are |
 | `audio/`, `radio/`, `input/` | Engine recordings and the rest of the sound, YouTube radio, keyboard, touch and gamepad |
 
 ### The cars
 
 Each car you can drive is drawn after a real one, named in the garage and in `src/vehicles/designs/`. A design gives the
 car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
-into a body. `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have
+into a body. Three of them (Bavaria 3 M Sport, Stern V8 Coupe and Bavaria V8 Saloon) are modelled in Blender instead,
+measured from photographs: see below. `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have
 nothing to do with this game, and their badges are left out.
 
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
@@ -53,13 +81,16 @@ related engine, not always from the very model. `src/audio/voices.ts` says which
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
 into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
 
+The scripts in `tools/blender/` build those three with Blender's Python module: `python tools/blender/build.py` writes the
+models, and `node tools/cars.mjs` packs them into `data/cars/`, from where `npm run build` puts them into `dist/cars.js`.
+
 ### The D-100
 
 `data/d100.bin` holds the line and height of the road, the land, 83,000 buildings, bridges and signs; `data/streets.bin`
 holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
 `src/world/Istanbul.ts` draws them.
 
-The game's road is wider than the real one, so streets beside it are moved out, and buildings that reached into a street
+The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and buildings that reached into a street
 are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented, and the 500T bus is drawn from imagination.
 
@@ -70,9 +101,8 @@ scipy and rasterio, and run from the top folder with a `work/` folder for downlo
 Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
 Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.
 
-All shapes and textures of the cars, plants and buildings are made by code when the game starts; there are no
-model or image files. The fonts are Barlow
-and Overpass, both under the SIL Open Font License.
+Apart from the three cars from Blender, all shapes and textures of the cars, plants and buildings are made by code when
+the game starts; there are no image files. The fonts are Barlow and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
 is chosen from the graphics card and lowered if the game runs slowly; it can be set by hand in Menu, Settings.

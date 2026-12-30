@@ -29,9 +29,11 @@ const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => na
 writeFileSync('dist/sounds.js', `window.HIGHWAY_SOUNDS=${JSON.stringify(sounds)};\n`);
 
 // The room server, with the one library it uses inside
+const server = { bundle: true, platform: 'node', target: 'node20', external: ['bufferutil', 'utf-8-validate'], legalComments: 'none', logLevel: 'info' };
+await build({ ...server, entryPoints: ['server/main.ts'], outfile: 'server/room-server.cjs', format: 'cjs' });
 await build({
-  entryPoints: ['server/main.ts'], outfile: 'server/room-server.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node20',
-  external: ['bufferutil', 'utf-8-validate'], legalComments: 'none', logLevel: 'info'
+  ...server, entryPoints: ['server/vercel.ts'], outfile: 'api/rooms.js', format: 'esm',
+  banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
 });
 
 if (process.argv.includes('--watch')) {

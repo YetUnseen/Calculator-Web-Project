@@ -46,12 +46,19 @@ export class Session {
   private readonly led = new Map<number, { npc: Npc; track: Track }>();
   private sinceState = 0;
   private sinceTraffic = 0;
-  private readonly timer: number;
+  private readonly timer: ReturnType<typeof setInterval>;
+
+  readonly you: number;
+  private readonly line: Pick<Connection, 'now' | 'send'>;
+  private readonly drive: Drive;
+  private readonly isAway: () => boolean;
 
   /** @param isAway whether the player is in a menu instead of on the road */
-  constructor(
-    private readonly line: Connection, private readonly drive: Drive, readonly you: number, room: RoomInfo, drivers: RoomDriver[], private readonly isAway: () => boolean
-  ) {
+  constructor(line: Pick<Connection, 'now' | 'send'>, drive: Drive, you: number, room: RoomInfo, drivers: RoomDriver[], isAway: () => boolean) {
+    this.line = line;
+    this.drive = drive;
+    this.you = you;
+    this.isAway = isAway;
     this.room = room;
     for (const driver of drivers) this.meet(driver);
     const { traffic } = drive;
@@ -59,9 +66,17 @@ export class Session {
     traffic.onHit = (npc, along, across, turn) => {
       for (const [id, car] of this.led) if (car.npc === npc) line.send({ k: 'hit', id, along, across, turn });
     };
-    this.timer = window.setInterval(() => {
+    this.timer = setInterval(() => {
       if (this.isAway()) this.tellState(FLAG.away);
     }, AWAY_SECONDS * 1000);
+  }
+
+  /** The line was gone for a moment, and the seat was kept. */
+  resume(room: RoomInfo, drivers: RoomDriver[]) {
+    this.room = room;
+    const there = new Set(drivers.map(({ id }) => id));
+    for (const id of this.others.keys()) if (!there.has(id)) this.others.delete(id);
+    for (const driver of drivers) if (JSON.stringify(this.others.get(driver.id)?.info) !== JSON.stringify(driver)) this.meet(driver);
   }
 
   get isHost() {
