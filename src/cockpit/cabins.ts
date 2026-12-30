@@ -54,6 +54,21 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
     ...PLAIN, leather: 0x8a4a22, insert: 0x8a4a22, lining: 0x1f2023, stitch: 0x1a1a1a, accent: 'carbon', screen: { form: 'float', w: 0.25, up: 0.03, turn: -0.06 },
     wheel: { form: 'flat', spokes: 3 }, lever: 'pistol', seats: 'sport', cluster: { face: '#0b0c0e', ink: '#f4f4f0', needle: '#ff5a1f', accent: '#ff7a2a' }
   },
+  // BMW M5 F10: the wide screen set into the dash, black leather, aluminium
+  super_saloon: {
+    ...PLAIN, leather: 0x1b1c1f, insert: 0x222428, lining: 0x232427, stitch: 0x8f949a, accent: 'metal', accentColor: 0x6d7277, screen: { form: 'set', w: 0.27 },
+    wheel: { form: 'round', spokes: 3, r: 0.186 }, lever: 'selector', seats: 'sport', cluster: { face: '#0b0c0e', ink: '#f4f4f0', needle: '#ff5a1f', accent: '#ff8a3a', analog: true }
+  },
+  // Mercedes C-Class Coupe: round vents over a sweeping console, a free-standing tablet
+  stern_coupe: {
+    ...PLAIN, leather: 0x1a1a1c, insert: 0x26262a, lining: 0x1c1d1f, stitch: 0xb9bdc2, accent: 'gloss', screen: { form: 'float', w: 0.215, up: 0.055, turn: 0 }, vents: 'round',
+    wheel: { form: 'flat', spokes: 3, r: 0.183 }, lever: 'none', seats: 'sport', cluster: { face: '#0a0a0b', ink: '#ffffff', needle: '#ff3b30', accent: '#ffcf3a', analog: true }
+  },
+  // BMW 3 Series of 2025: the curved display, hardly a button
+  sport_saloon: {
+    ...PLAIN, leather: 0x7a4a2c, insert: 0x7a4a2c, lining: 0x2a2b2e, stitch: 0x2a2a2a, accent: 'carbon', screen: { form: 'float', w: 0.34, up: 0.0, turn: -0.09 }, vents: 'band',
+    wheel: { form: 'flat', spokes: 3, r: 0.184 }, lever: 'none', seats: 'sport', cluster: { face: '#07090d', ink: '#eef3f8', needle: '#ff4a3a', accent: '#4aa8ff' }
+  },
   // Ford Focus RS: blue stitches and three gauges on the dash
   rally_hatch: {
     ...PLAIN, leather: 0x1a1b1e, insert: 0x24272c, lining: 0x55585c, stitch: 0x2f7df0, accent: 'gloss', screen: { form: 'set', w: 0.225 }, pods: 3,

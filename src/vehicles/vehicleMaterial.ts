@@ -16,10 +16,10 @@ const f = (x: number) => x.toFixed(4);
 const PARS = /* glsl */`
 varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra; varying vec3 vN;
 uniform sampler2D tMaterial, tLamps, tDecal;
-uniform vec4 uBox, uCabin, uSeats; uniform vec3 uTint; uniform vec4 uStripe; uniform float uAxles[${MAX_AXLES}]; uniform vec4 uArch; uniform vec4 uReach; uniform vec3 uWrap; uniform float uOpen;
+uniform vec4 uBox, uCabin, uSeats; uniform vec3 uTint; uniform vec4 uStripe; uniform float uAxles[${MAX_AXLES}]; uniform vec4 uArch; uniform vec4 uReach; uniform vec3 uWrap; uniform float uOpen, uReal;
 /** Roughness, metal, clear coat and flakes of the paint; colour and kind of a roof of its own; where that is; what else was chosen in the garage. */
 uniform vec4 uFinish, uRoof, uLook; uniform vec2 uRoofSpan; uniform vec3 uHeadlight;
-vec3 gGlow; float gSeen=0.; float gRough, gMetal, gCoat; vec2 gBump, gAt; float gDeep=0., gFlat=0.; bool gGone=false;
+vec3 gGlow; float gSeen=0.; float gRough, gMetal, gCoat; vec2 gBump, gAt; float gDeep=0., gFlat=0.; bool gGone=false; float gClear=0.;
 float hash31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 #ifndef LITE
 /** Where a ray meets a cushion; -1 when it misses. */
@@ -83,16 +83,19 @@ const COLOUR = /* glsl */`
   }
   if(uFinish.y>.9) paint=paint*.6+.38;
   if(part>19.5){
-    float top=step(.5,part-20.); float L=uBox.x, W=uBox.y, H=uBox.z, z0=uBox.w; vec3 P=vP;
+    float top=part>21.5?step(.62,normalize(vN).y):step(.5,part-20.); float L=uBox.x, W=uBox.y, H=uBox.z, z0=uBox.w; vec3 P=vP;
     #ifndef LINING
-    for(int i=0;i<${MAX_AXLES};i++){ if(uAxles[i]>90.) break; if(abs(P.x)>uArch.x&&distance(P.zy,vec2(uAxles[i],uArch.y))<uArch.z) discard; }
+    for(int i=0;i<${MAX_AXLES};i++){ if(uAxles[i]>90.) break; if(uReal<.5&&abs(P.x)>uArch.x&&distance(P.zy,vec2(uAxles[i],uArch.y))<uArch.z) discard; }
     #endif
     float u=clamp((P.z-z0)/L,.001,.999); float v=clamp(P.y/H,.004,.996);
     vec2 sideAt=vec2(u,${f(LAYOUT.side[0])}+${f(LAYOUT.side[1])}*(1.-v)), topAt=vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-clamp(abs(P.x)/W*2.,.01,.99)));
     float across=clamp(P.x/W,-.498,.498);
     float isRear=step(0.,P.z-(z0+L*.5));
     vec2 endAt=vec2(isRear>.5?.75+.5*across:.25-.5*across,${f(LAYOUT.ends[0])}+${f(LAYOUT.ends[1])}*(1.-v));
-    vec3 m=sideOr(tMaterial,sideAt,topAt,top).rgb, l=sideOr(tLamps,sideAt,topAt,top).rgb;
+    vec3 m, l; vec4 decal=vec4(0.); float near=0.;
+    if(uReal>.5){ m=part<22.5?vec3(1.,0.,.3+.7*vColour.r):vec3(0.,1.,1.); l=vec3(0.); near=step(.5,abs(vN.z)); }
+    else {
+    m=sideOr(tMaterial,sideAt,topAt,top).rgb; l=sideOr(tLamps,sideAt,topAt,top).rgb;
     #ifdef LITE
       // The pictures of nose and tail are only looked up near them
       vec3 e=vec3(1.,0.,1.), le=vec3(0.); vec2 flatAt=vec2(uWrap.x>0.?isRear*.5+.5*clamp(vColour.r/uWrap.x,.002,.998):endAt.x,endAt.y), fx=dFdx(flatAt), fy=dFdy(flatAt);
@@ -106,12 +109,13 @@ const COLOUR = /* glsl */`
     #endif
     // The pictures of nose and tail reach a little way round the corners
     float slant=(P.y-uReach.z)/(H*.09); float reach=isRear>.5?uReach.y:uReach.x-min(slant*slant*.05,uReach.x*.5)*uReach.w;
-    float fromEnd=isRear>.5?z0+L-P.z:P.z-z0; float near=smoothstep(reach+.006,reach-.006,fromEnd);
+    float fromEnd=isRear>.5?z0+L-P.z:P.z-z0; near=smoothstep(reach+.006,reach-.006,fromEnd);
     float written=near; if(uWrap.x>0.){ near=step(vColour.r,uWrap.x-.01)*step(fromEnd,mix(1.4,isRear>.5?uWrap.z:uWrap.y,step(.5,top))); written=step(fromEnd,.6)*step(top,.5)*step(.25,abs(vN.z)); }
     e=mix(vec3(1.,0.,1.),e,near); le*=near;
     m=vec3(min(m.r,e.r),mix(m.g*e.r,e.g,1.-e.r),mix(m.b*mix(1.,e.b,e.r),e.b,1.-e.r)); l=max(l*e.r,le);
-    vec4 decal=texture2D(tDecal,endAt)*written;
+    decal=texture2D(tDecal,endAt)*written;
     if(top<.5){ vec4 d2=texture2D(tDecal,P.x<0.?sideAt:vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-v))); decal=mix(d2,decal,decal.a); }
+    }
     if(uLook.x>.5&&m.r<.5&&m.g<.1&&m.b>.5&&max(l.r,max(l.g,l.b))<.1) m.b=.4;
     if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&m.g<.1){
       m.rb=vec2(1.); if(uRoof.w<2.5) paint=uRoof.rgb;
@@ -156,13 +160,13 @@ const COLOUR = /* glsl */`
     float blink=P.x>0.?vState.w:vState.z;
     gGlow+=redLight*l.r*l.r*(on*1.15+brake*8.)*(uLook.y>.5&&uLook.y<1.5?.6:1.)+whiteLight*l.g*l.g*(on*15.+.45)+amberLight*l.b*l.b*blink*9.;
     #ifdef GLASS_ONLY
-      gGone=m.g<.5; diffuseColor.rgb=uTint*uTint*.12; gRough=.03; gMetal=0.; gCoat=1.; gBump=vec2(0.); gGlow=vec3(0.); gDeep=0.;
+      gGone=m.g<.5; diffuseColor.rgb=uTint*uTint*.12; gClear=step(23.5,part); gRough=.03; gMetal=0.; gCoat=1.; gBump=vec2(0.); gGlow=vec3(0.); gDeep=0.;
     #else
     #ifdef LINING
       gGone=m.g>.5; diffuseColor.rgb=vec3(.012); gRough=.95; gMetal=0.; gCoat=0.; gBump=vec2(0.); gGlow=vec3(0.); gDeep=0.; gOpen=.4;
     #else
     // Left out at the very end: their neighbours still need to know how the surface goes on
-    gGone=uOpen>.5&&m.g>.5;
+    gGone=(uOpen>.5&&m.g>.5)||part>23.5;
     // Windows
     if(m.g>.02&&uOpen<.5){
       #ifdef LITE
@@ -185,7 +189,11 @@ const COLOUR = /* glsl */`
     #endif
     #endif
     #ifndef PARTS
+    #ifdef LINING
+    if(uReal<.5) discard;
+    #else
     discard;
+    #endif
     #endif
     diffuseColor.rgb=vColour; gCoat=0.;
     if(uLook.x>.5&&part<.5&&gMetal>.95&&gRough>.1&&vColour.r>.5){ diffuseColor.rgb=vec3(.012); gMetal=0.; gRough=.12; }
@@ -198,8 +206,14 @@ const COLOUR = /* glsl */`
       else if(part<4.5){ light=amberLight; k=vState.w*9.; }
       else { float c=fract(t*1.55+(part>5.5?.5:0.)); k=vExtra.x*step(c,.42)*step(.35,fract(c*9.))*16.; light=part>5.5?vec3(.05,.16,1.):vec3(1.,.03,.02); }
       gGlow=light*k; gRough=.12; gCoat=1.;
+    } else if(part>9.5){
+      // A red lens that only glows a little from the light beside it
+      diffuseColor.rgb=uLook.y<.5?vColour:uLook.y<1.5?vec3(.02,.004,.004):vec3(.42,.36,.36); gGlow=redLight*(on*.1+brake*.5)*(uLook.y>.5&&uLook.y<1.5?.5:1.); gCoat=1.;
     } else if(part>8.5) gGlow=vColour*(.25+1.6*uNight);
     else if(vSurface.z!=0.) gGlow=vColour*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);
+    #ifdef LINING
+    diffuseColor.rgb=vec3(.012); gRough=.95; gMetal=0.; gCoat=0.; gGlow=vec3(0.);
+    #endif
   }
 }`;
 
@@ -227,6 +241,8 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
     uWrap: { value: new Vector3(shape.design ? lines.span : 0, ...(shape.design?.reach ?? [0.4, 0.3])) },
     /** Whether one can really look through the windows. */
     uOpen: { value: 0 },
+    /** Whether the body was made in Blender. */
+    uReal: { value: 0 },
     uTint: { value: new Color(0.34, 0.38, 0.38) },
     uStripe: { value: new Vector4(1, 1, 1, 0) },
     uFinish: { value: new Vector4(...FINISHES.stock) },
@@ -277,7 +293,7 @@ export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' 
     // What is seen through the windows is not a lamp
     final: /* glsl */`if(gGone) discard; gShine=max(gShine-gSeen,0.);
       #ifdef GLASS_ONLY
-        gl_FragColor.a=1.-dot(uTint,vec3(.333))*(1.-.6*pow(1.-abs(dot(normalize(vEye),normalize(vN))),4.));
+        gl_FragColor.a=1.-mix(dot(uTint,vec3(.333)),.93,gClear)*(1.-.6*pow(1.-abs(dot(normalize(vEye),normalize(vN))),4.));
       #endif`
   });
 }

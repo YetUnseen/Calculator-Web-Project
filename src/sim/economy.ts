@@ -7,7 +7,7 @@ import {
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
 import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type CarDef, type UpgradeKey } from '../data/cars';
-import { makeDefaultCustom, STYLING, styleRow, type CustomStyle, type StyleField } from '../data/styling';
+import { cleanPlate, makeDefaultCustom, STYLING, styleRow, type CustomStyle, type StyleField } from '../data/styling';
 
 export const CRASH_UNLOCK_TARGET = 3;
 
@@ -132,6 +132,13 @@ export class HighwayEconomy {
   setCustomization(carId: string, field: StyleField, value: string) {
     if (!this.isOwned(carId) || !(field in STYLING) || !styleRow(field).options.some((item) => item.id === value)) return false;
     this.state.carCustom[carId][field] = value;
+    this.save();
+    return true;
+  }
+
+  setPlateText(carId: string, text: string) {
+    if (!this.isOwned(carId)) return false;
+    this.state.carCustom[carId].plateText = cleanPlate(text).trim();
     this.save();
     return true;
   }

@@ -13,6 +13,7 @@ import { gt500 } from './designs/gt500';
 import { huracan } from './designs/huracan';
 import { m3E46 } from './designs/m3E46';
 import { m3F80 } from './designs/m3F80';
+import { c63Coupe, g20, m5F10 } from './designs/modelled';
 import { plaid } from './designs/plaid';
 import { r34 } from './designs/r34';
 import { raptor } from './designs/raptor';
@@ -134,7 +135,7 @@ export interface Design {
   plateText?: string;
   exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number }[];
   /** Colour and place of the door mirrors. */
-  mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean };
+  mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean; glass?: readonly [x: number, y: number, z: number, w: number, h: number] };
   aerial?: boolean;
 }
 
@@ -232,6 +233,9 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   taxi: { ...sedan, livery: 'taxi', head: 'block', tailLamp: 'block', headWrap: 0.3, exhausts: 1 },
   police: charger,
   player_gt: m3F80,
+  super_saloon: m5F10,
+  stern_coupe: c63Coupe,
+  sport_saloon: g20,
   hatchback: {
     ...sedan, head: 'round', tailLamp: 'upright', tailAt: 0.62, tailWrap: 0.22, grille: 'mouth', roof: 0.79, exhausts: 1, nose: 0.2, tail: 0.14,
     top: [[0, 0.5], [0.02, 0.54], [0.12, 0.62], [0.222, 0.678], [0.244, 0.696], [0.325, 0.86], [0.405, 0.965], [0.5, 1], [0.7, 0.985], [0.83, 0.945], [0.872, 0.915], [0.965, 0.68], [0.985, 0.63], [1, 0.57]],

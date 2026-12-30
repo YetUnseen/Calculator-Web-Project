@@ -7,3 +7,7 @@ steam/build/
 
 # UE5 project is local only
 ue5/
+
+# Blender models before they are packed
+tools/blender/build/
+__pycache__/

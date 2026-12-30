@@ -1,5 +1,5 @@
 export type ArchetypeId =
-  | 'corolla' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
+  | 'corolla' | 'super_saloon' | 'stern_coupe' | 'sport_saloon' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
   | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police';
 
@@ -41,6 +41,42 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     clearance: 0.125,
     minSpeedKmh: 0,
     maxSpeedKmh: 280
+  },
+  super_saloon: {
+    id: 'super_saloon',
+    label: 'Bavaria V8 Saloon',
+    length: 4.91,
+    width: 1.891,
+    height: 1.456,
+    wheelRadius: 0.345,
+    wheelWidth: 0.28,
+    clearance: 0.13,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 300
+  },
+  stern_coupe: {
+    id: 'stern_coupe',
+    label: 'Stern V8 Coupe',
+    length: 4.751,
+    width: 1.877,
+    height: 1.401,
+    wheelRadius: 0.338,
+    wheelWidth: 0.265,
+    clearance: 0.12,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 300
+  },
+  sport_saloon: {
+    id: 'sport_saloon',
+    label: 'Bavaria 3 M Sport',
+    length: 4.713,
+    width: 1.827,
+    height: 1.44,
+    wheelRadius: 0.335,
+    wheelWidth: 0.24,
+    clearance: 0.125,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 300
   },
   rally_hatch: {
     id: 'rally_hatch',

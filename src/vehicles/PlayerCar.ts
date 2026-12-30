@@ -1,4 +1,4 @@
-import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Material, type Scene, type Texture } from 'three';
+import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Material, type Mesh, type MeshStandardMaterial, type PlaneGeometry, type Scene, type Texture } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { STYLING, styleHex, type StyleField } from '../data/styling';
 import type { Weather } from '../data/weather';
@@ -7,6 +7,9 @@ import type { BeamMode, CarSpecs } from '../sim/types';
 import type { CarGlow } from './TrafficView';
 import { addWheels, BodyModel, type Detail, type Lights } from './Fleet';
 import { bodyOf } from './shapes';
+import { modelInfo } from './models';
+import { buildPlates } from './plates';
+import { plateNumber } from './bodyPaint';
 import { chosenRim } from './rims';
 import { FINISHES } from './vehicleMaterial';
 import { Wheels } from './wheels';
@@ -42,6 +45,7 @@ export class PlayerCar {
   readonly model: BodyModel;
   readonly wheels: Wheels;
   readonly cabin = new Group();
+  private readonly plates: Group;
   readonly cockpit: Cockpit;
   readonly shape;
   readonly lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
@@ -81,7 +85,9 @@ export class PlayerCar {
     this.glow = colorOf('underglow', custom.underglow);
     this.setPaint(specs.color);
     this.cabin.matrixAutoUpdate = false;
-    scene.add(this.model.mesh, this.wheels.mesh, this.cabin);
+    this.plates = buildPlates(modelInfo(archetype)?.plates ?? {}, this.shape.z0, custom.plateText || plateNumber(archetype), custom);
+    this.plates.matrixAutoUpdate = false;
+    scene.add(this.model.mesh, this.wheels.mesh, this.cabin, this.plates);
     this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors, custom);
     this.cabin.add(this.cockpit.group);
     scene.add(...this.model.openWindows());
@@ -117,6 +123,8 @@ export class PlayerCar {
     wheels.end();
     this.cabin.matrix.copy(body);
     this.cabin.matrixWorldNeedsUpdate = true;
+    this.plates.matrix.copy(body);
+    this.plates.matrixWorldNeedsUpdate = true;
   }
 
   /** @param night how dark it is, 0 to 1 */
@@ -149,7 +157,7 @@ export class PlayerCar {
   }
 
   setVisible(visible: boolean) {
-    this.model.mesh.visible = this.wheels.mesh.visible = visible;
+    this.model.mesh.visible = this.wheels.mesh.visible = this.plates.visible = visible;
     this.model.showWindows(visible && !this.within, visible && this.within);
   }
 
@@ -169,7 +177,14 @@ export class PlayerCar {
     this.wheels.mesh.removeFromParent();
     this.wheels.mesh.geometry.dispose();
     this.cabin.removeFromParent();
-    return [...this.model.dispose(), ...this.cockpit.dispose(), this.wheels.mesh.material as Material];
+    this.plates.removeFromParent();
+    const plates = this.plates.children.map((part) => {
+      const { geometry, material } = part as Mesh<PlaneGeometry, MeshStandardMaterial>;
+      geometry.dispose();
+      material.map?.dispose();
+      return material;
+    });
+    return [...this.model.dispose(), ...this.cockpit.dispose(), ...plates, this.wheels.mesh.material as Material];
   }
 }
 

@@ -20,6 +20,10 @@ const options = {
 const packed = ['d100', 'streets'].map((name) => readFileSync(`data/${name}.bin`).toString('base64'));
 writeFileSync('dist/d100.js', `window.HIGHWAY_D100=${JSON.stringify(packed)};\n`);
 
+// The cars modelled in Blender
+const cars = Object.fromEntries(readdirSync('data/cars').filter((name) => name.endsWith('.bin')).map((name) => [name.slice(0, -4), readFileSync(`data/cars/${name}`).toString('base64')]));
+writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\n`);
+
 // So do the recorded sounds
 const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => name.endsWith('.mp3')).map((name) => [name, readFileSync(`data/sounds/${name}`).toString('base64')]));
 writeFileSync('dist/sounds.js', `window.HIGHWAY_SOUNDS=${JSON.stringify(sounds)};\n`);

@@ -1,11 +1,13 @@
 import type { Lines } from './bodyGeometry';
+import type { Looks } from './bodyParts';
+import { drawPlate } from './plates';
 import { finishSheets, LAYOUT, plateNumber, type BodySheets } from './bodyPaint';
 import { Sketch, type Corner } from './pen';
 
 type G = CanvasRenderingContext2D;
 
 /** Paints a car drawn after a real one: what all cars have in common, then what its own design adds. */
-export function paintDesign(lines: Lines, size: number): BodySheets {
+export function paintDesign(lines: Lines, size: number, chosen?: Looks): BodySheets {
   const { body } = lines;
   const { shape, height: H, width: W, z0 } = body;
   const design = shape.design!;
@@ -124,26 +126,18 @@ export function paintDesign(lines: Lines, size: number): BodySheets {
     g.fillText(text, 0, 0.05);
     g.restore();
   };
-  const plate = (g: G, y: number) => {
-    const box = (x: number, y2: number, w: number, h: number, style: string, round: number) => {
-      g.beginPath();
-      g.roundRect(x, y2, w, h, round);
-      g.fillStyle = style;
-      g.fill();
-    };
-    box(-0.26, y - 0.056, 0.52, 0.112, '#e9ecec', 0.012);
-    box(-0.256, y - 0.052, 0.045, 0.104, '#1d4fa3', 0.008);
-    words(g, design.plateText ?? plateNumber(body.id), 0.022, y, 0.092, '#15181c', '700', 0.76);
-    words(g, 'TR', -0.2335, y - 0.028, 0.034, '#e9ecec', '700', 0.9);
-  };
+  const number = chosen?.plateText || (design.plateText ?? plateNumber(body.id));
   const back = (y: number): Corner[] => [[-0.3, y - 0.066, 0.02], [-0.3, y + 0.066, 0.02], [0.274, y + 0.066, 0.02], [0.274, y - 0.066, 0.02]];
   const [plateFront, plateRear] = design.plates;
-  if (plateFront !== null) {
+  const bare = chosen?.plate === 'none';
+  if (plateFront !== null && !bare) {
     front.fill('black', back(plateFront));
-    whole(0)(k, (g) => plate(g, plateFront));
+    whole(0)(k, (g) => drawPlate(g, plateFront, number, chosen?.plate));
   }
-  rear.fill('black', back(plateRear));
-  whole(0.5)(k, (g) => plate(g, plateRear));
+  if (!bare) {
+    rear.fill('black', back(plateRear));
+    whole(0.5)(k, (g) => drawPlate(g, plateRear, number, chosen?.plate, true));
+  }
   for (const { color, points } of design.patches ?? []) {
     for (const y of [sy, ty]) {
       frame(0, y, 1, y === sy ? sh : th, 0, L, H)(k, (g) => {

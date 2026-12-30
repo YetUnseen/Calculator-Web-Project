@@ -76,10 +76,14 @@ function splitter(b: Builder, lines: Lines, y: number, out: number) {
 }
 
 /** Parts chosen in the garage. */
-export type Looks = Partial<Pick<CustomStyle, 'spoiler' | 'mirrors'>>;
+export type Looks = Partial<Pick<CustomStyle, 'spoiler' | 'mirrors' | 'plate' | 'plateText'>>;
 
 /** Everything on the outside that is not the shell: mirrors, wings, pipes, lights, trailers. */
-export function buildParts(b: Builder, lines: Lines, { spoiler, mirrors }: Looks = {}, fine = true) {
+export function buildParts(b: Builder, lines: Lines, { spoiler, mirrors }: Looks = {}, fine = true, modelled = false) {
+  if (modelled) {
+    if (spoiler && spoiler !== 'stock') addSpoiler(b, lines, spoiler);
+    return;
+  }
   const { body } = lines;
   const { shape, z0, z1 } = body;
   const car = z1 - z0 < 7;

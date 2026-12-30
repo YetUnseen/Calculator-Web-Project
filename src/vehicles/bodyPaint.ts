@@ -29,7 +29,7 @@ const RED = (v: number) => `rgb(${Math.round(v * 255)},0,0)`;
 const WHITE = (v: number) => `rgb(0,${Math.round(v * 255)},0)`;
 const AMBER = (v: number) => `rgb(0,0,${Math.round(v * 255)})`;
 
-type G = CanvasRenderingContext2D;
+export type G = CanvasRenderingContext2D;
 type P = readonly [number, number];
 
 const path = (g: G, points: readonly P[], close = true) => {
@@ -89,6 +89,12 @@ export function finishSheets(material: HTMLCanvasElement, lamps: HTMLCanvasEleme
     return texture;
   };
   return { material: finish(material, false), lamps: finish(lamps, false), decal: finish(decal, true) };
+}
+
+/** For bodies that need no pictures. */
+export function blankSheets() {
+  const dot = () => Object.assign(document.createElement('canvas'), { width: 4, height: 4 });
+  return finishSheets(dot(), dot(), dot());
 }
 
 /** Paints one kind of car. */

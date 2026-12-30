@@ -555,3 +555,5 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .garage-car .btn.primary { min-height: 42px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
+.own-plate input { width: 220px; height: 52px; padding: 0 12px; border: 3px solid #101214; border-left: 26px solid #1d4fa3; border-radius: 6px; background: #eceeee; color: #15181c; font: 700 27px Overpass, "Arial Narrow", Arial, sans-serif; letter-spacing: .02em; text-align: center; text-transform: uppercase; }
+.own-plate input::placeholder { color: #8d949a; opacity: 1; }

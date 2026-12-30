@@ -2,7 +2,8 @@ import { clamp } from '../core/math';
 import {
   MAX_UPGRADE_LEVEL, PAINT_SWATCHES, PLAYER_CARS, UPGRADE_DEFS, type CarDef, type UpgradeKey
 } from '../data/cars';
-import { STYLE_FIELDS, STYLE_GROUPS, styleRow, type StyleField } from '../data/styling';
+import { cleanPlate, PLATE_LENGTH, STYLE_FIELDS, STYLE_GROUPS, styleRow, type StyleField } from '../data/styling';
+import { plateNumber } from '../vehicles/bodyPaint';
 import type { HighwayEconomy } from '../sim/economy';
 import type { CarSpecs } from '../sim/types';
 import { all, byId, create, setUpTabs } from './dom';
@@ -266,6 +267,21 @@ export class Garage {
       ...STYLE_FIELDS.filter((field) => styleRow(field).group === group).map((field) =>
         create('section', { 'data-style': field }, [create('h3', { text: styleRow(field).title }), create('div', { className: 'choices' })]))
     ]));
+    const plate = create('input', { type: 'text', id: 'garage-plate', maxLength: PLATE_LENGTH, spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
+    all('#garage-styles [data-style="plate"]')[0].before(create('section', { id: 'garage-plate-row' }, [create('h3', { text: 'Your own number' }), create('label', { className: 'own-plate' }, [plate])]));
+    plate.setAttribute('aria-label', 'What the number plates say');
+    const save = () => {
+      const { economy } = this;
+      plate.value = cleanPlate(plate.value);
+      if (plate.value.trim() === economy.getCustomization().plateText || !economy.setPlateText(economy.state.activeCarId, plate.value)) return;
+      this.actions.styled(plate.value.trim() || 'Its own number');
+    };
+    plate.addEventListener('change', save);
+    plate.addEventListener('keydown', (event) => {
+      // Letters are for the plate, not for the game
+      event.stopPropagation();
+      if (event.key === 'Enter') plate.blur();
+    });
     byId<HTMLInputElement>('garage-paint-own').addEventListener('input', ({ target }) => {
       this.paint(parseInt((target as HTMLInputElement).value.slice(1), 16));
     });
@@ -282,6 +298,10 @@ export class Garage {
     const { economy } = this;
     const custom = economy.getCustomization();
     const lorry = economy.getCarDef(economy.state.activeCarId).group === 'special';
+    const plate = byId<HTMLInputElement>('garage-plate');
+    if (document.activeElement !== plate) plate.value = custom.plateText;
+    plate.placeholder = plateNumber(economy.getCarDef(economy.state.activeCarId).archetype);
+    byId('garage-plate-row').classList.toggle('hidden', lorry || custom.plate === 'none');
     for (const section of all('#garage-styles [data-style]')) {
       const field = section.dataset.style as StyleField;
       const { options, carsOnly } = styleRow(field);

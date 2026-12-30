@@ -2,7 +2,7 @@ import { clamp } from '../core/math';
 import {
   PLAYER_CARS, UPGRADE_KEYS, MAX_UPGRADE_LEVEL, type UpgradeLevels
 } from '../data/cars';
-import { makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
+import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import type { TransmissionMode } from '../sim/types';
 
@@ -123,6 +123,7 @@ export function sanitizeCustom(raw: unknown) {
   for (const key of STYLE_FIELDS) {
     if (styleRow(key).options.some((item) => item.id === raw[key])) custom[key] = raw[key] as string;
   }
+  if (typeof raw.plateText === 'string') custom.plateText = cleanPlate(raw.plateText).trim();
   return custom;
 }
 

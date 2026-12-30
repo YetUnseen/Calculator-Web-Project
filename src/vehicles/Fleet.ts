@@ -6,9 +6,10 @@ import type { ArchetypeId } from '../data/archetypes';
 import { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
-import { paintBody, type BodySheets } from './bodyPaint';
+import { blankSheets, paintBody, type BodySheets } from './bodyPaint';
 import { buildParts, type Looks } from './bodyParts';
 import { paintDesign } from './designPaint';
+import { addModel, modelInfo } from './models';
 import { bodyOf } from './shapes';
 import { bodyUniforms, vehicleMaterial, type BodyUniforms } from './vehicleMaterial';
 import { rimStyle, Wheels } from './wheels';
@@ -86,6 +87,8 @@ export class BodyModel {
   private far: Batch | null = null;
   private readonly windows: InstancedMesh[] = [];
   private readonly plain: boolean;
+  /** Made in Blender, rather than from curves and pictures. */
+  readonly modelled: boolean;
 
   constructor(readonly id: ArchetypeId, readonly capacity: number, detail: Detail, sheetSize: number, private readonly looks?: Looks) {
     const lines = this.lines = new Lines(bodyOf(id));
@@ -93,11 +96,16 @@ export class BodyModel {
     this.plain = detail === 'plain';
     const fine = detail !== 'traffic';
     const [sections, around] = DETAIL[detail];
-    buildShell(b, lines, sections, around);
-    buildWells(b, lines, detail === 'full' ? 28 : 14);
-    buildParts(b, lines, looks, fine);
-    this.sheets = lines.body.shape.design ? paintDesign(lines, sheetSize) : paintBody(lines, sheetSize);
+    this.modelled = modelInfo(id) !== null;
+    if (this.modelled) addModel(b, id, detail === 'full' ? 0 : 1, lines.body.z0, looks?.mirrors);
+    else {
+      buildShell(b, lines, sections, around);
+      buildWells(b, lines, detail === 'full' ? 28 : 14);
+    }
+    buildParts(b, lines, looks, fine, this.modelled);
+    this.sheets = this.modelled ? blankSheets() : lines.body.shape.design ? paintDesign(lines, sheetSize, looks) : paintBody(lines, sheetSize);
     this.uniforms = bodyUniforms(lines, this.sheets);
+    if (this.modelled) this.uniforms.uReal.value = 1;
     this.near = new Batch(b.build(), vehicleMaterial(this.uniforms), capacity);
     this.mesh = this.near.mesh;
   }
@@ -108,7 +116,7 @@ export class BodyModel {
     const { geometry } = this.mesh;
     const { height } = this.lines.body;
     for (const kind of ['lining', 'glass'] as const) {
-      const part = shellAbove(geometry, height * (kind === 'glass' ? 0.4 : 0.25));
+      const part = shellAbove(geometry, height * (kind === 'glass' ? 0.4 : 0.25), this.modelled ? kind : null);
       const mesh = new InstancedMesh(part, vehicleMaterial(this.uniforms, kind), this.capacity);
       mesh.instanceMatrix = this.mesh.instanceMatrix;
       mesh.frustumCulled = false;
@@ -139,8 +147,9 @@ export class BodyModel {
     if (this.far) return this.far;
     const { lines, mesh } = this;
     const b = new Builder();
-    buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
-    buildParts(b, lines, this.looks, false);
+    if (this.modelled) addModel(b, this.id, 1, lines.body.z0, this.looks?.mirrors);
+    else buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
+    buildParts(b, lines, this.looks, false, this.modelled);
     this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
     mesh.parent?.add(this.far.mesh);
     return this.far;
@@ -208,12 +217,13 @@ export function addWheels(wheels: Wheels, id: ArchetypeId, ground: Matrix4, roll
 }
 
 /** The part of a car's shell above some height, without the parts mounted on it. Shares its points with the whole. */
-function shellAbove(geometry: BufferGeometry, height: number) {
+function shellAbove(geometry: BufferGeometry, height: number, modelled: 'lining' | 'glass' | null) {
   const index = geometry.getIndex()!, position = geometry.getAttribute('position'), surface = geometry.getAttribute('aSurface');
   const kept: number[] = [];
   for (let i = 0; i < index.count; i += 3) {
     const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-    if (surface.getW(corners[0]) >= PART.shell && corners.some((k) => position.getY(k) > height)) kept.push(...corners);
+    const kind = surface.getW(corners[0]);
+    if ((modelled === 'glass' ? kind >= PART.window : modelled ? kind < PART.cover : kind >= PART.shell) && corners.some((k) => position.getY(k) > height)) kept.push(...corners);
   }
   const part = new BufferGeometry();
   for (const [name, attribute] of Object.entries(geometry.attributes)) part.setAttribute(name, attribute);

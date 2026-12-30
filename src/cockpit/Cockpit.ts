@@ -546,12 +546,14 @@ export class Cockpit {
     const place0 = body.shape.design ? mirrorPlace(lines) : null;
     const t = place0?.t ?? body.shape.windows[0][0] + (truck ? 0.012 : 0.018);
     const s = place0?.size ?? (truck ? 1.7 : 1);
+    const exact = body.shape.design?.mirror?.glass;
     for (const side of [-1, 1]) {
-      const glass = screenMesh(side < 0 ? mirrors.left : mirrors.right, 0.165 * s, 0.095 * s, true);
+      const glass = screenMesh(side < 0 ? mirrors.left : mirrors.right, exact?.[3] ?? 0.165 * s, exact?.[4] ?? 0.095 * s, true);
       const at = new Matrix4().makeRotationFromEuler(new Euler(0, -side * 0.16, 0));
       const place = new Vector3(0, 0.004, 0.0535).applyMatrix4(at);
       glass.position.set(side * (lines.half(t) + 0.115 * s) + place.x, (place0?.y ?? lines.belt(t) + (truck ? 0.2 : 0.075)) + 0.01 + place.y, lines.z(t) + place.z);
-      glass.rotation.y = -side * 0.16;
+      if (exact) glass.position.set(side * exact[0], exact[1], body.z0 + exact[2]);
+      glass.rotation.y = -side * (exact ? 0.1 : 0.16);
       this.own.add(glass);
       this.sideMirrors.push(glass);
     }

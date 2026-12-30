@@ -1,4 +1,4 @@
-/** Everything about a car's looks that can be chosen in the garage, except its paint and its number plates. */
+/** Everything about a car's looks that can be chosen in the garage, except its paint. */
 
 export interface StyleOption {
   id: string;
@@ -8,7 +8,7 @@ export interface StyleOption {
 
 interface StyleRow {
   title: string;
-  group: 'Paint' | 'Body' | 'Wheels' | 'Lights' | 'Cabin';
+  group: 'Paint' | 'Body' | 'Number plates' | 'Wheels' | 'Lights' | 'Cabin';
   /** Lorries do without. */
   carsOnly?: boolean;
   /** The first one is how the car comes. */
@@ -67,6 +67,13 @@ export const STYLING = {
       { id: 'light', label: 'Factory Glass', hex: 0x1e293b }, { id: 'smoke', label: 'Dark Smoke', hex: 0x090d14 }, { id: 'limo', label: 'Limo Black', hex: 0x04060a },
       { id: 'cobalt', label: 'Cobalt Tint', hex: 0x0f2547 }, { id: 'bronze', label: 'Bronze Tint', hex: 0x3a2412 }, { id: 'emerald', label: 'Green Tint', hex: 0x0f3324 },
       { id: 'clear', label: 'Clear', hex: 0x9db0b5 }
+    ]
+  },
+  plate: {
+    title: 'Plate style', group: 'Number plates', carsOnly: true, options: [
+      { id: 'stock', label: 'Turkey' }, { id: 'germany', label: 'Germany' }, { id: 'britain', label: 'Britain' }, { id: 'italy', label: 'Italy' },
+      { id: 'usa', label: 'USA' }, { id: 'japan', label: 'Japan' }, { id: 'classic', label: 'Classic Black' }, { id: 'gold', label: 'Black And Gold' },
+      { id: 'neon', label: 'Neon' }, { id: 'none', label: 'No Plates' }
     ]
   },
   wheels: {
@@ -132,10 +139,18 @@ export const STYLING = {
 
 export type StyleField = keyof typeof STYLING;
 /** What was chosen for each: the id of one of its options. */
-export type CustomStyle = Record<StyleField, string>;
+export type CustomStyle = Record<StyleField, string> & {
+  /** What the number plates say; empty for the car's own number. */
+  plateText: string;
+};
+
+export const PLATE_LENGTH = 10;
+/** Leaves what fits on a number plate. */
+export const cleanPlate = (text: string) =>
+  text.toLocaleUpperCase('tr').replace(/[^0-9A-ZÇĞİÖŞÜ \-]/g, '').replace(/ {2,}/g, ' ').trimStart().slice(0, PLATE_LENGTH);
 
 export const STYLE_FIELDS = Object.keys(STYLING) as StyleField[];
-export const STYLE_GROUPS = ['Paint', 'Body', 'Wheels', 'Lights', 'Cabin'] as const;
+export const STYLE_GROUPS = ['Paint', 'Body', 'Number plates', 'Wheels', 'Lights', 'Cabin'] as const;
 export const styleRow = (field: StyleField): StyleRow => STYLING[field];
 
 /** The colour of an option, or null for those without. */
@@ -144,5 +159,5 @@ export function styleHex(field: StyleField, id: string): number | null {
 }
 
 export function makeDefaultCustom(): CustomStyle {
-  return Object.fromEntries(STYLE_FIELDS.map((field) => [field, styleRow(field).options[0].id])) as CustomStyle;
+  return { ...Object.fromEntries(STYLE_FIELDS.map((field) => [field, styleRow(field).options[0].id])), plateText: '' } as CustomStyle;
 }
