@@ -1,20 +1,12 @@
 import { clamp } from '../core/math';
 import {
-  MAX_UPGRADE_LEVEL, PAINT_SWATCHES, PLAYER_CARS, RIM_STYLES, SPOILER_STYLES, STRIPE_STYLES, TINT_STYLES, UNDERGLOW_STYLES,
-  UPGRADE_DEFS, type CarDef, type StyleField, type StyleOption, type UpgradeKey
+  MAX_UPGRADE_LEVEL, PAINT_SWATCHES, PLAYER_CARS, UPGRADE_DEFS, type CarDef, type UpgradeKey
 } from '../data/cars';
+import { STYLE_FIELDS, STYLE_GROUPS, styleRow, type StyleField } from '../data/styling';
 import type { HighwayEconomy } from '../sim/economy';
 import type { CarSpecs } from '../sim/types';
 import { all, byId, create, setUpTabs } from './dom';
 import { formatMoney, formatSpeed } from './format';
-
-const STYLE_ROWS: { field: StyleField; row: string; options: readonly StyleOption[] }[] = [
-  { field: 'rim', row: 'garage-rims-row', options: RIM_STYLES },
-  { field: 'spoiler', row: 'garage-spoilers-row', options: SPOILER_STYLES },
-  { field: 'tint', row: 'garage-tints-row', options: TINT_STYLES },
-  { field: 'stripe', row: 'garage-stripes-row', options: STRIPE_STYLES },
-  { field: 'underglow', row: 'garage-underglow-row', options: UNDERGLOW_STYLES }
-];
 
 const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 export const repairCost = (damage: number) => Math.max(20, Math.round(Math.round(damage) * 4));
@@ -67,6 +59,7 @@ export class Garage {
       this.render();
     });
     this.bindTurning(byId('modal-garage'));
+    this.buildStyles();
   }
 
   /** Dragging anywhere beside the menus turns the car. */
@@ -244,30 +237,57 @@ export class Garage {
     }));
   }
 
-  private renderPaints() {
+  private paint(hex: number) {
     const { economy } = this;
-    const current = economy.getPaint();
+    if (!economy.setPaint(economy.state.activeCarId, hex)) return;
+    this.actions.painted(hex);
+    this.renderPaints();
+    this.renderCars();
+  }
+
+  private renderPaints() {
+    const current = this.economy.getPaint();
     this.replace(byId('garage-paints-row'), PAINT_SWATCHES.map(({ hex, name }) => {
       const dot = create('button', {
         type: 'button', className: `swatch${hex === current ? ' active' : ''}`, title: name,
         'aria-label': `${name} paint`, 'aria-pressed': String(hex === current), 'data-key': hex
       });
       dot.style.background = css(hex);
-      dot.addEventListener('click', () => {
-        economy.setPaint(economy.state.activeCarId, hex);
-        this.actions.painted(hex);
-        this.renderPaints();
-        this.renderCars();
-      });
+      dot.addEventListener('click', () => this.paint(hex));
       return dot;
     }));
+    byId<HTMLInputElement>('garage-paint-own').value = css(current);
+  }
+
+  /** The rows of choices, under a heading for each part of the car. */
+  private buildStyles() {
+    byId('garage-styles').replaceChildren(...STYLE_GROUPS.flatMap((group) => [
+      create('h2', { text: group }),
+      ...STYLE_FIELDS.filter((field) => styleRow(field).group === group).map((field) =>
+        create('section', { 'data-style': field }, [create('h3', { text: styleRow(field).title }), create('div', { className: 'choices' })]))
+    ]));
+    byId<HTMLInputElement>('garage-paint-own').addEventListener('input', ({ target }) => {
+      this.paint(parseInt((target as HTMLInputElement).value.slice(1), 16));
+    });
+    byId('btn-style-reset').addEventListener('click', () => {
+      const { economy } = this;
+      economy.resetCustomization(economy.state.activeCarId);
+      this.actions.styled('Factory');
+      this.actions.painted(economy.getPaint());
+      this.render();
+    });
   }
 
   private renderStyles() {
     const { economy } = this;
     const custom = economy.getCustomization();
-    for (const { field, row, options } of STYLE_ROWS) {
-      this.replace(byId(row), options.map(({ id, label, hex }) => {
+    const lorry = economy.getCarDef(economy.state.activeCarId).group === 'special';
+    for (const section of all('#garage-styles [data-style]')) {
+      const field = section.dataset.style as StyleField;
+      const { options, carsOnly } = styleRow(field);
+      // A pattern means nothing without a colour for it
+      section.classList.toggle('hidden', (!!carsOnly && lorry) || (field === 'stripeForm' && custom.stripe === 'none'));
+      this.replace(section.lastElementChild as HTMLElement, options.map(({ id, label, hex }) => {
         const active = id === custom[field];
         const button = create('button', { type: 'button', className: `choice${active ? ' active' : ''}`, 'aria-pressed': String(active), 'data-key': id });
         if (typeof hex === 'number') {

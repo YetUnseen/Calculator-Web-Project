@@ -25,6 +25,8 @@ const ROLLING_RESISTANCE = 0.16;
 const SHOULDER_RESISTANCE = 0.95;
 /** Lowest engine speed while pulling away: the clutch slips until the wheels catch up. */
 const LAUNCH_RPM_NORM = 0.40;
+const HANDBRAKE_PULL_SECONDS = 0.1;
+const HANDBRAKE_DROP_SECONDS = 0.16;
 const EXPANSION_JOINT_SPACING = 36;
 /** How much of a blow comes back: cars crumple rather than bounce. */
 const CAR_BOUNCE = 0.12;
@@ -56,6 +58,8 @@ export class HighwayPlayer {
   shoulderTime: number;
   onShoulder: boolean;
   braking: boolean;
+  /** Where the handbrake lever is, 0 down to 1 pulled up. */
+  handbrake: number;
   shiftPrompt: number;
   hitRevLimiter: boolean;
   _recentSlipstream: number;
@@ -336,6 +340,7 @@ export class HighwayPlayer {
     this.shiftPrompt = 0; // -1 downshift, 0 none, +1 upshift
 
     this.braking = false;
+    this.handbrake = 0;
     this.onShoulder = false;
     this.shoulderTime = 0;
 
@@ -764,12 +769,13 @@ export class HighwayPlayer {
       this._recentSlipstream = Math.max(0, this._recentSlipstream - (1 / 1.8) * dt);
     }
 
-    const { throttle, brake, clutch, cruiseTargetMs, limiterTargetMs } = input;
+    const { throttle, brake, clutch, handbrake, cruiseTargetMs, limiterTargetMs } = input;
+    this.handbrake = clamp(this.handbrake + (handbrake ? dt / HANDBRAKE_PULL_SECONDS : -dt / HANDBRAKE_DROP_SECONDS), 0, 1);
     const steerDir = clamp(input.steer, -1, 1);
 
     const v = this.speed;
     let effThrottle = throttle;
-    if (cruiseTargetMs > 0 && brake <= 0.05 && this.gear > 0 && !this.clutchPressed) {
+    if (cruiseTargetMs > 0 && brake <= 0.05 && !handbrake && this.gear > 0 && !this.clutchPressed) {
       const err = cruiseTargetMs - v;
       if (err > -0.5) {
         const cruiseThrot = clamp(0.14 + err * 0.24, 0, 0.88);
@@ -829,6 +835,7 @@ export class HighwayPlayer {
     controls.grade = -9.81 * this.route.getSlope(this.s);
     controls.gust = this._sideWind(traffic);
     controls.locked = false;
+    controls.handbrake = this.handbrake;
     const roadCurv = this.route.getCurvature(this.s);
     road.curvature = roadCurv;
     road.bank = preBounds.bankAngle;
@@ -849,7 +856,8 @@ export class HighwayPlayer {
       Math.max(
         chassis.saturation * 0.58,
         chassis.wheelspin > 0.04 ? 0.56 + chassis.wheelspin * 0.6 : 0,
-        chassis.lockup > 0.04 && absV > 8 ? 0.50 + chassis.lockup * 0.25 : 0
+        chassis.lockup > 0.04 && absV > 8 ? 0.50 + chassis.lockup * 0.25 : 0,
+        absV > 2 ? this.handbrake * 0.86 : 0
       ),
       0,
       1.25
@@ -1082,14 +1090,15 @@ export class HighwayPlayer {
       controls.brake = 12 * goes;
       controls.drive = 2 * goes;
     } else {
-      controls.drive = enginePull * goes;
+      // Pulling the lever also puts the clutch down
+      controls.drive = enginePull * goes * (1 - this.handbrake);
     }
 
     // The engine holds the car back through its driven wheels, harder in a low gear, and hardest
     // when a downshift spins it past its red line
     if (!free && gear > 0 && v > 1) {
       const gearTop = this.getGearTopSpeedMs(gear);
-      if (goes <= 0.05) controls.drive -= 0.32 * (this.rpmNorm - IDLE_RPM_NORM) * this.maxSpeedMs / gearTop;
+      if (goes <= 0.05 && this.handbrake === 0) controls.drive -= 0.32 * (this.rpmNorm - IDLE_RPM_NORM) * this.maxSpeedMs / gearTop;
       if (v > gearTop * 1.02) controls.drive = Math.min(controls.drive, -(1.8 + (v / gearTop - 1.02) * 24));
     }
   }
@@ -1181,6 +1190,8 @@ export class HighwayPlayer {
     controls.grade = 0;
     controls.gust = 0;
     controls.locked = true;
+    controls.handbrake = 0;
+    this.handbrake = 0;
     const bounds = this._resolveBounds(this.s);
     road.curvature = this.route.getCurvature(this.s);
     road.bank = 0;

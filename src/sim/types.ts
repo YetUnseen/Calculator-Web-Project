@@ -1,5 +1,6 @@
 import type { ArchetypeId } from '../data/archetypes';
-import type { CarDef, CustomStyle, EngineTone } from '../data/cars';
+import type { CarDef, EngineTone } from '../data/cars';
+import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
 import type { City } from './route';
 
@@ -183,6 +184,7 @@ export interface PlayerInput {
   brake: number;
   steer: number;
   clutch: boolean;
+  handbrake: boolean;
   cruiseTargetMs: number;
   limiterTargetMs: number;
 }

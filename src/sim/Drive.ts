@@ -92,7 +92,7 @@ export class Drive {
   radar = {} as RadarInfo;
   weather: Weather;
   wiperMode: WiperMode;
-  input: { throttle: number; brake: number; steer: number; clutch: boolean; horn: boolean; };
+  input: { throttle: number; brake: number; steer: number; clutch: boolean; handbrake: boolean; horn: boolean; };
   assist: SpeedAssist;
   traffic: HighwayTraffic;
   player: HighwayPlayer;
@@ -116,10 +116,10 @@ export class Drive {
     this.assist = new SpeedAssist(this.player, (reason) => this._emit('assist', { reason, assist: this.assist }));
 
     /** What the driver is doing. Steer is -1 (left) to 1 (right). */
-    this.input = { throttle: 0, brake: 0, steer: 0, clutch: false, horn: false };
+    this.input = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, horn: false };
     this.wiperMode = 'AUTO';
     this.weather = WEATHER_PRESETS[0];
-    this._stepInput = { throttle: 0, brake: 0, steer: 0, clutch: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
+    this._stepInput = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
     this._signals = { horn: false, highBeams: false, signal: 0 };
     this._resetState();
   }
@@ -201,7 +201,7 @@ export class Drive {
   // --- Driver controls ----------------------------------------------------------------------
 
   releaseControls() {
-    Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, clutch: false, horn: false });
+    Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, horn: false });
     this._flashHeld = false;
     this._flashTime = 0;
     this._flashGap = 0;
@@ -295,7 +295,7 @@ export class Drive {
     }
     this._updateSignal(dt);
 
-    const braking = input.brake > 0;
+    const braking = input.brake > 0 || input.handbrake;
     if (braking && !this._wasBraking && assist.mode === 'cruise') assist.turnOff('braked');
     this._wasBraking = braking;
     assist.followLimit(this.radar.limitKmh);
@@ -311,6 +311,7 @@ export class Drive {
     stepInput.brake = input.brake;
     stepInput.steer = input.steer;
     stepInput.clutch = input.clutch;
+    stepInput.handbrake = input.handbrake;
     stepInput.cruiseTargetMs = assist.cruiseMs;
     stepInput.limiterTargetMs = assist.limiterMs;
     const signals = this._signals;

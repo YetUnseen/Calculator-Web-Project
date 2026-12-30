@@ -28,7 +28,10 @@ const ENGINE_TONES: Record<EngineTone, Tone> = {
 const HORNS: Record<string, { low: number; high: number; cutoff: number; gain: number }> = {
   standard: { low: 405, high: 505, cutoff: 1650, gain: 0.13 },
   police: { low: 370, high: 466, cutoff: 1650, gain: 0.13 },
-  airhorn: { low: 185, high: 233, cutoff: 1150, gain: 0.17 }
+  airhorn: { low: 185, high: 233, cutoff: 1150, gain: 0.17 },
+  deep: { low: 311, high: 392, cutoff: 1350, gain: 0.15 },
+  sport: { low: 440, high: 554, cutoff: 2300, gain: 0.12 },
+  compact: { low: 494, high: 508, cutoff: 1900, gain: 0.11 }
 };
 
 const MASTER_VOLUME = 0.42;
@@ -496,7 +499,7 @@ export class GameAudio {
     if (sounding === this._hornOn) return;
     this._hornOn = sounding;
     const now = this.ctx.currentTime;
-    const horn = HORNS[type];
+    const horn = HORNS[type] ?? HORNS.standard;
     if (sounding) {
       this._hornLow.frequency.setTargetAtTime(horn.low, now, 0.01);
       this._hornHigh.frequency.setTargetAtTime(horn.high, now, 0.01);

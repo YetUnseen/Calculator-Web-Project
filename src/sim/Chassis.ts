@@ -40,6 +40,17 @@ const SLIDING_SPEED = 7;
 
 const MAX_STEER_ANGLE = 0.55;
 
+// Handbrake: a locked tyre keeps this much of its hold across the car. A real one would keep almost
+// none, and the car would be backwards before a key could be let go
+const LOCKED_HOLD = 0.12;
+/** Slide angles the stability control allows while the lever is up, in town and at motorway speed. */
+const HANDBRAKE_SLIDE = [0.62, 0.26];
+/** Seconds the stability control takes to come back after the lever goes down, and while power keeps the slide going. */
+const SLIDE_MEMORY = 0.9;
+const DRIFT_MEMORY = 2.6;
+/** How much harder than usual the driver turns in with the lever up. */
+const HANDBRAKE_TURN = 1.2;
+
 function tyreForce(slip: number) {
   return Math.sin(TYRE_SHAPE * Math.atan(TYRE_STIFFNESS * slip));
 }
@@ -65,6 +76,8 @@ export class Chassis {
   _squatSpeed: number;
   lean: number;
   squat: number;
+  /** How much of the stability control the handbrake has switched off, 0 to 1. */
+  loose: number;
   accelY: number;
   accelX: number;
   wheelAngle: number;
@@ -97,6 +110,7 @@ export class Chassis {
     grade: number; // m/s^2 from the slope of the road
     gust: number; // m/s^2 sideways from other vehicles' air
     locked: boolean; // wheels locked after a crash
+    handbrake: number; // 0..1, how hard the lever is pulled: 1 locks the rear wheels
   };
 
   constructor() {
@@ -108,7 +122,8 @@ export class Chassis {
       resist: 0, // m/s^2 of rolling and air resistance
       grade: 0, // m/s^2 from the slope of the road
       gust: 0, // m/s^2 sideways from other vehicles' air
-      locked: false // wheels locked after a crash
+      locked: false, // wheels locked after a crash
+      handbrake: 0 // 0..1, how hard the lever is pulled: 1 locks the rear wheels
     };
     this._loads = [0, 0, 0, 0];
     this.reset();
@@ -153,6 +168,7 @@ export class Chassis {
     this.wheelspin = 0;
     this.lockup = 0;
     this.shoulderWheels = 0;
+    this.loose = 0;
   }
 
   /** Acceleration in m/s^2 the driven wheels can pass on from standstill. */
@@ -215,6 +231,9 @@ export class Chassis {
     const rearShare = tyreForce(rearSlip);
 
     const direction = v < 0 ? -1 : 1;
+    const handbrake = controls.handbrake;
+    const powered = controls.steering && controls.drive * this.rearDrive > 1.5;
+    this.loose = Math.max(handbrake, this.loose - h / (powered ? DRIFT_MEMORY : SLIDE_MEMORY));
     const totalLoad = frontLoad + loads[2] + loads[3];
     const halfTrack = this.track / 2;
     let frontX = 0;
@@ -264,6 +283,15 @@ export class Chassis {
         }
         const used = Math.min(0.94, Math.abs(along) / limit);
         across = available * share * Math.sqrt(1 - used * used) * left;
+        if (handbrake > 0 && !isFront) {
+          // The lever locks the rear wheels: they drag against the way they slide
+          const slideX = v - side * halfTrack * car.yawRate;
+          const slideY = this.slideSpeed - toRear * car.yawRate;
+          const slide = Math.max(0.6, Math.hypot(slideX, slideY));
+          const drag = LOCKED_WHEEL_GRIP * available;
+          along = lerp(along, -drag * slideX / slide, handbrake);
+          across = lerp(across, across * LOCKED_HOLD - drag * (1 - LOCKED_HOLD) * slideY / slide, handbrake);
+        }
       }
 
       if (isFront) {
@@ -348,10 +376,11 @@ export class Chassis {
     );
     // Letting go turns the wheel straight back: what is left of the old lock does not count
     const asked = controls.steering ? Math.sign(controls.steer) * Math.pow(Math.abs(controls.steer), 1.28) : 0;
-    const follow = (controls.steering ? 1.7 : 6.5) * clamp(absV / 2.2, 0, 1);
+    const follow = (controls.steering ? 1.7 * (1 - this.loose) : 6.5) * clamp(absV / 2.2, 0, 1);
     const wide = controls.steering ? 0 : (bend / BEND_STRENGTH) * RUN_WIDE;
-    const wanted = bend + asked * limit * 0.9 * (v < -0.05 ? -1 : 1) - (this._heading(car) + wide) * follow;
-    return clamp(wanted, -limit, limit);
+    const wanted = bend + asked * limit * (0.9 + HANDBRAKE_TURN * this.loose) * (v < -0.05 ? -1 : 1) - (this._heading(car) + wide) * follow;
+    const most = limit * (1 + HANDBRAKE_TURN * (controls.steering ? this.loose : 0));
+    return clamp(wanted, -most, most);
   }
 
   /** Where the car is going compared with the road. While turning in, the driver also goes by where it points. */
@@ -382,7 +411,9 @@ export class Chassis {
   /** Stability control: brakes single wheels to turn the car back once it slides too far. */
   _stabilise(h: number, car: DrivenBody, rollingV: number) {
     const slide = Math.atan2(this.slideSpeed, rollingV);
-    const excess = Math.abs(slide) - this.slideAngle;
+    const [slow, fast] = HANDBRAKE_SLIDE;
+    const allowed = lerp(slow, fast, clamp((rollingV - 15) / 35, 0, 1));
+    const excess = Math.abs(slide) - lerp(this.slideAngle, Math.max(this.slideAngle, allowed), this.loose);
     if (excess <= 0) return;
     car.yawRate += clamp(Math.sign(slide) * excess * 34 - car.yawRate * 1.6, -6, 6) * h;
     car.speed -= Math.min(4, excess * 16) * h;

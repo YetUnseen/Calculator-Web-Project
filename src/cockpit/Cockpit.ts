@@ -1,5 +1,6 @@
 import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Material, type Texture } from 'three';
 import { clamp, damp } from '../core/math';
+import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
 import { ORDER } from '../render/shared';
@@ -43,6 +44,10 @@ export class Cockpit {
   private readonly map: MapScreen;
   private readonly wheel = new Group();
   private readonly paddles: Mesh[] = [];
+  /** The handbrake lever, on its hinge. */
+  private lever: Mesh | null = null;
+  /** Colour of the light strips; without one it follows the road. */
+  private readonly ambient: number | null;
   private readonly wipers: Mesh[] = [];
   private readonly plan: WiperPlan;
   private readonly sideMirrors: Mesh[] = [];
@@ -52,11 +57,14 @@ export class Cockpit {
   private wiping = false;
   private wiperAngle = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }) {
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
     this.map = new MapScreen(carName);
     const { body } = lines;
     const { shape } = body;
-    const design = this.trim = cabinOf(archetype);
+    const seats = chosen ? styleHex('seats', chosen.seats) : null;
+    const own = cabinOf(archetype);
+    const design = this.trim = seats === null ? own : { ...own, leather: seats, insert: seats };
+    this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;
     this.cluster = new Cluster(false, design.cluster);
     const [cowl, brow, crown] = shape.cabin;
     const truck = body.z1 - body.z0 < body.length - 1;
@@ -78,7 +86,7 @@ export class Cockpit {
 
     const b = new Builder();
     this.buildDash(b, deck, half, driverX);
-    this.buildConsole(b, deck, truck);
+    this.buildConsole(b, deck, truck, material);
     this.buildDoors(b, deck, seatZ);
     const roofing = new Builder(), ceiling = new Builder();
     this.buildRoof(roofing);
@@ -326,7 +334,7 @@ export class Cockpit {
     });
   }
 
-  private buildConsole(b: Builder, deck: { y: number; z: number }, truck: boolean) {
+  private buildConsole(b: Builder, deck: { y: number; z: number }, truck: boolean, material: Material) {
     const { y, z } = deck;
     const floor = this.lines.body.clearance + (truck ? 0.75 : 0.1);
     b.use({ color: 0x0b0c0d, rough: 0.97, grain: STUFF.suede }).at(0, floor, z + 0.4, () => b.box(this.lines.body.width - 0.2, 0.03, 2.2));
@@ -360,7 +368,7 @@ export class Cockpit {
       // Only buttons
       for (let k = 0; k < 4; k++) b.use({ color: k === 1 ? 0xb01414 : 0xa6aeb4, rough: 0.3, metal: 0.8 }).at(0, top(0.4) + 0.008, z + 0.21 + k * 0.045, () => b.lathe([[0.016, 0], [0.016, 0.004], [0, 0.005]], 18));
     }
-    if (handbrake) b.use({ color: 0x141517, rough: 0.6, grain: STUFF.leather }).bar([0.075, top(0.6) + 0.0, z + 0.62], [0.075, top(0.6) + 0.075, z + 0.41], 0.014, 10);
+    if (handbrake) this.buildHandbrake(b, top(0.6), z, material);
     if (lever === 'stick') b.at(0, top(0.4) + 0.005, z + 0.26, () => {
       b.use({ color: 0x101113, rough: 0.9, grain: STUFF.leather }).lathe([[0.055, 0], [0.046, 0.02], [0.02, 0.05], [0.012, 0.06]], 20);
       b.use({ color: 0xa6aeb4, rough: 0.2, metal: 1 }).lathe([[0.009, 0.05], [0.009, 0.1]], 12);
@@ -368,6 +376,18 @@ export class Cockpit {
     }, 0.12);
     for (const dz of [0.43, 0.5]) b.use({ color: 0x9da5ab, rough: 0.3, metal: 1 }).at(dz < 0.45 ? -0.04 : 0.04, top(0.4) + 0.006, z + dz - 0.02, () => b.lathe([[0.037, 0], [0.037, 0.004], [0.033, 0.004], [0.032, -0.03], [0, -0.03]], 24));
     if (seats !== 'bucket') b.use({ color: this.trim.leather, rough: 0.7, grain: STUFF.leather }).at(0, top(1) + 0.035, z + 0.73, () => b.box(0.19, 0.07, 0.34, 0.028));
+  }
+
+  private buildHandbrake(b: Builder, y: number, z: number, material: Material) {
+    // The slot it comes out of, and its gaiter
+    b.use({ color: 0x0b0c0d, rough: 0.95, grain: STUFF.leather }).at(0.075, y + 0.004, z + 0.6, () => b.box(0.042, 0.014, 0.1, 0.005));
+    const p = new Builder();
+    p.use({ color: 0x9da5ab, rough: 0.3, metal: 1 }).bar([0, 0, 0], [0, 0.026, -0.075], 0.008, 10);
+    p.use({ color: 0x141517, rough: 0.6, grain: STUFF.leather }).bar([0, 0.022, -0.065], [0, 0.071, -0.2], 0.0145, 14);
+    p.use({ color: 0xa6aeb4, rough: 0.22, metal: 1 }).bar([0, 0.071, -0.2], [0, 0.0745, -0.21], 0.0075, 12);
+    this.lever = new Mesh(p.build(), material);
+    this.lever.position.set(0.075, y, z + 0.62);
+    this.group.add(this.lever);
   }
 
   private buildDoors(b: Builder, deck: { y: number; z: number; front: number }, seatZ: number) {
@@ -573,7 +593,8 @@ export class Cockpit {
     this.wheel.rotation.z = clamp(-player.view.steer * 1.5 - follow, -1.7, 1.7);
     const pulling = player.paddleAnimTimer > 0 ? player.paddleAnimDir : 0;
     this.paddles.forEach((paddle, i) => { paddle.rotation.y = pulling === (i ? 1 : -1) ? (i ? -0.24 : 0.24) : 0; });
-    this.uniforms.uAccent.value.setHex(zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff);
+    if (this.lever) this.lever.rotation.x = player.handbrake * 0.42;
+    this.uniforms.uAccent.value.setHex(this.ambient ?? (zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff));
 
     this.sweep(dt, wiperSpeed(drive.wiperMode, weather.precip));
     this.windscreen.rush.value = clamp(speedKmh / 130, 0, 1.6);

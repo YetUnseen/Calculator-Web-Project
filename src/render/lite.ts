@@ -97,7 +97,7 @@ varying vec3 vWorld, vFacing, vLamps; varying vec4 vHaze;
 #include <map_pars_fragment>
 #include <alphatest_pars_fragment>
 uniform float uTime, uNight, uWet, uSnow, uAmbient; uniform vec3 uSunlight, uAmbientCube[6];
-uniform vec3 uOrigin, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
+uniform vec3 uOrigin, uLampColor, uBeamColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
 ${SKY_GLSL}${FOG_GLSL}${SURFACE_GLSL}
 float gOpen=1., gShine=0.;
 /** How much of the sun gets here. */
@@ -118,7 +118,7 @@ vec3 beamLight(vec3 n){
   float a=(y-edge+.03)/.034, c=(y-.004)/.11, e=y/.045;
   float dipped=under*exp(-x*x*5.5)*(exp(y*3.5)*1.1+2.4*exp(-x*x*34.-a*a)), full=exp(-x*x*9.)*exp(-c*c)*1.7+2.6*exp(-x*x*70.-e*e);
   float k=mix(dipped*2.6,dipped*2.+full*1.7,uBeamHigh), d2=dot(v,v), faces=-dot(n,v)*inversesqrt(d2);
-  return vec3(1.,.95,.86)*(uBeam.w*k*286./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z)*(max(faces,0.)+clamp(faces*12.,0.,1.)*(1.-clamp(faces,0.,1.))*(.6-.1*uWet)));
+  return uBeamColor*(uBeam.w*k*286./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z)*(max(faces,0.)+clamp(faces*12.,0.,1.)*(1.-clamp(faces,0.,1.))*(.6-.1*uWet)));
 }` : ''}
 ${patch.fragmentPars ?? ''}
 void main(){

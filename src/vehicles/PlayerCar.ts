@@ -1,20 +1,27 @@
 import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Material, type Scene, type Texture } from 'three';
 import { clamp, smoothstep } from '../core/math';
-import { RIM_STYLES, STRIPE_STYLES, UNDERGLOW_STYLES, type StyleOption } from '../data/cars';
+import { STYLING, styleHex, type StyleField } from '../data/styling';
 import type { Weather } from '../data/weather';
 import { Cockpit } from '../cockpit/Cockpit';
 import type { BeamMode, CarSpecs } from '../sim/types';
 import type { CarGlow } from './TrafficView';
 import { addWheels, BodyModel, type Detail, type Lights } from './Fleet';
 import { bodyOf } from './shapes';
+import { chosenRim } from './rims';
+import { FINISHES } from './vehicleMaterial';
 import { Wheels } from './wheels';
 
 const TINTS: Record<string, [number, number, number]> = {
-  light: [0.42, 0.46, 0.46], smoke: [0.13, 0.14, 0.15], limo: [0.018, 0.018, 0.02], cobalt: [0.08, 0.17, 0.36]
+  light: [0.42, 0.46, 0.46], smoke: [0.13, 0.14, 0.15], limo: [0.018, 0.018, 0.02], cobalt: [0.08, 0.17, 0.36],
+  bronze: [0.3, 0.19, 0.1], emerald: [0.1, 0.27, 0.19], clear: [0.8, 0.84, 0.84]
 };
-const colorOf = (styles: readonly StyleOption[], id: string) => {
-  const hex = styles.find((style) => style.id === id)?.hex;
-  return hex === null || hex === undefined ? null : new Color(hex);
+/** How far the body sits below or above where it was built, in metres. */
+const RIDE: Record<string, number> = { low: -0.022, slammed: -0.042, high: 0.045 };
+const ROOF_KIND: Record<string, number> = { stock: 0, carbon: 2, paint: 3 };
+
+const colorOf = (field: StyleField, id: string) => {
+  const hex = styleHex(field, id);
+  return hex === null ? null : new Color(hex);
 };
 
 export interface Pose {
@@ -23,6 +30,8 @@ export interface Pose {
   heave: number;
   steer: number;
   speed: number;
+  /** How far the handbrake holds the rear wheels, 0 to 1. */
+  locked?: number;
 }
 
 /** The car the player drives, or shows in the garage: more detail, its own styling, and a cabin. */
@@ -38,27 +47,42 @@ export class PlayerCar {
   readonly lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
   private readonly paint = new Color();
   private readonly rim: Color;
+  /** Colour of the light its headlamps throw. */
+  readonly beam: readonly [number, number, number];
+  private readonly ride: number;
   private readonly glow: Color | null;
   private turned = 0;
+  private rearTurned = 0;
   private within = false;
 
   constructor(readonly scene: Scene, readonly specs: CarSpecs, sheetSize: number, mirrors?: { rear: Texture; left: Texture; right: Texture }, private readonly detail: Detail = 'full') {
     const { archetype, custom } = specs;
     this.shape = bodyOf(archetype);
     const { design } = this.shape.shape;
-    this.wheels = new Wheels(48, detail === 'full' ? 48 : 24, design?.wheels);
-    this.model = new BodyModel(archetype, 1, detail, sheetSize, custom.spoiler);
+    this.wheels = new Wheels(48, detail === 'full' ? 48 : 24, design && chosenRim(design.wheels, custom.wheels, custom.rimSize, styleHex('caliper', custom.caliper)));
+    this.model = new BodyModel(archetype, 1, detail, sheetSize, custom);
     const { uniforms } = this.model;
     uniforms.uTint.value.setRGB(...(TINTS[custom.tint] ?? TINTS.light));
-    const stripe = colorOf(STRIPE_STYLES, custom.stripe);
+    const stripe = colorOf('stripe', custom.stripe);
     if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
-    this.rim = colorOf(RIM_STYLES, custom.rim) ?? new Color(0xd0d7e2);
+    uniforms.uFinish.value.fromArray(FINISHES[custom.finish as keyof typeof FINISHES] ?? FINISHES.stock);
+    const roof = colorOf('roof', custom.roof) ?? new Color();
+    uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
+    uniforms.uLook.value.set(
+      custom.trim === 'black' ? 1 : 0, custom.taillights === 'smoke' ? 1 : custom.taillights === 'clear' ? 2 : 0,
+      Math.max(0, STYLING.stripeForm.options.findIndex(({ id }) => id === custom.stripeForm)), custom.finish === 'flip' ? 2 : custom.finish === 'pearl' ? 1 : 0
+    );
+    const lamp = colorOf('headlights', custom.headlights);
+    this.beam = lamp ? [lamp.r * 1.05, lamp.g * 1.05, lamp.b * 1.05] : [1, 0.95, 0.86];
+    uniforms.uHeadlight.value.set(...this.beam);
+    this.ride = RIDE[custom.ride] ?? 0;
+    this.rim = colorOf('rim', custom.rim) ?? new Color(0xd0d7e2);
     if (custom.rim === 'silver' && design?.wheels.color !== undefined) this.rim.setHex(design.wheels.color);
-    this.glow = colorOf(UNDERGLOW_STYLES, custom.underglow);
+    this.glow = colorOf('underglow', custom.underglow);
     this.setPaint(specs.color);
     this.cabin.matrixAutoUpdate = false;
     scene.add(this.model.mesh, this.wheels.mesh, this.cabin);
-    this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors);
+    this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors, custom);
     this.cabin.add(this.cockpit.group);
     scene.add(...this.model.openWindows());
   }
@@ -70,6 +94,7 @@ export class PlayerCar {
 
   setPaint(hex: number) {
     this.paint.setHex(hex);
+    if (this.specs.custom.rim === 'body') this.rim.setHex(hex);
   }
 
   setWeather(weather: Weather) {
@@ -77,16 +102,18 @@ export class PlayerCar {
   }
 
   /** Puts the car at `ground`, set beforehand. */
-  place(dt: number, { pitch, roll, heave, steer, speed }: Pose) {
+  place(dt: number, { pitch, roll, heave, steer, speed, locked = 0 }: Pose) {
     const { shape, model, wheels, body, ground } = this;
-    tilt.compose(spot.set(0, heave, 0), turn.setFromEuler(euler.set(pitch, 0, roll)), ONE);
+    tilt.compose(spot.set(0, heave + this.ride, 0), turn.setFromEuler(euler.set(pitch, 0, roll)), ONE);
     body.multiplyMatrices(ground, tilt);
     this.turned += (speed * dt) / shape.wheelRadius;
+    this.rearTurned += (speed * dt * (1 - locked)) / shape.wheelRadius;
     model.begin();
     model.add(body, this.paint, this.lights, 0.35);
     model.end();
+    const blur = smoothstep(4, 14, Math.abs(speed));
     wheels.begin();
-    addWheels(wheels, model.id, ground, this.turned, steer, smoothstep(4, 14, Math.abs(speed)), this.rim);
+    addWheels(wheels, model.id, ground, this.turned, steer, blur, this.rim, this.rearTurned, blur * (1 - locked));
     wheels.end();
     this.cabin.matrix.copy(body);
     this.cabin.matrixWorldNeedsUpdate = true;
@@ -95,7 +122,7 @@ export class PlayerCar {
   /** @param night how dark it is, 0 to 1 */
   shine(glow: CarGlow, eye: Vector3, night: number, tailOnly: boolean) {
     glow.underneath(this.ground, this.shape, 0.85);
-    if (!tailOnly) glow.lamps(this.body, this.shape, this.lights, eye, night);
+    if (!tailOnly) glow.lamps(this.body, this.shape, this.lights, eye, night, this.beam);
     if (this.glow) {
       const { r, g, b } = this.glow;
       const k = 0.1 + night * 0.16;

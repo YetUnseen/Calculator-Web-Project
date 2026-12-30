@@ -1,5 +1,6 @@
 import { Builder, type Point2 } from '../render/Builder';
 import { clamp, smoothstep } from '../core/math';
+import type { CustomStyle } from '../data/styling';
 import { curveAt, foldAt, Lines, PART } from './bodyGeometry';
 
 /** What a car's own design gets to add its parts with. Lengths are metres from the front, or from the middle. */
@@ -74,15 +75,18 @@ function splitter(b: Builder, lines: Lines, y: number, out: number) {
   }
 }
 
+/** Parts chosen in the garage. */
+export type Looks = Partial<Pick<CustomStyle, 'spoiler' | 'mirrors'>>;
+
 /** Everything on the outside that is not the shell: mirrors, wings, pipes, lights, trailers. */
-export function buildParts(b: Builder, lines: Lines, spoiler: string | undefined, fine: boolean) {
+export function buildParts(b: Builder, lines: Lines, { spoiler, mirrors }: Looks = {}, fine = true) {
   const { body } = lines;
   const { shape, z0, z1 } = body;
   const car = z1 - z0 < 7;
   const sides = fine ? 16 : 10;
 
   const { design } = shape;
-  if (design) buildMirrors(b, lines);
+  if (design) buildMirrors(b, lines, mirrors);
   // Door mirrors
   else if (shape.livery !== 'coach' && shape.livery !== 'cityBus' && shape.livery !== 'freight') {
     const t = shape.windows[0][0] + (car ? 0.018 : 0.012);
@@ -215,9 +219,10 @@ export function mirrorPlace(lines: Lines) {
   return { t, x: lines.half(t), y: lines.belt(t) + up, z: lines.z(t), size };
 }
 
-function buildMirrors(b: Builder, lines: Lines) {
+function buildMirrors(b: Builder, lines: Lines, chosen = 'stock') {
   const { x, y, z, size: s } = mirrorPlace(lines);
-  const { color = 'paint', stalk } = lines.body.shape.design!.mirror ?? {};
+  const { color: own = 'paint', stalk } = lines.body.shape.design!.mirror ?? {};
+  const color = chosen === 'stock' ? own : chosen;
   for (const side of [1, -1]) {
     if (stalk) b.use(PLASTIC).bar([side * (x - 0.03), y - 0.075, z + 0.01], [side * (x + 0.07 * s), y - 0.03, z - 0.02], 0.013, 8);
     else b.use(PLASTIC).at(side * (x + 0.01), y - 0.05 * s, z - 0.012, () => b.box(0.12 * s, 0.024, 0.05, 0.01), 0, 0, side * 0.26);
@@ -331,6 +336,17 @@ function addSpoiler(b: Builder, lines: Lines, chosen: string | undefined) {
       for (const side of [1, -1]) {
         b.use(factory ? PAINT : CARBON).at(side * width * 0.36, y + up / 2 - 0.02, z - 0.06, () => b.box(0.035, up + 0.06, 0.15, 0.012));
         b.at(side * width * 0.49, y + up + 0.012, z - 0.04, () => b.box(0.018, 0.1, 0.27, 0.006));
+      }
+      break;
+    }
+    case 'swan': {
+      // Held from above, so that the air below stays clean
+      const up = shape.bed ? 0.45 : 0.36, zw = hatch ? z + 0.04 : z - 0.1, wide = body.width * 0.88;
+      b.use(CARBON).at(0, y + up, zw, () => wing(b, wide, 0.3, 0.14));
+      for (const side of [1, -1]) {
+        b.at((side * wide) / 2, y + up - 0.01, zw + 0.15, () => b.box(0.012, 0.17, 0.36, 0.005));
+        const neck: Point2[] = [[-0.17, -0.02], [-0.07, -0.02], [-0.02, up * 0.6], [0.05, up + 0.055], [0.2, up + 0.075], [0.2, up + 0.1], [0.02, up + 0.1], [-0.06, up * 0.66]];
+        b.use(GLOSS).at(side * 0.4, y - 0.01, zw + 0.02, () => b.plate(neck, 0.014), 0, -Math.PI / 2).use(CARBON);
       }
       break;
     }

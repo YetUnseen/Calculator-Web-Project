@@ -20,6 +20,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'brake', group: 'Driving & Shifting', label: 'Brake / Reverse', key: 'KeyS', alternates: ['ArrowDown'], held: true },
   { id: 'left', group: 'Driving & Shifting', label: 'Steer Left', key: 'KeyA', alternates: ['ArrowLeft'], held: true },
   { id: 'right', group: 'Driving & Shifting', label: 'Steer Right', key: 'KeyD', alternates: ['ArrowRight'], held: true },
+  { id: 'handbrake', group: 'Driving & Shifting', label: 'Handbrake', key: 'Space', held: true },
   { id: 'shiftUp', group: 'Driving & Shifting', label: 'Shift Up', key: 'KeyE' },
   { id: 'shiftDown', group: 'Driving & Shifting', label: 'Shift Down', key: 'KeyQ' },
   { id: 'clutch', group: 'Driving & Shifting', label: 'Clutch (Manual)', key: 'ShiftLeft', held: true },
@@ -34,7 +35,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'signalRight', group: 'Lights, Signals & Horn', label: 'Right Signal', key: 'KeyC' },
   { id: 'headlights', group: 'Lights, Signals & Horn', label: 'Flash (Day) / Low–High Beam (Night)', key: 'KeyL', held: true },
   { id: 'wipers', group: 'Lights, Signals & Horn', label: 'Wipers', key: 'KeyF' },
-  { id: 'horn', group: 'Lights, Signals & Horn', label: 'Horn', key: 'KeyH', alternates: ['Space'], held: true },
+  { id: 'horn', group: 'Lights, Signals & Horn', label: 'Horn', key: 'KeyH', held: true },
 
   { id: 'camera', group: 'Cameras & Menus', label: 'Change Camera', key: 'KeyV' },
   { id: 'gauges', group: 'Cameras & Menus', label: 'Gauge Style', key: 'KeyB' },

@@ -24,7 +24,7 @@ export const OPEN_ROAD: Road = {
 };
 
 export function pedals(input: Partial<PlayerInput>): PlayerInput {
-  return { throttle: 0, brake: 0, steer: 0, clutch: false, cruiseTargetMs: 0, limiterTargetMs: 0, ...input };
+  return { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0, ...input };
 }
 
 interface CarOptions {

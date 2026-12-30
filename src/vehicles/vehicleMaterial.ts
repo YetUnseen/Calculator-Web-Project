@@ -1,9 +1,15 @@
-import { BackSide, Color, CustomBlending, MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector3, Vector4, type IUniform } from 'three';
+import { BackSide, Color, CustomBlending, MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, ZeroFactor, Vector2, Vector3, Vector4, type IUniform } from 'three';
 import { lit } from '../render/shared';
 import { Lines } from './bodyGeometry';
 import { LAYOUT, type BodySheets } from './bodyPaint';
 
 export const MAX_AXLES = 6;
+
+/** Roughness, metal, clear coat and flakes of each paint finish. */
+export const FINISHES = {
+  stock: [0.42, 0.32, 1, 1], metallic: [0.32, 0.6, 1, 2.2], pearl: [0.4, 0.4, 1, 1.4], satin: [0.38, 0.35, 0.12, 0.4],
+  matte: [0.72, 0.1, 0, 0], chrome: [0.06, 1, 0.3, 0], flip: [0.36, 0.5, 1, 1.6]
+} as const satisfies Record<string, readonly [number, number, number, number]>;
 
 const f = (x: number) => x.toFixed(4);
 
@@ -11,6 +17,8 @@ const PARS = /* glsl */`
 varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra; varying vec3 vN;
 uniform sampler2D tMaterial, tLamps, tDecal;
 uniform vec4 uBox, uCabin, uSeats; uniform vec3 uTint; uniform vec4 uStripe; uniform float uAxles[${MAX_AXLES}]; uniform vec4 uArch; uniform vec4 uReach; uniform vec3 uWrap; uniform float uOpen;
+/** Roughness, metal, clear coat and flakes of the paint; colour and kind of a roof of its own; where that is; what else was chosen in the garage. */
+uniform vec4 uFinish, uRoof, uLook; uniform vec2 uRoofSpan; uniform vec3 uHeadlight;
 vec3 gGlow; float gSeen=0.; float gRough, gMetal, gCoat; vec2 gBump, gAt; float gDeep=0., gFlat=0.; bool gGone=false;
 float hash31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 #ifndef LITE
@@ -67,7 +75,13 @@ const COLOUR = /* glsl */`
   gGlow=vec3(0.); gBump=vec2(0.); gAt=vP.xz; float close=length(vEye); gRough=vSurface.x; gMetal=vSurface.y; gCoat=0.;
   float part=vSurface.w; vec3 paint=vPaint;
   float brake=vState.x, on=vState.y;
-  vec3 redLight=vec3(1.,.035,.015), whiteLight=vec3(1.,.95,.86), amberLight=vec3(1.,.42,.03);
+  vec3 redLight=vec3(1.,.035,.015), whiteLight=uHeadlight, amberLight=vec3(1.,.42,.03);
+  if(uLook.w>.5){
+    // Paint that changes as one walks round the car
+    float facing=abs(dot(normalize(vEye),normalize(vN))), away=smoothstep(.95,.25,facing);
+    paint=uLook.w>1.5?mix(paint,paint.gbr*1.05+dot(paint,vec3(.333))*vec3(.12,.02,.25),away):paint+(vec3(.2,.17,.26)-paint*.15)*away;
+  }
+  if(uFinish.y>.9) paint=paint*.6+.38;
   if(part>19.5){
     float top=step(.5,part-20.); float L=uBox.x, W=uBox.y, H=uBox.z, z0=uBox.w; vec3 P=vP;
     #ifndef LINING
@@ -98,9 +112,21 @@ const COLOUR = /* glsl */`
     m=vec3(min(m.r,e.r),mix(m.g*e.r,e.g,1.-e.r),mix(m.b*mix(1.,e.b,e.r),e.b,1.-e.r)); l=max(l*e.r,le);
     vec4 decal=texture2D(tDecal,endAt)*written;
     if(top<.5){ vec4 d2=texture2D(tDecal,P.x<0.?sideAt:vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-v))); decal=mix(d2,decal,decal.a); }
-    // A stripe over bonnet, roof and boot
-    float band=uStripe.w*smoothstep(.008,.0,abs(abs(P.x)-.2)-.105)*max(top,near*step(.3*H,P.y));
-    paint=mix(paint,uStripe.rgb,band);
+    if(uLook.x>.5&&m.r<.5&&m.g<.1&&m.b>.5&&max(l.r,max(l.g,l.b))<.1) m.b=.4;
+    if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&m.g<.1){
+      m.rb=vec2(1.); if(uRoof.w<2.5) paint=uRoof.rgb;
+      if(uRoof.w>1.5&&uRoof.w<2.5){ vec2 weave=P.xz*90.; float k=step(.5,fract((floor(weave.x)+floor(weave.y))*.25)); paint*=mix(1.,.55+.9*k,smoothstep(12.,4.,close)); }
+    }
+    // Stripes: two, one, one beside the middle, along the doors, or the whole lower half
+    if(uStripe.w>0.){
+      float x=abs(P.x), form=uLook.z, over=max(top,near*step(.3*H,P.y)), band;
+      if(form<.5) band=smoothstep(.008,.0,abs(x-.2)-.105)*over;
+      else if(form<1.5) band=max(smoothstep(.008,.0,x-.21),smoothstep(.006,.0,abs(x-.255)-.014))*over;
+      else if(form<2.5) band=max(smoothstep(.008,.0,abs(P.x+.36)-.13),smoothstep(.006,.0,abs(P.x+.18)-.016))*over;
+      else if(form<3.5) band=max(smoothstep(.006,.0,abs(P.y-.245*H)-.035*H),smoothstep(.004,.0,abs(P.y-.3*H)-.006*H))*(1.-top)*(1.-near);
+      else band=smoothstep(.004,-.004,P.y-.44*H)*(1.-top);
+      paint=mix(paint,uStripe.rgb,band);
+    }
     paint=mix(paint,decal.rgb/max(decal.a,.02),decal.a*step(.5,m.r));
     gDeep=.001+(m.r*.007+(1.-m.r)*smoothstep(0.,.3,m.b)*.003);
     gFlat=1.-min(1.,fwidth(m.g)*12.+m.g);
@@ -109,14 +135,14 @@ const COLOUR = /* glsl */`
     float plate=decal.a*(1.-m.r); diffuseColor.rgb=mix(diffuseColor.rgb,decal.rgb,plate);
     float lens=max(l.r,max(l.g,l.b)); float gloss=smoothstep(.28,.34,m.b)*smoothstep(.5,.42,m.b);
     float flat_=smoothstep(.0,.35,vPaint.r+vPaint.g+vPaint.b);
-    gRough=mix(.42,mix(mix(.6,.1,gloss),.18,chrome),1.-m.r); gMetal=mix(.32*flat_,chrome,1.-m.r); gCoat=m.r*(1.-m.g);
+    gRough=mix(uFinish.x,mix(mix(.6,.1,gloss),.18,chrome),1.-m.r); gMetal=mix(uFinish.y*max(flat_,step(.9,uFinish.y)),chrome,1.-m.r); gCoat=m.r*(1.-m.g)*uFinish.z;
     // Flakes glitter in the paint; plastic trim has a grain; dust and spray settle low down
     gAt=(top>.5?P.xz:near>.5?P.xy:P.zy)*vec2(1.);
 
 #ifndef LITE
     if(m.r>.5){
-      gAt*=3.; vec4 flake=relief(FLAKE,gAt); float seen=smoothstep(9.,2.,close)*m.r*flat_;
-      seen*=1.-.8*smoothstep(.25,.8,dot(diffuseColor.rgb,vec3(.333))); gBump=slope(flake)*.16*seen; diffuseColor.rgb*=1.+(flake.z-.5)*.35*seen; gRough=mix(gRough,.3+.24*flake.z,seen);
+      gAt*=3.; vec4 flake=relief(FLAKE,gAt); float seen=smoothstep(9.,2.,close)*m.r*flat_*uFinish.w;
+      seen*=1.-.8*smoothstep(.25,.8,dot(diffuseColor.rgb,vec3(.333))); gBump=slope(flake)*.16*seen; diffuseColor.rgb*=1.+(flake.z-.5)*.35*seen; gRough=mix(gRough,.3+.24*flake.z,min(seen,1.));
       float dust=smoothstep(.34,.06,P.y/H)*(.35+.65*texture2D(tMacro,P.zy*.7).b);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.115,.095),dust*.3); gCoat*=1.-.55*dust; gRough+=.25*dust;
     } else if(m.g<.02&&chrome<.3&&plate<.5){
@@ -125,10 +151,10 @@ const COLOUR = /* glsl */`
 #endif
 
     // Lamps: coloured lenses, lit from behind
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.006,.006),l.r*.9*step(.12,l.r)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.7),l.g*.85); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.17,.02),l.b*.9*step(.12,l.b));
+    diffuseColor.rgb=mix(diffuseColor.rgb,uLook.y<.5?vec3(.3,.006,.006):uLook.y<1.5?vec3(.03,.004,.004):vec3(.46,.4,.4),l.r*.9*step(.12,l.r)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.7),l.g*.85); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.17,.02),l.b*.9*step(.12,l.b));
     if(lens>.1){ gBump=vec2(0.); gRough=.08; gMetal=mix(gMetal,.6,l.g*.6); gCoat=1.; }
     float blink=P.x>0.?vState.w:vState.z;
-    gGlow+=redLight*l.r*l.r*(on*1.15+brake*8.)+whiteLight*l.g*l.g*(on*15.+.45)+amberLight*l.b*l.b*blink*9.;
+    gGlow+=redLight*l.r*l.r*(on*1.15+brake*8.)*(uLook.y>.5&&uLook.y<1.5?.6:1.)+whiteLight*l.g*l.g*(on*15.+.45)+amberLight*l.b*l.b*blink*9.;
     #ifdef GLASS_ONLY
       gGone=m.g<.5; diffuseColor.rgb=uTint*uTint*.12; gRough=.03; gMetal=0.; gCoat=1.; gBump=vec2(0.); gGlow=vec3(0.); gDeep=0.;
     #else
@@ -162,7 +188,8 @@ const COLOUR = /* glsl */`
     discard;
     #endif
     diffuseColor.rgb=vColour; gCoat=0.;
-    if(part>6.5&&part<7.5){ diffuseColor.rgb=paint; gRough=.42; gMetal=.32; gCoat=1.; }
+    if(uLook.x>.5&&part<.5&&gMetal>.95&&gRough>.1&&vColour.r>.5){ diffuseColor.rgb=vec3(.012); gMetal=0.; gRough=.12; }
+    if(part>6.5&&part<7.5){ diffuseColor.rgb=paint; gRough=uFinish.x; gMetal=uFinish.y; gCoat=uFinish.z; }
     else if(part>.5&&part<8.5){
       float t=uTime; vec3 light=vColour*vColour; float k=0.;
       if(part<1.5){ light=redLight; k=on*1.15+brake*8.; }
@@ -180,7 +207,7 @@ const COLOUR = /* glsl */`
 export function bodyUniforms(lines: Lines, sheets: BodySheets) {
   const { body } = lines;
   const { shape } = body;
-  const [cowl, brow, , deck] = shape.cabin;
+  const [cowl, brow, crown, deck] = shape.cabin;
   const axles = Array.from({ length: MAX_AXLES }, (_, i) => (body.axles[i] && body.axles[i].z < body.z1 ? body.axles[i].z : 99));
   const car = body.z1 - body.z0 < 7;
   const seat = car ? lines.z(brow) + 0.32 : lines.z(Math.max(brow, 0.05)) + 0.5;
@@ -201,7 +228,12 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
     /** Whether one can really look through the windows. */
     uOpen: { value: 0 },
     uTint: { value: new Color(0.34, 0.38, 0.38) },
-    uStripe: { value: new Vector4(1, 1, 1, 0) }
+    uStripe: { value: new Vector4(1, 1, 1, 0) },
+    uFinish: { value: new Vector4(...FINISHES.stock) },
+    uRoof: { value: new Vector4(0, 0, 0, 0) },
+    uRoofSpan: { value: new Vector2(lines.z(brow), lines.z(crown)) },
+    uLook: { value: new Vector4(0, 0, 0, 0) },
+    uHeadlight: { value: new Vector3(1, 0.95, 0.86) }
   } satisfies Record<string, IUniform>;
 }
 

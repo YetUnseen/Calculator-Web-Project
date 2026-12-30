@@ -37,6 +37,7 @@ export class Dashboard {
   slipstream: number;
   boost: number;
   clutchPressed: boolean;
+  handbrakeOn: boolean;
   shiftPrompt: number;
   gear: string;
   redline: boolean;
@@ -84,6 +85,7 @@ export class Dashboard {
     this.gear = player.getGearDisplay();
     this.shiftPrompt = player.shiftPrompt;
     this.clutchPressed = player.clutchPressed;
+    this.handbrakeOn = player.handbrake > 0.1;
     this.boost = clamp(player.turboBoost, 0, 1);
     this.slipstream = player.slipstream;
     this.leftLit = blinkOn && (signal === -1 || signal === 2);

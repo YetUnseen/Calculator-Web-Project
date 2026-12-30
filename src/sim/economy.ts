@@ -2,12 +2,12 @@ import { CHASSIS } from '../data/chassis';
 import { clamp } from '../core/math';
 import type { CarSpecs, TransmissionMode } from './types';
 import {
-  makeDefaultCustom, makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
+  makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
   TRANSMISSION_MODES, GAUGE_STYLES,
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
-import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, CUSTOM_VALIDATORS,
-  type CarDef, type CustomStyle, type StyleField, type UpgradeKey } from '../data/cars';
+import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type CarDef, type UpgradeKey } from '../data/cars';
+import { makeDefaultCustom, STYLING, styleRow, type CustomStyle, type StyleField } from '../data/styling';
 
 export const CRASH_UNLOCK_TARGET = 3;
 
@@ -130,11 +130,18 @@ export class HighwayEconomy {
   }
 
   setCustomization(carId: string, field: StyleField, value: string) {
-    const options = CUSTOM_VALIDATORS[field];
-    if (!this.isOwned(carId) || !options || !options.some((item) => item.id === value)) return false;
+    if (!this.isOwned(carId) || !(field in STYLING) || !styleRow(field).options.some((item) => item.id === value)) return false;
     this.state.carCustom[carId][field] = value;
     this.save();
     return true;
+  }
+
+  /** Puts the car back to how it left the factory, paint included. */
+  resetCustomization(carId: string) {
+    if (!this.isOwned(carId)) return;
+    this.state.carCustom[carId] = makeDefaultCustom();
+    this.state.carPaints[carId] = this.getCarDef(carId).defaultColor;
+    this.save();
   }
 
   getTransmission() {
@@ -222,7 +229,8 @@ export class HighwayEconomy {
     const exhaustLevel = upg.exhaust;
     const earningsMult = 1 + upg.ecu * 0.12;
     const streakRateMult = 1 + upg.ecu * 0.15;
-    const hornType = carDef.hornType || (carDef.archetype === 'police' ? 'police' : 'standard');
+    const { horn } = this.getCustomization(carDef.id);
+    const hornType = horn !== 'stock' ? horn : carDef.hornType || (carDef.archetype === 'police' ? 'police' : 'standard');
     const zeroTo100Sec = estimateZeroTo100(topSpeedKmh, accelPower, gripMult);
 
     return {

@@ -3,7 +3,7 @@ const TRIGGER_DEAD_ZONE = 0.04;
 
 /** Buttons of a standard gamepad while driving. */
 export const PAD_ACTIONS: Record<number, string> = {
-  0: 'clutch', 1: 'horn', 2: 'headlights', 3: 'camera', 4: 'shiftDown', 5: 'shiftUp',
+  0: 'clutch', 1: 'handbrake', 2: 'headlights', 3: 'camera', 4: 'shiftDown', 5: 'shiftUp',
   8: 'garage', 9: 'pause', 10: 'horn', 12: 'cruise', 13: 'hazards', 14: 'signalLeft', 15: 'signalRight'
 };
 const BRAKE = 6;

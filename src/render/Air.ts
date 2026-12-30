@@ -18,7 +18,7 @@ export const MAX_AIR_CARS = 6;
 const MARCH = /* glsl */`
 uniform highp sampler2D tDepth; uniform mat4 uToWorld; uniform vec3 uEye, uForward;
 uniform vec4 uHaze; // sun, headlights, street lamps, how far to look
-uniform vec3 uSunDir, uSun, uSunAt, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
+uniform vec3 uSunDir, uSun, uSunAt, uLampColor, uBeamColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
 uniform vec4 uLamps[${MAX_LAMPS}]; uniform int uLampCount;
 uniform vec4 uCars[${MAX_AIR_CARS}]; uniform vec3 uCarsAhead[${MAX_AIR_CARS}]; uniform int uCarCount;
 #ifdef SHADOWS
@@ -63,7 +63,7 @@ void main(){
     if(uBeam.w>0.){
       NEAR_LAMP(uBeam.xyz,.5)
       for(int k=0;k<BEAM_STEPS;k++) sum+=beam(SAMPLE(BEAM_STEPS)-uBeam.xyz,uBeamAhead,uBeamRight,uBeamHigh);
-      light+=vec3(1.,.95,.86)*uBeam.w*uHaze.y*share*sum/float(BEAM_STEPS);
+      light+=uBeamColor*uBeam.w*uHaze.y*share*sum/float(BEAM_STEPS);
     }
     for(int i=0;i<CARS;i++){
       if(i>=uCarCount) break;
@@ -119,7 +119,7 @@ export class AirEffect extends Effect {
       tDepth: { value: null }, uToWorld: { value: new Matrix4() }, uEye: { value: new Vector3() }, uForward: { value: new Vector3() },
       uHaze: { value: new Vector4(0, 0, 0, 160) }, uSun: { value: new Vector3() }, uSunAt: { value: new Vector3() },
       uSunDir: shared.uSunDir, uLampColor: shared.uLampColor, uLamps: shared.uLamps, uLampCount: shared.uLampCount,
-      uBeam: shared.uBeam, uBeamAhead: shared.uBeamAhead, uBeamRight: shared.uBeamRight, uBeamHigh: shared.uBeamHigh,
+      uBeam: shared.uBeam, uBeamColor: shared.uBeamColor, uBeamAhead: shared.uBeamAhead, uBeamRight: shared.uBeamRight, uBeamHigh: shared.uBeamHigh,
       uCars: { value: this.cars }, uCarsAhead: { value: this.carsAhead }, uCarCount: { value: 0 },
       tShadow: { value: null }, uShadow: { value: Array.from({ length: MAX_CASCADES }, () => new Matrix4()) }, uSplit: { value: new Vector3() }
     }, {

@@ -1,7 +1,8 @@
 import { clamp } from '../core/math';
 import {
-  PLAYER_CARS, UPGRADE_KEYS, MAX_UPGRADE_LEVEL, CUSTOM_VALIDATORS, type CustomStyle, type StyleField, type UpgradeLevels
+  PLAYER_CARS, UPGRADE_KEYS, MAX_UPGRADE_LEVEL, type UpgradeLevels
 } from '../data/cars';
+import { makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import type { TransmissionMode } from '../sim/types';
 
@@ -72,10 +73,6 @@ export function makeDefaultUpgrades(): UpgradeLevels {
   return Object.fromEntries(UPGRADE_KEYS.map((key) => [key, 0])) as UpgradeLevels;
 }
 
-export function makeDefaultCustom(): CustomStyle {
-  return { rim: 'silver', spoiler: 'stock', tint: 'light', stripe: 'none', underglow: 'none' };
-}
-
 function makeDefaultSettings(): Settings {
   return {
     metric: true,
@@ -123,8 +120,8 @@ export function sanitizeUpgrades(raw: unknown) {
 export function sanitizeCustom(raw: unknown) {
   const custom = makeDefaultCustom();
   if (!isObject(raw)) return custom;
-  for (const key of Object.keys(custom) as StyleField[]) {
-    if (CUSTOM_VALIDATORS[key].some((item) => item.id === raw[key])) custom[key] = raw[key] as string;
+  for (const key of STYLE_FIELDS) {
+    if (styleRow(key).options.some((item) => item.id === raw[key])) custom[key] = raw[key] as string;
   }
   return custom;
 }
@@ -149,6 +146,9 @@ function sanitizeSettings(raw: unknown): Settings {
       const code = raw.bindings[action];
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
+    // The handbrake came later: a player who already uses its key for something else keeps that
+    const taken = Object.keys(bindings).some((action) => action !== 'handbrake' && bindings[action] === bindings.handbrake);
+    if (taken && raw.bindings.handbrake === undefined) bindings.handbrake = 'KeyO';
   }
   return {
     metric: bool(raw.metric, def.metric),

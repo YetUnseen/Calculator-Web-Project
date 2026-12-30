@@ -42,20 +42,6 @@ export interface UpgradeDef {
   effectText: string;
 }
 
-export interface CustomStyle {
-  rim: string;
-  spoiler: string;
-  tint: string;
-  stripe: string;
-  underglow: string;
-}
-export type StyleField = keyof CustomStyle;
-export interface StyleOption {
-  id: string;
-  label: string;
-  hex?: number | null;
-}
-
 export const SECRET_TRUCK_ID = 'colossus_truck';
 
 export const PLAYER_CARS: readonly CarDef[] = [
@@ -494,53 +480,18 @@ export const PAINT_SWATCHES = [
   { name: 'Racing Green', hex: 0x15803d },
   { name: 'Royal Violet', hex: 0x7c3aed },
   { name: 'Gunmetal Gray', hex: 0x334155 },
-  { name: 'Midnight Black', hex: 0x181c24 }
+  { name: 'Midnight Black', hex: 0x181c24 },
+  { name: 'Deep Marina Blue', hex: 0x0d3fa6 },
+  { name: 'Racing Blue', hex: 0x2f7fc4 },
+  { name: 'Estoril Teal', hex: 0x0e7490 },
+  { name: 'Candy Pink', hex: 0xdb2777 },
+  { name: 'Bordeaux', hex: 0x5b0f1c },
+  { name: 'Signal Yellow', hex: 0xfacc15 },
+  { name: 'Lime', hex: 0x84cc16 },
+  { name: 'Army Olive', hex: 0x4d5a34 },
+  { name: 'Champagne', hex: 0xb7a27c },
+  { name: 'Copper', hex: 0x9a4a1c },
+  { name: 'Nardo Grey', hex: 0x7d8488 }
 ];
-
-export const RIM_STYLES: readonly StyleOption[] = [
-  { id: 'silver', label: 'Alloy Silver', hex: 0xd0d7e2 },
-  { id: 'black', label: 'Gloss Black', hex: 0x161920 },
-  { id: 'bronze', label: 'Satin Bronze', hex: 0xa17449 },
-  { id: 'gunmetal', label: 'Gunmetal', hex: 0x475569 },
-  { id: 'white', label: 'Rally White', hex: 0xf1f5f9 }
-];
-
-export const SPOILER_STYLES: readonly StyleOption[] = [
-  { id: 'stock', label: 'Factory' },
-  { id: 'lip', label: 'Carbon Lip' },
-  { id: 'street', label: 'Street Wing' },
-  { id: 'gt', label: 'GT Carbon Wing' }
-];
-
-export const TINT_STYLES: readonly (StyleOption & { hex: number; roughness: number })[] = [
-  { id: 'light', label: 'Factory Glass', hex: 0x1e293b, roughness: 0.12 },
-  { id: 'smoke', label: 'Dark Smoke', hex: 0x090d14, roughness: 0.08 },
-  { id: 'limo', label: 'Limo Black', hex: 0x04060a, roughness: 0.06 },
-  { id: 'cobalt', label: 'Cobalt Tint', hex: 0x0f2547, roughness: 0.10 }
-];
-
-export const STRIPE_STYLES: readonly StyleOption[] = [
-  { id: 'none', label: 'Clean', hex: null },
-  { id: 'white', label: 'White Racing', hex: 0xf8fafc },
-  { id: 'black', label: 'Stealth Black', hex: 0x14171f },
-  { id: 'red', label: 'Track Red', hex: 0xdc2626 }
-];
-
-export const UNDERGLOW_STYLES: readonly StyleOption[] = [
-  { id: 'none', label: 'Off', hex: null },
-  { id: 'cyan', label: 'Electric Cyan', hex: 0x22d3ee },
-  { id: 'red', label: 'Crimson', hex: 0xef4444 },
-  { id: 'green', label: 'Toxic Green', hex: 0x22c55e },
-  { id: 'violet', label: 'Neon Violet', hex: 0xa855f7 },
-  { id: 'amber', label: 'Gold Amber', hex: 0xf59e0b }
-];
-
-export const CUSTOM_VALIDATORS: Record<StyleField, readonly StyleOption[]> = {
-  rim: RIM_STYLES,
-  spoiler: SPOILER_STYLES,
-  tint: TINT_STYLES,
-  stripe: STRIPE_STYLES,
-  underglow: UNDERGLOW_STYLES
-};
 
 export const MAX_UPGRADE_LEVEL = 4;

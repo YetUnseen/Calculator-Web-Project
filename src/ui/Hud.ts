@@ -45,6 +45,7 @@ export class Hud {
   private readonly low = live('sig-lowbeam');
   private readonly high = live('sig-highbeam');
   private readonly horn = live('sig-horn');
+  private readonly parked = live('sig-handbrake');
   private readonly clutch = live('hud-clutch-pill');
   private readonly limit = live('hud-limit');
   private readonly limitNumber = live('hud-limit-num');
@@ -64,6 +65,7 @@ export class Hud {
   private readonly touchHazards = live('touch-hazards');
   private readonly touchRight = live('touch-right');
   private readonly touchLights = live('touch-lights');
+  private readonly touchHandbrake = live('touch-handbrake');
 
   private readonly analog = byId<HTMLCanvasElement>('hud-analog-cluster');
   private readonly dials = new Cluster(true);
@@ -99,6 +101,7 @@ export class Hud {
     this.touchHazards.toggle('on', dash.hazardLit);
     this.touchRight.toggle('on', dash.rightLit);
     this.touchLights.toggle('on', dash.beamMode === 'long');
+    this.touchHandbrake.toggle('on', dash.handbrakeOn);
 
     // In the car it shows between the dials
     this.assistBar.show(dash.assistText !== '' && !(inside && !document.documentElement.classList.contains('touch')));
@@ -133,6 +136,8 @@ export class Hud {
     this.high.toggle('on', dash.beamMode === 'long');
     this.horn.toggle('on', dash.hornOn);
     this.horn.show(dash.hornOn);
+    this.parked.toggle('on', dash.handbrakeOn);
+    this.parked.show(dash.handbrakeOn);
     this.clutch.show(dash.transmission === 'MANUAL');
     this.clutch.toggle('on', dash.clutchPressed);
 

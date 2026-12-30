@@ -384,6 +384,7 @@ export class View {
     uBeam.value.set(P.x, P.y, P.z, on * strength);
     uBeamAhead.value.setFromMatrixColumn(car!.body, 2).negate();
     uBeamRight.value.setFromMatrixColumn(car!.body, 0);
+    shared.uBeamColor.value.set(...car!.beam);
     uBeamHigh.value = drive.beamMode === 'long' ? 1 : 0;
   }
 
@@ -433,7 +434,7 @@ export class View {
     lights.right = drive.signal === 1 || drive.signal === 2 ? blink : 0;
     car.setBeams(drive.beamMode, weather.headlightStrength, night);
     car.place(dt, {
-      pitch: view.pitch, roll: view.roll + strand.path.bank(view.s) * 0.72, heave: view.heaveY, steer: view.frontWheelAngle, speed: view.speed
+      pitch: view.pitch, roll: view.roll + strand.path.bank(view.s) * 0.72, heave: view.heaveY, steer: view.frontWheelAngle, speed: view.speed, locked: player.handbrake
     });
     car.setInside(inside, true);
     car.shine(glow, camera.position, night, inside);

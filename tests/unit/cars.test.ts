@@ -1,3 +1,4 @@
+import { STYLING } from '../../src/data/styling';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -52,9 +53,9 @@ test('bodies are whole, stay within their size and cover their wheels', () => {
 
 test('mirrors, wings and pipes can be built for every car and every wing', () => {
   for (const { id, archetype } of PLAYER_CARS) {
-    for (const wing of ['stock', 'gt']) {
+    for (const { id: wing } of STYLING.spoiler.options) {
       const parts = new Builder();
-      buildParts(parts, new Lines(bodyOf(archetype)), wing, true);
+      buildParts(parts, new Lines(bodyOf(archetype)), { spoiler: wing, mirrors: 'carbon' }, true);
       const { array } = parts.build().getAttribute('position');
       assert.ok(array.length > 100 && array.every(Number.isFinite), `${id} with ${wing}`);
     }

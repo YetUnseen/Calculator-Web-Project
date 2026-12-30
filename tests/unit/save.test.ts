@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { STYLE_FIELDS } from '../../src/data/styling';
 import { SaveFile, STORAGE_KEY, createDefaultState, migrateSave } from '../../src/save/saveData';
 
 function memory(entries: Record<string, string> = {}) {
@@ -71,4 +72,20 @@ test('blocked or full storage does not stop the game', () => {
   assert.deepEqual(new SaveFile(broken).load(), createDefaultState());
   assert.equal(new SaveFile(broken).save(createDefaultState()), false);
   assert.equal(new SaveFile(null).save(createDefaultState()), false);
+});
+
+test('a player who already uses the handbrake key for something else keeps it', () => {
+  const old = migrateSave({ settings: { bindings: { horn: 'Space' } } }).settings.bindings;
+  assert.equal(old.horn, 'Space');
+  assert.notEqual(old.handbrake, 'Space');
+  assert.equal(migrateSave({ settings: { bindings: {} } }).settings.bindings.handbrake, 'Space');
+});
+
+test('a save from before there was so much to choose keeps its style, and gets the rest as new', () => {
+  const id = createDefaultState().activeCarId;
+  const { [id]: custom } = migrateSave({ carCustom: { [id]: { rim: 'bronze', stripe: 'red', wheels: 'square', plate: 'X' } } }).carCustom;
+  assert.equal(custom.rim, 'bronze');
+  assert.equal(custom.stripe, 'red');
+  assert.equal(custom.wheels, 'stock');
+  assert.deepEqual(Object.keys(custom).sort(), [...STYLE_FIELDS].sort());
 });

@@ -7,7 +7,7 @@ import { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
 import { paintBody, type BodySheets } from './bodyPaint';
-import { buildParts } from './bodyParts';
+import { buildParts, type Looks } from './bodyParts';
 import { paintDesign } from './designPaint';
 import { bodyOf } from './shapes';
 import { bodyUniforms, vehicleMaterial, type BodyUniforms } from './vehicleMaterial';
@@ -87,7 +87,7 @@ export class BodyModel {
   private readonly windows: InstancedMesh[] = [];
   private readonly plain: boolean;
 
-  constructor(readonly id: ArchetypeId, readonly capacity: number, detail: Detail, sheetSize: number, private readonly spoiler?: string) {
+  constructor(readonly id: ArchetypeId, readonly capacity: number, detail: Detail, sheetSize: number, private readonly looks?: Looks) {
     const lines = this.lines = new Lines(bodyOf(id));
     const b = new Builder();
     this.plain = detail === 'plain';
@@ -95,7 +95,7 @@ export class BodyModel {
     const [sections, around] = DETAIL[detail];
     buildShell(b, lines, sections, around);
     buildWells(b, lines, detail === 'full' ? 28 : 14);
-    buildParts(b, lines, spoiler, fine);
+    buildParts(b, lines, looks, fine);
     this.sheets = lines.body.shape.design ? paintDesign(lines, sheetSize) : paintBody(lines, sheetSize);
     this.uniforms = bodyUniforms(lines, this.sheets);
     this.near = new Batch(b.build(), vehicleMaterial(this.uniforms), capacity);
@@ -140,7 +140,7 @@ export class BodyModel {
     const { lines, mesh } = this;
     const b = new Builder();
     buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
-    buildParts(b, lines, this.spoiler, false);
+    buildParts(b, lines, this.looks, false);
     this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
     mesh.parent?.add(this.far.mesh);
     return this.far;
@@ -188,19 +188,20 @@ const Y_AXIS = new Vector3(0, 1, 0);
  * Puts a vehicle's wheels on the road.
  * @param ground the car's place on the road, without the body's own movements
  */
-export function addWheels(wheels: Wheels, id: ArchetypeId, ground: Matrix4, roll: number, steer: number, blur: number, rim: Color, drop?: (axle: number, side: number) => number) {
+export function addWheels(wheels: Wheels, id: ArchetypeId, ground: Matrix4, roll: number, steer: number, blur: number, rim: Color, rearRoll = roll, rearBlur = blur) {
   const body = bodyOf(id);
   const style = rimStyle(id);
   body.axles.forEach((axle, i) => {
+    const turned = i > 0 ? rearRoll : roll;
     for (const side of [1, -1]) {
       for (const inset of axle.twin ? [0, body.wheelWidth + 0.03] : [0]) {
-        place.set(side * (body.track - inset), body.wheelRadius + (drop?.(i, side) ?? 0), axle.z);
+        place.set(side * (body.track - inset), body.wheelRadius, axle.z);
         turn.setFromAxisAngle(Y_AXIS, (side > 0 ? 0 : Math.PI) - (axle.steers ? steer : 0));
-        lean.setFromAxisAngle(X_AXIS, side > 0 ? -roll : roll);
+        lean.setFromAxisAngle(X_AXIS, side > 0 ? -turned : turned);
         turn.multiply(lean);
         size.set(body.wheelWidth, body.wheelRadius, body.wheelRadius);
         world.multiplyMatrices(ground, local.compose(place, turn, size));
-        wheels.add(world.elements, rim, blur, style, side);
+        wheels.add(world.elements, rim, i > 0 ? rearBlur : blur, style, side);
       }
     }
   });

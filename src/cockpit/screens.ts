@@ -123,8 +123,24 @@ export class Cluster extends Screen {
     g.stroke();
   }
 
+  private parked(x: number, y: number) {
+    const { g } = this;
+    g.strokeStyle = RED;
+    g.lineWidth = 3.2;
+    g.beginPath();
+    g.arc(x, y, 12.5, 0, 7);
+    g.stroke();
+    for (const way of [0, Math.PI]) {
+      g.beginPath();
+      g.arc(x, y, 18.5, way - 0.8, way + 0.8);
+      g.stroke();
+    }
+    this.text('P', x, y + 6.5, 18, RED);
+  }
+
   private signals(dash: Dashboard) {
     const { g } = this;
+    if (dash.handbrakeOn) this.parked(338, 42);
     this.arrow(396, 42, -1, dash.leftLit);
     this.arrow(628, 42, 1, dash.rightLit);
     if (dash.beamMode !== 'off') this.beam(462, 42, dash.beamMode === 'long' ? 0 : 7, dash.beamMode === 'long' ? BLUE : GREEN);

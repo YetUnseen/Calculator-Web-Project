@@ -40,6 +40,7 @@ export const shared = {
   uBeamRight: { value: new Vector3(1, 0, 0) },
   /** 0 dipped, 1 full beam. */
   uBeamHigh: { value: 0 },
+  uBeamColor: { value: new Vector3(1, 0.95, 0.86) },
   /** For the cheap way to draw: sunlight on a surface that faces it, and light from the sky: from +x, -x, +y, -y, +z, -z, and how strong. */
   uSunlight: { value: new Vector3() },
   uAmbientCube: { value: Array.from({ length: 6 }, () => new Vector3()) },
@@ -125,7 +126,7 @@ const LAMP_LOOP = (diffuse: number) => /* glsl */`
       float k=mix(dipped*2.6,dipped*2.+full*1.7,uBeamHigh);
       vec3 l=-normalize(v); float d2=dot(v,v);
       directLight.direction=normalize((viewMatrix*vec4(l,0.)).xyz);
-      directLight.color=vec3(1.,.95,.86)*(uBeam.w*k*900./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z));
+      directLight.color=uBeamColor*(uBeam.w*k*900./(d2*.55+90.)*smoothstep(230.,120.,z)*smoothstep(.4,2.5,z));
       directLight.visible=true;
       RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
       // Rough ground sends much of a low light back towards the car, unlike a smooth matt surface
@@ -163,7 +164,7 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
       .replace('#include <common>', `#include <common>
         varying vec3 vWorld;
         uniform float uTime, uNight, uWet, uSnow;
-        uniform vec3 uOrigin, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
+        uniform vec3 uOrigin, uLampColor, uBeamColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
         uniform vec4 uLamps[${MAX_LAMPS}];
         uniform int uLampCount;
         ${SKY_GLSL}${FOG_GLSL}${SURFACE_GLSL}

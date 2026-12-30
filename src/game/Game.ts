@@ -702,6 +702,9 @@ export class Game {
       case 'clutch':
         input.clutch = true;
         break;
+      case 'handbrake':
+        input.handbrake = true;
+        break;
       case 'horn':
         input.horn = true;
         this.audio.setHorn(true, player.hornType);
@@ -778,6 +781,9 @@ export class Game {
         break;
       case 'clutch':
         input.clutch = false;
+        break;
+      case 'handbrake':
+        input.handbrake = false;
         break;
       case 'horn':
         input.horn = false;

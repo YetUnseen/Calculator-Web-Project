@@ -104,7 +104,7 @@ export class CarGlow {
   }
 
   /** Halos of the lamps that point at the camera. */
-  lamps(at: Matrix4, shape: Body, state: Lights, eye: Vector3, night: number) {
+  lamps(at: Matrix4, shape: Body, state: Lights, eye: Vector3, night: number, beam: readonly [number, number, number] = [1, 0.94, 0.81]) {
     const e = at.elements;
     const dx = eye.x - e[12], dy = eye.y - e[13], dz = eye.z - e[14];
     const dist = Math.hypot(dx, dy, dz) || 1;
@@ -117,7 +117,7 @@ export class CarGlow {
       const y = shape.shape.headAt * shape.height;
       for (const side of [-1, 1]) {
         point.set(side * lampX, y, shape.z0 - 0.04).applyMatrix4(at);
-        this.glares.add(point, 0.62, k * 1.3, k * 1.22, k * 1.05);
+        this.glares.add(point, 0.62, k * 1.3 * beam[0], k * 1.3 * beam[1], k * 1.3 * beam[2]);
       }
     }
     const rearZ = shape.length / 2 + 0.05;

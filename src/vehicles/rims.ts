@@ -20,6 +20,27 @@ export interface RimDesign {
   centreLock?: boolean;
 }
 
+/** Wheels to choose in the garage. Their size and brakes come from the car's own. */
+const DESIGNS: Record<string, Pick<RimDesign, 'spokes' | 'form' | 'width' | 'hollow' | 'twist'>> = {
+  five: { spokes: 5, form: 'single', width: [0.1, 0.085], hollow: 0.12 },
+  twin5: { spokes: 5, form: 'twin', width: [0.036, 0.05], hollow: 0.12 },
+  split: { spokes: 7, form: 'fork', width: [0.034, 0.028], hollow: 0.13 },
+  ten: { spokes: 10, form: 'single', width: [0.04, 0.03], hollow: 0.12 },
+  mesh: { spokes: 13, form: 'mesh', width: [0.018, 0.016], hollow: 0.15 },
+  turbine: { spokes: 18, form: 'turbine', width: [0.024, 0.032], hollow: 0.08, twist: 0.55 },
+  dish: { spokes: 6, form: 'dish', width: [0.085, 0.075], hollow: 0.34 },
+  aero: { spokes: 8, form: 'aero', width: [0.1, 0.09], hollow: 0.04 }
+};
+const SIZES: Record<string, number> = { small: 0.93, big: 1.05, huge: 1.1 };
+
+/** The car's own wheel, or the one chosen for it. */
+export function chosenRim(own: RimDesign, wheels: string, size: string, caliper: number | null): RimDesign {
+  return {
+    ...own, ...(DESIGNS[wheels] ? { twist: 0, centreLock: false, ...DESIGNS[wheels] } : {}),
+    size: Math.min(0.88, own.size * (SIZES[size] ?? 1)), brake: caliper ?? own.brake
+  };
+}
+
 /** Spokes and hub with real depth, for a wheel of radius 1 and width 1 turning about x. */
 export function buildSpokes(b: Builder, rim: RimDesign, fine: boolean) {
   const { spokes, form, width: [w0, w1], size, hollow, twist = 0 } = rim;

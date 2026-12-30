@@ -75,7 +75,7 @@ export class SkidMarks {
     const cos = Math.cos(view.yawRel), sin = Math.sin(view.yawRel);
     WHEELS.forEach(([ahead, side], i) => {
       const driven = ahead > 0 ? chassis.rearDrive < 1 : chassis.rearDrive > 0;
-      const dark = Math.min(0.8, Math.max(sliding, locked, driven ? chassis.wheelspin : 0) * 0.85);
+      const dark = Math.min(0.8, Math.max(sliding, locked, ahead > 0 ? 0 : player.handbrake, driven ? chassis.wheelspin : 0) * 0.85);
       const along = ahead > 0 ? chassis.toFront : -chassis.toRear;
       const across = side * chassis.track * 0.5;
       this.draw(this.trails[i], view.s + along * cos - across * sin, view.d + along * sin + across * cos, dark);

@@ -127,3 +127,35 @@ test('lifting off in a low gear slows the car more than in a high one', () => {
   };
   assert.ok(slowdown(3) > slowdown(6) * 1.3, `${slowdown(3)} ${slowdown(6)}`);
 });
+
+test('the handbrake stops the car, later than the brakes do, and holds it', () => {
+  const car = makeCar();
+  const braked = stoppingDistance(makeCar(), 1);
+  atSpeed(car, 100);
+  const start = car.s;
+  drive(car, 20, { handbrake: true }, { until: () => car.speed <= 0.1 });
+  assert.ok(car.speed <= 0.1, 'it came to rest');
+  const distance = car.s - start;
+  assert.ok(distance > braked * 1.4 && distance < braked * 5, `${distance.toFixed(0)} m against ${braked.toFixed(0)} m`);
+  drive(car, 3, { handbrake: true, throttle: 1 });
+  assert.ok(car.speedKmh < 1, 'and does not creep away under power');
+  drive(car, 3, { throttle: 1 });
+  assert.ok(car.speedKmh > 10, 'until the lever goes down');
+});
+
+for (const id of CAR_IDS) {
+  test(`${id} slides on its handbrake and comes back`, () => {
+    for (const kmh of [60, 100, 160]) {
+      for (const grip of [1, 0.56]) {
+        const car = atSpeed(makeCar(id), kmh);
+        let most = 0;
+        const watch = { grip, until: () => { most = Math.max(most, Math.abs(car.slipAngle)); return false; } };
+        drive(car, 0.4, { steer: 1 }, watch);
+        drive(car, 0.9, { steer: 1, handbrake: true }, watch);
+        drive(car, 3, { throttle: 0.3 }, watch);
+        assert.ok(most > 0.2 && most < 1.3, `${most.toFixed(2)} rad at ${kmh} km/h`);
+        assert.ok(Math.abs(car.slipAngle) < 0.06 && Math.abs(car.yawRel) < 0.12, `straight again at ${kmh} km/h: ${car.yawRel}`);
+      }
+    }
+  });
+}
