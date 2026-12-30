@@ -12,6 +12,8 @@ import type { CarSpecs } from '../sim/types';
 import type { Dashboard } from '../ui/Dashboard';
 import { Fleet } from '../vehicles/Fleet';
 import { PlayerCar } from '../vehicles/PlayerCar';
+import type { Other } from '../online/Session';
+import { OtherCars } from '../vehicles/OtherCars';
 import { CarGlow, TrafficView } from '../vehicles/TrafficView';
 import { World } from '../world/World';
 import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
@@ -62,6 +64,9 @@ export class View {
   private rain: Precipitation;
   private traffic: TrafficView | null = null;
   private drive: Drive;
+  /** Everyone else in the room, or null when driving alone. */
+  others: ReadonlyMap<number, Other> | null = null;
+  private otherCars: OtherCars;
   private weatherIndex = 0;
   private snap = true;
   private width = 0;
@@ -113,6 +118,7 @@ export class View {
       yield;
     }
     this.glow = new CarGlow(scene);
+    this.otherCars = new OtherCars(scene, this.world, this.glow);
     this.rig = new CameraRig(this.camera, this.world);
     this.mirrors = new Mirrors(renderer, scene);
     this.particles = new Particles();
@@ -130,6 +136,7 @@ export class View {
         refreshMaterials(this.showroom.scene);
         refilter(renderer);
         if (this.car) this.setCar(this.car.specs);
+        this.otherCars.clear();
       }
       this.world.setTier(quality.tier);
       this.applyTier();
@@ -220,6 +227,11 @@ export class View {
     this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures, this.quality.tier.lite ? 'plain' : 'full');
     this.car.setWeather(this.weather);
     this.snap = true;
+  }
+
+  /** Where the names of the others go on the screen. */
+  get nameTags() {
+    return this.otherCars.tags;
   }
 
   /** Moves to the garage, or back to the road. */
@@ -442,6 +454,7 @@ export class View {
     // A flash has to be seen in broad daylight too
     this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
+    this.otherCars.update(this.others, dt, alpha, view.s, night, camera.position, traffic, tier.surfaceSize >= 512 ? 1024 : 512);
     if (this.flash.time > 0) {
       this.flash.at.sub(world.shift);
       const k = this.flash.time / RADAR_FLASH_SECONDS;
@@ -452,6 +465,7 @@ export class View {
     fleet.end();
 
     this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
+    if (this.others) this.otherCars.name(camera, view.s);
     if (this.snap) this.post.cut();
     this.snap = false;
     const toSun = P.copy(shared.uSunDir.value).transformDirection(TO_CAR.copy(car.body).invert());

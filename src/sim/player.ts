@@ -123,6 +123,8 @@ export class HighwayPlayer {
   turboLevel: number;
   engineTone: EngineTone;
   damageResist: number;
+  /** What a room makes of damage: 0 for none, 1 as usual. Counts from the next `applyCarSpecs()`. */
+  damageScale = 1;
   shiftTimeMult: number;
   gearCount: number;
   weatherGripMult: number;
@@ -183,7 +185,7 @@ export class HighwayPlayer {
     this.weatherGripMult = specs.weatherGripMult;
     this.gearCount = specs.gearCount;
     this.shiftTimeMult = specs.shiftTimeMult;
-    this.damageResist = specs.damageResist;
+    this.damageResist = specs.damageResist * this.damageScale;
     this.engineTone = specs.engineTone;
     this.turboLevel = specs.turboLevel;
     this.turboSpoolMult = specs.turboSpoolMult;
@@ -742,7 +744,7 @@ export class HighwayPlayer {
     // Aerodynamic Slipstream (Drafting) behind lead traffic at highway speeds
     let draftTarget = 0;
     if (this.speed > 25) {
-      const vehicles = traffic.vehicles;
+      const vehicles = traffic.around;
       for (let i = 0; i < vehicles.length; i++) {
         const npc = vehicles[i];
         const aheadDs = npc.s - this.s;
@@ -890,7 +892,7 @@ export class HighwayPlayer {
     }
 
     // 6. Traffic Collisions, Clean Passes & Thread-the-Needle Detection
-    const vehicles = traffic.vehicles;
+    const vehicles = traffic.around;
     let leftFlank = false;
     let rightFlank = false;
 
@@ -933,7 +935,7 @@ export class HighwayPlayer {
           if (impactMs >= (13.5 * rigCrashBoost) / Math.sqrt(this.damageResist) || this.damage + dmgAdd >= 100) {
             this.damage = 100;
             this.crashed = true;
-            this.lastCrashReason = 'Collision with highway traffic';
+            this.lastCrashReason = npc.driver ? `Collision with ${npc.driver}` : 'Collision with highway traffic';
             this.chassis.push(this, along, 0, turn * 1.6);
             traffic.onPlayerCollision(npc, npcAlong, 0, -turn);
             events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
@@ -962,7 +964,7 @@ export class HighwayPlayer {
           if (this.damage + dmgAdd >= 100 || impactMs >= (14.5 * rigCrashBoost) / Math.sqrt(this.damageResist)) {
             this.damage = 100;
             this.crashed = true;
-            this.lastCrashReason = 'High-speed sideswipe collision';
+            this.lastCrashReason = npc.driver ? `Sideswiped ${npc.driver}` : 'High-speed sideswipe collision';
             traffic.onPlayerCollision(npc, 0, npcAcross, npcAcross * 0.25);
             events.push({ type: 'crash', intensity: 1.0, impactMs, npc });
             break;
@@ -979,7 +981,7 @@ export class HighwayPlayer {
         }
       }
 
-      if (!collidedThisNpc && !this.crashed && !npc.passedByPlayer) {
+      if (!collidedThisNpc && !this.crashed && !npc.passedByPlayer && !npc.driver) {
         const absDd = Math.abs(ddGap);
         if (
           this.speed > 22 &&
@@ -1108,7 +1110,7 @@ export class HighwayPlayer {
   _sideWind(traffic: HighwayTraffic) {
     if (this.speed < 18) return 0;
     let gust = 0;
-    const { vehicles } = traffic;
+    const { around: vehicles } = traffic;
     for (let i = 0; i < vehicles.length; i++) {
       const npc = vehicles[i];
       if (npc.length < 7) continue;

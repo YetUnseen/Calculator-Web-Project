@@ -108,6 +108,8 @@ export interface RoadUser {
 }
 
 export interface Npc extends RoadUser {
+  /** The name of the person driving, if there is one. */
+  driver?: string;
   typeKey: ArchetypeId;
   personality: string;
   isHeavy: boolean;

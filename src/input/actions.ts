@@ -48,6 +48,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'radioNext', group: 'Cameras & Menus', label: 'Next Track', key: 'Period' },
   { id: 'setup', group: 'Cameras & Menus', label: 'Drive Setup', key: 'Tab' },
   { id: 'garage', group: 'Cameras & Menus', label: 'Garage', key: 'KeyG' },
+  { id: 'rooms', group: 'Cameras & Menus', label: 'Online Rooms', key: 'KeyI' },
   { id: 'restart', group: 'Cameras & Menus', label: 'Restart Drive', key: 'KeyR' },
   { id: 'pause', group: 'Cameras & Menus', label: 'Pause (Esc always works)', key: 'KeyP' },
   { id: 'calculator', group: 'Cameras & Menus', label: 'Back to Calculator', key: 'Backquote' }

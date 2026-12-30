@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && node tools/build.mjs",
     "dev": "node tools/build.mjs --watch",
     "typecheck": "tsc --noEmit",
+    "rooms": "node server/room-server.cjs",
     "test": "node --import ./tools/ts-loader.mjs --test \"tests/unit/*.test.ts\"",
     "test:smoke": "node tests/smoke/smoke.mjs"
   },
@@ -17,11 +18,13 @@
     "@fontsource/overpass": "^6.0.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "meshoptimizer": "^1.1.1",
     "n8ao": "^2.1.2",
     "postprocessing": "^6.39.6",
     "three": "^0.187.0",
-    "typescript": "5.9"
+    "typescript": "5.9",
+    "ws": "^8.23.4"
   }
 }

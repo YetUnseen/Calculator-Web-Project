@@ -1,6 +1,6 @@
 import { Color, Euler, Group, Matrix4, Quaternion, Vector3, type Material, type Mesh, type MeshStandardMaterial, type PlaneGeometry, type Scene, type Texture } from 'three';
 import { clamp, smoothstep } from '../core/math';
-import { STYLING, styleHex, type StyleField } from '../data/styling';
+import { STYLING, styleHex, type CustomStyle, type StyleField } from '../data/styling';
 import type { Weather } from '../data/weather';
 import { Cockpit } from '../cockpit/Cockpit';
 import type { BeamMode, CarSpecs } from '../sim/types';
@@ -11,7 +11,7 @@ import { modelInfo } from './models';
 import { buildPlates } from './plates';
 import { plateNumber } from './bodyPaint';
 import { chosenRim } from './rims';
-import { FINISHES } from './vehicleMaterial';
+import { FINISHES, type BodyUniforms } from './vehicleMaterial';
 import { Wheels } from './wheels';
 
 const TINTS: Record<string, [number, number, number]> = {
@@ -26,6 +26,26 @@ const colorOf = (field: StyleField, id: string) => {
   const hex = styleHex(field, id);
   return hex === null ? null : new Color(hex);
 };
+
+/** Gives a body the looks chosen in the garage, and tells what else they come with. */
+export function dress(uniforms: BodyUniforms, custom: CustomStyle, ownRim: number | undefined) {
+  uniforms.uTint.value.setRGB(...(TINTS[custom.tint] ?? TINTS.light));
+  const stripe = colorOf('stripe', custom.stripe);
+  if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
+  uniforms.uFinish.value.fromArray(FINISHES[custom.finish as keyof typeof FINISHES] ?? FINISHES.stock);
+  const roof = colorOf('roof', custom.roof) ?? new Color();
+  uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
+  uniforms.uLook.value.set(
+    custom.trim === 'black' ? 1 : 0, custom.taillights === 'smoke' ? 1 : custom.taillights === 'clear' ? 2 : 0,
+    Math.max(0, STYLING.stripeForm.options.findIndex(({ id }) => id === custom.stripeForm)), custom.finish === 'flip' ? 2 : custom.finish === 'pearl' ? 1 : 0
+  );
+  const lamp = colorOf('headlights', custom.headlights);
+  const beam: [number, number, number] = lamp ? [lamp.r * 1.05, lamp.g * 1.05, lamp.b * 1.05] : [1, 0.95, 0.86];
+  uniforms.uHeadlight.value.set(...beam);
+  const rim = colorOf('rim', custom.rim) ?? new Color(0xd0d7e2);
+  if (custom.rim === 'silver' && ownRim !== undefined) rim.setHex(ownRim);
+  return { beam, rim, ride: RIDE[custom.ride] ?? 0, glow: colorOf('underglow', custom.underglow) };
+}
 
 export interface Pose {
   pitch: number;
@@ -65,24 +85,11 @@ export class PlayerCar {
     const { design } = this.shape.shape;
     this.wheels = new Wheels(48, detail === 'full' ? 48 : 24, design && chosenRim(design.wheels, custom.wheels, custom.rimSize, styleHex('caliper', custom.caliper)));
     this.model = new BodyModel(archetype, 1, detail, sheetSize, custom);
-    const { uniforms } = this.model;
-    uniforms.uTint.value.setRGB(...(TINTS[custom.tint] ?? TINTS.light));
-    const stripe = colorOf('stripe', custom.stripe);
-    if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
-    uniforms.uFinish.value.fromArray(FINISHES[custom.finish as keyof typeof FINISHES] ?? FINISHES.stock);
-    const roof = colorOf('roof', custom.roof) ?? new Color();
-    uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
-    uniforms.uLook.value.set(
-      custom.trim === 'black' ? 1 : 0, custom.taillights === 'smoke' ? 1 : custom.taillights === 'clear' ? 2 : 0,
-      Math.max(0, STYLING.stripeForm.options.findIndex(({ id }) => id === custom.stripeForm)), custom.finish === 'flip' ? 2 : custom.finish === 'pearl' ? 1 : 0
-    );
-    const lamp = colorOf('headlights', custom.headlights);
-    this.beam = lamp ? [lamp.r * 1.05, lamp.g * 1.05, lamp.b * 1.05] : [1, 0.95, 0.86];
-    uniforms.uHeadlight.value.set(...this.beam);
-    this.ride = RIDE[custom.ride] ?? 0;
-    this.rim = colorOf('rim', custom.rim) ?? new Color(0xd0d7e2);
-    if (custom.rim === 'silver' && design?.wheels.color !== undefined) this.rim.setHex(design.wheels.color);
-    this.glow = colorOf('underglow', custom.underglow);
+    const { beam, ride, rim, glow } = dress(this.model.uniforms, custom, design?.wheels.color);
+    this.beam = beam;
+    this.ride = ride;
+    this.rim = rim;
+    this.glow = glow;
     this.setPaint(specs.color);
     this.cabin.matrixAutoUpdate = false;
     this.plates = buildPlates(modelInfo(archetype)?.plates ?? {}, this.shape.z0, custom.plateText || plateNumber(archetype), custom);

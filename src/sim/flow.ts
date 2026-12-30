@@ -1,7 +1,7 @@
 import { clamp, lerp } from '../core/math';
 import type { D100Map } from './d100';
 
-/** How much traffic the player wants. */
+/** How much traffic the player wants. Rooms may also have none, -1. */
 export const TRAFFIC_LEVELS = ['Light', 'Normal', 'Heavy', 'Rush hour'] as const;
 const LEVEL_LOAD = [0.45, 1, 1.55, 2.3];
 
@@ -34,7 +34,7 @@ export function flowAt(s: number, level: number, seed: number, map: D100Map | nu
       place = lerp(from, to, (s - a) / (b - a));
     }
   }
-  out.load = clamp(LEVEL_LOAD[level] * place * wave(s, seed), 0.25, 2.4);
+  out.load = clamp(LEVEL_LOAD[Math.max(0, level)] * place * wave(s, seed), 0.25, 2.4);
   out.pace = 1 - clamp((out.load - 1.35) * 0.55, 0, 0.55);
   return out;
 }

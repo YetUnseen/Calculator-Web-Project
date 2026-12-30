@@ -9,18 +9,23 @@ import { keyName } from '../input/actions';
 import { TRAFFIC_LEVELS } from '../sim/flow';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
+import { Connection, serverAddress, type Link } from '../online/Connection';
+import type { DriverInfo, RoomConfig, ToGame } from '../online/protocol';
+import { Session } from '../online/Session';
 import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
+import { LANE_CENTERS } from '../sim/traffic';
 import type { TransmissionMode } from '../sim/types';
 import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
 import { KeySettings } from '../ui/KeySettings';
 import { Modal } from '../ui/Modal';
+import { RoomHud, Rooms } from '../ui/Rooms';
 import { SettingsPanels, SetupDrawer, type Toggle } from '../ui/SettingsPanels';
 import { Toasts } from '../ui/Toasts';
 import { byId, setUpTabs } from '../ui/dom';
@@ -39,7 +44,7 @@ const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
 const GEARBOX_NAMES: Record<TransmissionMode, string> = { AUTO: 'automatic', SEMI: 'paddles', MANUAL: 'manual' };
 
-type State = 'locked' | 'driving' | 'paused' | 'garage' | 'crashed';
+type State = 'locked' | 'driving' | 'paused' | 'garage' | 'rooms' | 'crashed';
 
 /**
  * The game around the drive. It is always in exactly one state:
@@ -48,6 +53,7 @@ type State = 'locked' | 'driving' | 'paused' | 'garage' | 'crashed';
  *   driving
  *   paused    pause menu open
  *   garage    garage open; closing it goes back to where it was opened from
+ *   rooms     online rooms open; closing them goes back to where they were opened from
  *   crashed   crash screen open
  */
 export class Game {
@@ -58,6 +64,7 @@ export class Game {
   /** The state to enter after the calculator. */
   private openTo: State = 'driving';
   private garageFrom: State = 'driving';
+  private roomsFrom: State = 'driving';
   private readonly storage = browserStorage();
   private audio: GameAudio;
   private toasts: Toasts;
@@ -68,6 +75,16 @@ export class Game {
   private pauseMenu: Modal;
   private garageMenu: Modal;
   private crashMenu: Modal;
+  private roomsMenu: Modal;
+  private rooms: Rooms;
+  private roomHud: RoomHud;
+  private line: Connection;
+  /** The stay in an online room, or null when driving alone. */
+  private session: Session | null = null;
+  /** How to get back in after the connection was lost. */
+  private entry: { id: string; password: string; car: string | null } | null = null;
+  /** What the player had chosen before a room decided. */
+  private before: { camera: number; transmission: TransmissionMode } | null = null;
   private drawer: SetupDrawer;
   private settingsPanels: SettingsPanels;
   private garage: Garage;
@@ -173,6 +190,7 @@ export class Game {
   private lock() {
     if (this.state === 'locked') return;
     this.openTo = this.drive.player.crashed ? 'crashed' : 'driving';
+    this.crashedFor = Math.max(this.crashedFor, this.drive.player.crashed ? CRASH_SCREEN_DELAY : 0);
     this.radio.close();
     this.setState('locked');
     this.economy.save();
@@ -191,9 +209,12 @@ export class Game {
     if (next === 'paused') this.fillPauseMenu();
     if (next === 'garage') this.enterGarage();
     if (before === 'garage') this.leaveGarage();
+    if (next === 'rooms') this.enterRooms();
+    if (before === 'rooms' && !this.session) this.line.close();
+    if (this.session && this.isAway()) this.session.stepAway();
 
     this.hud.setActive(next === 'driving');
-    const modals: Partial<Record<State, Modal>> = { paused: this.pauseMenu, garage: this.garageMenu, crashed: this.crashMenu };
+    const modals: Partial<Record<State, Modal>> = { paused: this.pauseMenu, garage: this.garageMenu, rooms: this.roomsMenu, crashed: this.crashMenu };
     for (const [state, modal] of Object.entries(modals)) if (state !== next) modal.close();
     const modal = modals[next];
     const resume = byId('btn-resume');
@@ -225,7 +246,10 @@ export class Game {
 
   private leaveGarage() {
     this.view.setGarage(false);
-    if (this.carIsOld) this.view.setCar(this.economy.getActiveCarSpecs());
+    if (this.carIsOld) {
+      if (this.session) this.changeCar();
+      else this.view.setCar(this.economy.getActiveCarSpecs());
+    }
     this.carIsOld = false;
     this._redraw();
   }
@@ -245,12 +269,18 @@ export class Game {
   }
 
   private openGarage() {
+    if (this.state === 'rooms') this.setState(this.roomsFrom);
     this.garageFrom = this.state;
     this.setState('garage');
   }
 
   private restartDrive() {
     this.drive.restart();
+    if (this.session) {
+      // Not everyone in the same place
+      this.drive.player.d = LANE_CENTERS[this.session.you % 4];
+      this.session.restarted();
+    }
     this.view.restart();
     this.crashedFor = 0;
     this.alpha = 1;
@@ -260,18 +290,31 @@ export class Game {
 
   /** Puts the chosen road under the car. The drive has to start over afterwards. */
   private chooseRoad() {
-    const { road, start } = this.economy.settings;
+    const { road, start } = this.conditions;
     const map = road === 'D100' ? this.map : null;
     this.view.route.useMap(map, map ? map.startFrom(start) : 0);
   }
 
+  /** What a room decides for everyone in it, or the player's own choice. */
+  private get conditions() {
+    return this.session?.room ?? this.economy.settings;
+  }
+
+  /** @returns whether the player is in a room, which decides this */
+  private roomDecides() {
+    if (this.session) this.changed('The room decides that');
+    return this.session !== null;
+  }
+
   private setTraffic(level: number) {
+    if (this.roomDecides()) return;
     this.economy.changeSetting('traffic', level);
     this.drive.trafficLevel = level;
     this.changed(`${TRAFFIC_LEVELS[level]} traffic`);
   }
 
   private setRoad(road: RoadChoice, start: number) {
+    if (this.roomDecides()) return;
     this.economy.changeSetting('road', road);
     this.economy.changeSetting('start', start);
     this.chooseRoad();
@@ -282,7 +325,12 @@ export class Game {
   private restart(message = '') {
     const { map } = this.view.route;
     const { player } = this.drive;
-    if (map) {
+    if (this.session) {
+      const { start } = this.session.room;
+      // A wreck is cleared away where it stands: the others would be far ahead otherwise
+      this.view.route.startS = player.crashed ? player.s : (map ? map.startFrom(start) : 0) + (this.session.you % 5) * 13;
+      message ||= player.crashed ? 'Back on the road' : '';
+    } else if (map) {
       // After a crash the drive goes on from the last place, or nobody would ever see the end of this road
       const { start } = this.economy.settings;
       const place = player.crashed ? Math.max(start, map.nextPlace(player.s) - 1) : start;
@@ -300,7 +348,9 @@ export class Game {
 
   private step(dt: number) {
     if (this.state === 'garage') return;
+    this.session?.before(dt);
     this.drive.step(dt);
+    this.session?.after(dt);
     if (this.roadEnded) {
       this.roadEnded = false;
       this.restart('End of the road, back to the start');
@@ -352,6 +402,7 @@ export class Game {
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
     this.hud.update(dt, dashboard, this.hudOptions);
+    if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
   }
 
   /** Draws one frame while nothing is running, after something on screen changed. */
@@ -395,6 +446,206 @@ export class Game {
     });
   }
 
+  // --- Online rooms -------------------------------------------------------------------------
+
+  private buildRooms() {
+    this.line = new Connection({ message: (message) => this.hear(message), link: (link) => this.linked(link) });
+    this.roomHud = new RoomHud();
+    this.rooms = new Rooms({
+      places: this.map?.places.map(({ name }) => name) ?? [],
+      owns: (car) => this.economy.state.ownedCars.includes(car),
+      create: (room, car) => {
+        this.entry = { id: '', password: room.password, car };
+        this.line.send({ k: 'create', room, driver: this.driverInfo(car) });
+      },
+      join: ({ id }, password, car) => {
+        this.entry = { id, password, car };
+        this.line.send({ k: 'join', id, password, driver: this.driverInfo(car) });
+      },
+      leave: () => {
+        this.line.send({ k: 'leave' });
+        this.leaveRoom('');
+      },
+      change: (room: RoomConfig) => {
+        if (this.entry) this.entry.password = room.password;
+        this.line.send({ k: 'room', room });
+      },
+      remove: (id) => this.line.send({ k: 'remove', id }),
+      driveTo: (id) => this.driveTo(id)
+    }, this.storage);
+    setInterval(() => {
+      if (this.state === 'rooms') this.rooms.refreshSession();
+    }, 2000);
+  }
+
+  private openRooms() {
+    if (this.state === 'rooms') return;
+    this.roomsFrom = this.state === 'garage' ? this.garageFrom : this.state;
+    this.setState('rooms');
+  }
+
+  private enterRooms() {
+    this.line.open();
+    this.rooms.setLink(this.line.link, serverAddress() !== null);
+    this.rooms.refreshSession();
+  }
+
+  private linked(link: Link) {
+    this.rooms.setLink(link, serverAddress() !== null);
+    if (!this.session) return;
+    if (link === 'open' && this.entry) {
+      const { id, password, car } = this.entry;
+      this.line.send({ k: 'join', id, password, driver: this.driverInfo(car) });
+    } else if (link === 'off') {
+      this.toasts.message('Lost the connection to the room', 2);
+    }
+  }
+
+  /** Whether the others should not see the player's car. */
+  private isAway() {
+    const live = this.state === 'driving' || (this.state === 'crashed' && this.crashedFor < CRASH_SCENE_SECONDS);
+    return !live || document.hidden;
+  }
+
+  /** How the player looks to the others. */
+  private driverInfo(car: string | null = null): DriverInfo {
+    const { economy } = this;
+    const id = car ?? economy.lent ?? economy.state.activeCarId;
+    return { name: this.rooms.playerName, car: id, color: economy.getPaint(id), custom: economy.getCustomization(id) };
+  }
+
+  private hear(message: ToGame) {
+    const { rooms, session } = this;
+    switch (message.k) {
+      case 'rooms':
+        rooms.setRooms(message.rooms, message.online);
+        return;
+      case 'joined': {
+        const back = session?.room.id === message.room.id;
+        session?.close();
+        this.session = new Session(this.line, this.drive, message.you, message.room, message.drivers, () => this.isAway());
+        this.entry = { password: '', car: null, ...this.entry, id: message.room.id };
+        this.view.others = this.session.others;
+        this.roomHud.show(this.session);
+        rooms.say('');
+        rooms.setSession(this.session);
+        if (back) this.followRoom();
+        else this.enterRoom();
+        return;
+      }
+      case 'left':
+        this.leaveRoom(message.why);
+        return;
+      case 'no':
+        rooms.say(message.why);
+        if (session && this.state !== 'rooms') this.leaveRoom(message.why);
+        return;
+      default:
+    }
+    if (!session) return;
+    if (message.k === 'out') this.toasts.message(`${session.others.get(message.id)?.info.name ?? 'Someone'} left`, 1.5);
+    const { road, weather } = session.room;
+    session.hear(message);
+    if (message.k === 'in') this.toasts.message(`${message.driver.name} joined`, 1.8);
+    if (message.k === 'room') {
+      this.followRoom(session.room.road !== road);
+      if (session.room.weather !== weather) this.changed(this.drive.weather.name);
+    }
+    if (this.state === 'rooms' && message.k !== 's' && message.k !== 'n') rooms.refreshSession();
+  }
+
+  private enterRoom() {
+    const { economy } = this;
+    this.before ??= { camera: economy.settings.camera, transmission: economy.getTransmission() };
+    const wish = this.entry?.car;
+    if (wish && economy.state.ownedCars.includes(wish)) economy.selectCar(wish);
+    this.drive.player.crashed = false;
+    this.followRoom(true);
+    this.toasts.message(`Welcome to ${this.session!.room.name}`, 2.4);
+  }
+
+  /** Drives by the rules of the room. `anew` if its road is another one. */
+  private followRoom(anew = false) {
+    const { drive, economy, session } = this;
+    if (!session) return;
+    const { room } = session;
+    drive.trafficLevel = room.traffic;
+    drive.grip = room.grip / 100;
+    drive.player.damageScale = room.damage / 100;
+    drive.assist.allowed = room.assist;
+    if (!room.assist && drive.assist.mode !== 'off') drive.assist.turnOff();
+    economy.asMade = !room.tuned;
+    this.applyWeather(room.weather);
+    if (room.gearbox === 'MANUAL' || (room.gearbox === 'SHIFT' && economy.getTransmission() === 'AUTO')) drive.setTransmission(room.gearbox === 'MANUAL' ? 'MANUAL' : 'SEMI');
+    if (room.inside && economy.settings.camera !== CAMERA_INTERIOR) economy.changeSetting('camera', CAMERA_INTERIOR);
+    const { lent } = economy;
+    this.settleCar();
+    if (anew || lent !== economy.lent) this.changeCar();
+    else drive.player.applyCarSpecs(economy.getActiveCarSpecs());
+    if (anew) {
+      this.chooseRoad();
+      this.restart(room.name);
+    }
+    this.placeMirror();
+    this.syncSettings();
+  }
+
+  /** Lends the player a car when the room does not allow theirs. */
+  private settleCar() {
+    const { economy } = this;
+    const cars = this.session?.room.cars ?? [];
+    if (!cars.length || cars.includes(economy.state.activeCarId)) economy.lent = null;
+    else if (!economy.lent || !cars.includes(economy.lent)) economy.lent = cars.find((car) => car === this.entry?.car) ?? cars[0];
+  }
+
+  private leaveRoom(why: string) {
+    const { drive, economy, session } = this;
+    this.entry = null;
+    if (!session) return;
+    session.close();
+    this.session = null;
+    this.view.others = null;
+    this.roomHud.show(null);
+    this.rooms.setSession(null);
+    this.rooms.say(why);
+    economy.asMade = false;
+    economy.lent = null;
+    drive.grip = 1;
+    drive.player.damageScale = 1;
+    drive.assist.allowed = true;
+    drive.trafficLevel = economy.settings.traffic;
+    if (this.before) {
+      drive.setTransmission(this.before.transmission);
+      economy.changeSetting('camera', this.before.camera);
+      this.before = null;
+    }
+    this.applyWeather(economy.settings.weather);
+    this.chooseRoad();
+    drive.player.crashed = false;
+    this.changeCar();
+    if (this.state === 'rooms') {
+      this.roomsFrom = 'driving';
+      this.restartDrive();
+      this.syncSettings();
+      this._redraw();
+    } else {
+      this.restart(why);
+      this.line.close();
+    }
+  }
+
+  /** Starts again a little behind someone else in the room. */
+  private driveTo(id: number) {
+    const other = this.session?.others.get(id);
+    if (!other || other.visit >= 0) return;
+    this.view.route.startS = Math.max(0, other.track.s - 45);
+    this.restartDrive();
+    this.setState('driving');
+    this.syncSettings();
+    this._redraw();
+    this.toasts.message(`Behind ${other.info.name}`, 1.8);
+  }
+
   // --- Controls -----------------------------------------------------------------------------
 
   private buildInterface() {
@@ -403,6 +654,7 @@ export class Game {
     this.pauseMenu = new Modal(byId('modal-pause'));
     this.garageMenu = new Modal(byId('modal-garage'));
     this.crashMenu = new Modal(byId('modal-crash'));
+    this.roomsMenu = new Modal(byId('modal-rooms'));
     setUpTabs('.pause-tab-btn', 'data-pause-tab');
     this.drawer = new SetupDrawer();
     this.settingsPanels = new SettingsPanels({
@@ -419,6 +671,7 @@ export class Game {
       setSeat: (changes) => this.setSeat(changes),
       resetSeat: () => this.resetSeat()
     });
+    this.buildRooms();
     this.garage = new Garage(economy, {
       getDamage: () => (this.drive.player.crashed ? 0 : this.drive.player.damage),
       repair: () => {
@@ -487,6 +740,9 @@ export class Game {
     onClick('btn-pause', () => this.setState('paused'));
     onClick('btn-open-garage', () => this.openGarage());
     onClick('btn-radio', () => this.radio.toggle());
+    onClick('btn-rooms', () => this.openRooms());
+    onClick('btn-pause-rooms', () => this.openRooms());
+    onClick('btn-close-rooms', () => this.setState(this.roomsFrom));
     onClick('btn-lock-calc', () => this.lock());
     onClick('btn-restart', () => this.restart());
     onClick('btn-drive-setup', () => this.drawer.toggle(!this.drawer.isOpen));
@@ -608,7 +864,7 @@ export class Game {
 
   /** Gamepad buttons while a menu is open. */
   private pressMenu(id: string) {
-    const menus: Partial<Record<State, Modal>> = { paused: this.pauseMenu, garage: this.garageMenu, crashed: this.crashMenu };
+    const menus: Partial<Record<State, Modal>> = { paused: this.pauseMenu, garage: this.garageMenu, rooms: this.roomsMenu, crashed: this.crashMenu };
     const menu = menus[this.state];
     if (!menu) return;
     if (id === 'accept') {
@@ -635,6 +891,10 @@ export class Game {
         if (state === 'garage') this.setState(this.garageFrom);
         else this.openGarage();
         return true;
+      case 'rooms':
+        if (state === 'rooms') this.setState(this.roomsFrom);
+        else this.openRooms();
+        return true;
       case 'pause':
         this.pressPause();
         return true;
@@ -642,7 +902,7 @@ export class Game {
         this.toggle('mute');
         return true;
       case 'restart':
-        if (state === 'garage') return false;
+        if (state === 'garage' || state === 'rooms') return false;
         this.restart();
         return true;
       default:
@@ -653,6 +913,7 @@ export class Game {
 
   private pressPause() {
     if (this.state === 'garage') this.setState(this.garageFrom);
+    else if (this.state === 'rooms') this.setState(this.roomsFrom);
     else if (this.state === 'paused') this.setState('driving');
     else if (this.drawer.isOpen) this.drawer.toggle(false);
     else if (this.state === 'driving') this.setState('paused');
@@ -811,6 +1072,10 @@ export class Game {
   }
 
   private setCamera(index: number) {
+    if (this.session?.room.inside && index !== CAMERA_INTERIOR) {
+      this.roomDecides();
+      return;
+    }
     this.economy.changeSetting('camera', index);
     this.view.snapCamera();
     this.placeMirror();
@@ -818,6 +1083,11 @@ export class Game {
   }
 
   private setTransmission(mode: TransmissionMode) {
+    const gearbox = this.session?.room.gearbox ?? 'ANY';
+    if ((gearbox === 'MANUAL' && mode !== 'MANUAL') || (gearbox === 'SHIFT' && mode === 'AUTO')) {
+      this.roomDecides();
+      return;
+    }
     this.drive.setTransmission(mode);
     this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
   }
@@ -828,6 +1098,7 @@ export class Game {
   }
 
   private setWeather(index: number) {
+    if (this.roomDecides()) return;
     this.economy.changeSetting('weather', index);
     this.applyWeather(index);
     this.changed(this.drive.weather.name);
@@ -894,10 +1165,10 @@ export class Game {
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
-      weather: settings.weather,
-      traffic: settings.traffic,
+      weather: this.conditions.weather,
+      traffic: this.conditions.traffic,
       road: this.view.route.map ? 'D100' : 'COAST',
-      start: settings.start,
+      start: this.conditions.start,
       assist: drive.assist,
       metric: settings.metric,
       analog,
@@ -912,9 +1183,11 @@ export class Game {
   // --- Car and menus ------------------------------------------------------------------------
 
   private changeCar() {
+    this.settleCar();
     this.drive.changeCar();
     this.view.setCar(this.economy.getActiveCarSpecs());
     this.audio.setCar(this.economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
+    if (this.session) this.line.send({ k: 'driver', driver: this.driverInfo() });
     this._redraw();
   }
 

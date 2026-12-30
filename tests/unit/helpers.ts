@@ -12,7 +12,7 @@ export type TestCar = HighwayPlayer & { specs: CarSpecs };
 export type Road = Pick<CityRouteController, 'getSlope' | 'getCurvature' | 'getRoadBounds'>;
 
 export const STEP = 1 / 60;
-export const NO_TRAFFIC = { vehicles: [], onPlayerCollision() {} } as unknown as HighwayTraffic;
+export const NO_TRAFFIC = { vehicles: [], around: [], onPlayerCollision() {} } as unknown as HighwayTraffic;
 const NO_FEATURES = { getRadarInfo: () => null, getShoulderHazardInfo: () => null } as unknown as RoadFeatures;
 
 /** A straight, level road with room to slide. */

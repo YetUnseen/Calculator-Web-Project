@@ -71,6 +71,8 @@ export class Drive {
   _lastRadarSlot: number;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
+  /** Share of the ordinary grip that a room gives its road. */
+  grip = 1;
   readonly flow: Flow = { load: 1, pace: 1 };
   _flowSeed = 0;
   _nextPlace: number;
@@ -177,6 +179,8 @@ export class Drive {
     this._resetState();
     this._updateBeams();
     this.economy.resetSession();
+    if (this.trafficLevel < 0) this.traffic.targetCount = 0;
+    else if (!this.traffic.targetCount) this.traffic.targetCount = 26;
     this.traffic.reset(this.player.s, this.player.getLaneIndex(), this.weather);
   }
 
@@ -304,7 +308,7 @@ export class Drive {
     const { city } = this.zone;
     const payMult = weather.weatherMult * (city ? city.cashMult : 1);
     const { load, pace } = flowAt(player.s, this.trafficLevel, this._flowSeed, this.route.map, this.flow);
-    traffic.targetCount = Math.round(clamp((25 + clamp((player.speedKmh - 140) / 28, 0, 5)) * load, 6, 54));
+    traffic.targetCount = this.trafficLevel < 0 ? 0 : Math.round(clamp((25 + clamp((player.speedKmh - 140) / 28, 0, 5)) * load, 6, 54));
     traffic.pace = pace;
 
     const stepInput = this._stepInput;
@@ -322,7 +326,8 @@ export class Drive {
 
     const startS = player.s;
     const startMeters = player.distanceMeters;
-    const events = player.step(dt, stepInput, traffic, weather.grip);
+    const events = player.step(dt, stepInput, traffic, weather.grip * this.grip);
+    if (player.damageScale === 0) player.damage = 0;
     traffic.step(dt, player, weather, signals);
     for (let i = 0; i < events.length; i++) this._handlePlayerEvent(events[i], payMult);
 

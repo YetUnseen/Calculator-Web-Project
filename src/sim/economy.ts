@@ -116,6 +116,11 @@ export class HighwayEconomy {
 
   // Cars in the shop that are not owned yet have no entry, so they show as standard
 
+  /** A car lent by a room, driven in place of the player's own. */
+  lent: string | null = null;
+  /** A room lets every car drive as it left the factory. */
+  asMade = false;
+
   getUpgrades(carId = this.state.activeCarId) {
     return this.state.carUpgrades[carId] || makeDefaultUpgrades();
   }
@@ -198,7 +203,7 @@ export class HighwayEconomy {
    */
   getCarSpecs(carId = this.state.activeCarId): CarSpecs {
     const carDef = this.getCarDef(carId);
-    const upg = this.getUpgrades(carDef.id);
+    const upg = this.asMade ? makeDefaultUpgrades() : this.getUpgrades(carDef.id);
     const speedCap = carDef.maxCapKmh || 430;
 
     const topSpeedKmh = Math.min(
@@ -275,7 +280,7 @@ export class HighwayEconomy {
   }
 
   getActiveCarSpecs() {
-    return this.getCarSpecs(this.state.activeCarId);
+    return this.getCarSpecs(this.lent ?? this.state.activeCarId);
   }
 
   _getEarningsMultipliers() {

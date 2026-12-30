@@ -5,7 +5,7 @@ const MIN_TARGET_KMH = 40;
 const MIN_CRUISE_KMH = 30;
 
 export type AssistMode = 'off' | 'cruise' | 'limit';
-export type AssistReason = AssistMode | 'adjusted' | 'tooSlow' | 'braked' | 'shoulder';
+export type AssistReason = AssistMode | 'adjusted' | 'forbidden' | 'tooSlow' | 'braked' | 'shoulder';
 
 const roundTo5 = (kmh: number) => Math.round(kmh / 5) * 5;
 
@@ -19,6 +19,8 @@ export class SpeedAssist {
   targetKmh: number;
   notify: (reason: AssistReason) => void;
   player: HighwayPlayer;
+  /** Rooms may do without it. */
+  allowed = true;
 
   constructor(player: HighwayPlayer, notify: (reason: AssistReason) => void) {
     this.player = player;
@@ -58,6 +60,7 @@ export class SpeedAssist {
       this.turnOff();
       return;
     }
+    if (this.isForbidden()) return;
     if (mode === 'limit') this._setTarget(limitKmh);
     else if (this.mode === 'off') this._setTarget(this._startingSpeed(limitKmh));
     this.mode = mode;
@@ -69,6 +72,8 @@ export class SpeedAssist {
     if (this.player.crashed) return;
     if (this.mode === 'cruise') {
       this.turnOff();
+    } else if (this.isForbidden()) {
+      // Said so already
     } else if (this.player.speedKmh < MIN_CRUISE_KMH) {
       this.notify('tooSlow');
     } else {
@@ -83,8 +88,13 @@ export class SpeedAssist {
     this.setMode(this.mode === 'limit' ? 'off' : 'limit', limitKmh);
   }
 
+  private isForbidden() {
+    if (!this.allowed) this.notify('forbidden');
+    return !this.allowed;
+  }
+
   adjust(deltaKmh: number, limitKmh: number) {
-    if (this.player.crashed) return;
+    if (this.player.crashed || this.isForbidden()) return;
     if (this.mode === 'off') {
       this.mode = 'cruise';
       this._setTarget(this._startingSpeed(limitKmh) + deltaKmh);

@@ -147,9 +147,11 @@ function sanitizeSettings(raw: unknown): Settings {
       const code = raw.bindings[action];
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
-    // The handbrake came later: a player who already uses its key for something else keeps that
-    const taken = Object.keys(bindings).some((action) => action !== 'handbrake' && bindings[action] === bindings.handbrake);
-    if (taken && raw.bindings.handbrake === undefined) bindings.handbrake = 'KeyO';
+    // These came later: a player who already uses their keys for something else keeps that
+    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2']]) {
+      const taken = Object.keys(bindings).some((action) => action !== late && bindings[action] === bindings[late]);
+      if (taken && raw.bindings[late] === undefined) bindings[late] = spare;
+    }
   }
   return {
     metric: bool(raw.metric, def.metric),

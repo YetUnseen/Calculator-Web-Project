@@ -1,0 +1,13 @@
+{
+  "name": "highway-drive-rooms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The room server of Highway Drive. Built from the TypeScript beside it by `npm run build` in the folder above.",
+  "type": "module",
+  "scripts": {
+    "start": "node room-server.cjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

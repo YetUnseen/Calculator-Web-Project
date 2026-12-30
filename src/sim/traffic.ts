@@ -11,6 +11,9 @@ import type { HighwayPlayer } from './player';
 
 export const LANE_CENTERS = [-5.55, -1.85, 1.85, 5.55].map(wide);
 const EXIT_LANE_CENTER_D = wide(9.25);
+/** Traffic that others see too follows those within this many metres, and grows with them up to a limit. */
+const SHARED_REACH = 750;
+const MAX_SHARED = 80;
 const LANE_SPEED_BANDS_KMH = [
   [118, 138], // Lane 0: fast passing lane
   [104, 122], // Lane 1: brisk cruise
@@ -120,6 +123,17 @@ export class HighwayTraffic {
   simTime: number;
   nextId: number;
   vehicles: Npc[];
+  /** People driving in the same room. Whoever fills this list also moves them. */
+  readonly others: Npc[] = [];
+  /** Whether the player can hit them. */
+  contact = true;
+  /** Someone else's traffic is shown: it is moved from outside, and does not think for itself. */
+  led = false;
+  /** Others see this traffic. */
+  shared = false;
+  /** Called when the player hits a car of someone else's traffic. */
+  onHit: ((npc: Npc, along: number, across: number, turn: number) => void) | null = null;
+  private readonly _around: Npc[] = [];
   rng: () => number;
   targetCount: number;
   /** How fast everyone drives compared with an open road. */
@@ -399,6 +413,17 @@ export class HighwayTraffic {
     return npc;
   }
 
+  /** Someone who drives for themselves, for `others`. */
+  createDriver(name: string, typeKey: ArchetypeId, s: number): Npc {
+    const npc = this.createNPC(s, 1, 0, typeKey);
+    this.vehicles.pop();
+    this.stats.spawned--;
+    npc.driver = name;
+    npc.code3Active = false;
+    npc.passedByPlayer = true;
+    return npc;
+  }
+
   removeNPCAt(index: number) {
     this.vehicles.splice(index, 1);
     this.stats.despawned++;
@@ -465,6 +490,7 @@ export class HighwayTraffic {
     }
 
     if (Math.abs(s - playerS) < halfNewL + 52) return null;
+    if (this.others.some((other) => Math.abs(other.s - s) < halfNewL + 60)) return null;
 
     const npc = this.createNPC(s, lane, undefined, typeKey);
     if (isCity) {
@@ -552,6 +578,24 @@ export class HighwayTraffic {
     return clamp(maxAccel * (1 - vRatio - ratio * ratio), -8.8, maxAccel * 1.15);
   }
 
+  /** Everyone the player can run into: the traffic, and people driving in the same room. */
+  get around() {
+    const { others, vehicles } = this;
+    if (!others.length || !this.contact) return vehicles;
+    const list = this._around;
+    list.length = 0;
+    for (const npc of vehicles) list.push(npc);
+    for (const npc of others) list.push(npc);
+    return list;
+  }
+
+  /** Makes room for someone else driving here, as the traffic already does for the player. */
+  private addOthers() {
+    for (const other of this.others) {
+      for (let l = 0; l < 4; l++) if (Math.abs(other.d - LANE_CENTERS[l]) < 2.6) this.laneBuckets[l].push(other);
+    }
+  }
+
   rebuildLaneBuckets(player: HighwayPlayer) {
     for (let l = 0; l < 4; l++) {
       this.laneBuckets[l].length = 0;
@@ -581,6 +625,8 @@ export class HighwayTraffic {
         if (Math.abs(player.d - LANE_CENTERS[l]) < 2.6) this.laneBuckets[l].push(item);
       }
     }
+
+    this.addOthers();
 
     for (let l = 0; l < 4; l++) {
       this.laneBuckets[l].sort(byDistance);
@@ -987,8 +1033,9 @@ export class HighwayTraffic {
     let rightClose = false;
     const ps = player.s;
     const pd = player.d;
-    for (let i = 0; i < this.vehicles.length; i++) {
-      const npc = this.vehicles[i];
+    const { around } = this;
+    for (let i = 0; i < around.length; i++) {
+      const npc = around[i];
       const ds = npc.s - ps;
       const halfL = npc.length * 0.5;
       if (ds > -(halfL + 8.5) && ds < halfL + 3.2) {
@@ -1011,6 +1058,7 @@ export class HighwayTraffic {
   }
 
   onPlayerCollision(npc: Npc, pushAlong: number, pushAcross: number, turn: number) {
+    if (this.led) this.onHit?.(npc, pushAlong, pushAcross, turn);
     npc.collisionTimer = 0.95;
     npc.hitCooldown = 0.5;
     npc.hornYielding = false;
@@ -1059,17 +1107,34 @@ export class HighwayTraffic {
    */
   step(dt: number, player: HighwayPlayer, weather: Weather, signals: DriverSignals) {
     this.simTime += dt;
+    for (const other of this.others) other.hitCooldown = Math.max(0, other.hitCooldown - dt);
+    if (this.led) {
+      for (const npc of this.vehicles) {
+        npc.hitCooldown = Math.max(0, npc.hitCooldown - dt);
+        npc.collisionTimer = Math.max(0, npc.collisionTimer - dt);
+      }
+      return;
+    }
     const weatherMod = getWeatherModifiers(weather);
     const playerS = player.s;
     const playerV = Math.max(0, player.speed);
     const playerZone = this.route.getZoneInfo(playerS).zone;
     const { highBeams } = signals;
+    // People close by see this traffic too, so it reaches from the last to the first of them
+    let frontS = playerS, backS = playerS;
+    if (this.shared) {
+      for (const { s } of this.others) {
+        if (Math.abs(s - playerS) > SHARED_REACH) continue;
+        frontS = Math.max(frontS, s);
+        backS = Math.min(backS, s);
+      }
+    }
+    const targetCount = Math.min(MAX_SHARED, Math.round(this.targetCount * (1 + (frontS - backS) / 600)));
 
     // 1. Despawn out-of-range NPCs and off-ramp exiters when player remains on highway
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const npc = this.vehicles[i];
-      const ds = npc.s - playerS;
-      if (ds < -145 || ds > 590) {
+      if (npc.s < backS - 145 || npc.s > frontS + 590) {
         this.removeNPCAt(i);
         continue;
       }
@@ -1085,13 +1150,13 @@ export class HighwayTraffic {
 
     // 2. Top up traffic ahead (or behind when driving slowly/stopped) + on-ramp merge spawns
     let spawnTries = 0;
-    while (this.vehicles.length < this.targetCount && spawnTries < 12) {
+    while (this.vehicles.length < targetCount && spawnTries < 12) {
       spawnTries++;
       const lane = Math.floor(this.rng() * 4);
       const spawnBehind = playerV < 22 && this.rng() < 0.25;
       const s = spawnBehind
-        ? playerS - 115 - this.rng() * 28
-        : playerS + 445 + this.rng() * 105;
+        ? backS - 115 - this.rng() * 28
+        : frontS + 445 + this.rng() * 105;
       this.trySpawnAt(s, lane, playerS, false, weatherMod.speedScale);
     }
 

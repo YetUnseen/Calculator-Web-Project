@@ -28,6 +28,12 @@ writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\n`);
 const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => name.endsWith('.mp3')).map((name) => [name, readFileSync(`data/sounds/${name}`).toString('base64')]));
 writeFileSync('dist/sounds.js', `window.HIGHWAY_SOUNDS=${JSON.stringify(sounds)};\n`);
 
+// The room server, with the one library it uses inside
+await build({
+  entryPoints: ['server/main.ts'], outfile: 'server/room-server.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node20',
+  external: ['bufferutil', 'utf-8-validate'], legalComments: 'none', logLevel: 'info'
+});
+
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });
   await ctx.watch();

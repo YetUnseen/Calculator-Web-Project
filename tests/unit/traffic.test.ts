@@ -13,6 +13,7 @@ function oneVehicle(type: ArchetypeId, s: number, d: number, v: number) {
   const pushes: { along: number; across: number; turn: number }[] = [];
   return {
     vehicles: [npc],
+    around: [npc],
     pushes,
     onPlayerCollision(hit: Npc, along: number, across: number, turn: number) {
       pushes.push({ along, across, turn });
@@ -112,9 +113,9 @@ test('a lorry pushes the car away as it noses past, and drafting raises top spee
   const car = atSpeed(makeCar(), 120);
   const lorry = oneVehicle('semi', car.s, car.d - 3.6, 0).vehicles[0];
   lorry.s = car.s - lorry.length * 0.5 - 3;
-  assert.ok(car._sideWind({ vehicles: [lorry] } as unknown as HighwayTraffic) > 0.2);
+  assert.ok(car._sideWind({ vehicles: [lorry], around: [lorry] } as unknown as HighwayTraffic) > 0.2);
   lorry.s = car.s;
-  assert.ok(car._sideWind({ vehicles: [lorry] } as unknown as HighwayTraffic) < -0.1);
+  assert.ok(car._sideWind({ vehicles: [lorry], around: [lorry] } as unknown as HighwayTraffic) < -0.1);
 
   const alone = makeCar();
   drive(alone, 150, { throttle: 1 });

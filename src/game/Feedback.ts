@@ -140,12 +140,13 @@ export class Feedback implements DriveListener {
   }
 
   assist({ reason, assist }: DriveEvents['assist']) {
-    if (reason !== 'tooSlow') this.parts.audio.playSwitch(assist.mode !== 'off');
+    if (reason !== 'tooSlow' && reason !== 'forbidden') this.parts.audio.playSwitch(assist.mode !== 'off');
     this.parts.onAssist();
     const speed = (kmh: number) => formatSpeed(kmh, this.parts.isMetric());
     const target = speed(assist.targetKmh);
     const messages: Record<AssistReason, string> = {
       off: 'Speed assist off',
+      forbidden: 'This room does without speed assist',
       braked: 'Cruise control off',
       shoulder: 'No cruise control on the shoulder',
       tooSlow: `Cruise control needs ${speed(30)}`,
