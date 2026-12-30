@@ -2,6 +2,7 @@ import {
   Color, Matrix4, Vector3, Vector4, type IUniform, type Material, type Texture, type WebGLProgramParametersWithUniforms
 } from 'three';
 import { FOG_GLSL, SKY_GLSL } from './glsl';
+import { SURFACE_GLSL } from './surfaceNames';
 
 export const MAX_LAMPS = 10;
 
@@ -33,7 +34,13 @@ export const shared = {
   /** The picture from the frame before, with distances in alpha, for reflections in wet roads. */
   uLastFrame: { value: null as Texture | null },
   uLastMatrix: { value: new Matrix4() },
-  uReflect: { value: 0 }
+  uReflect: { value: 0 },
+  /** Every material's textures, see `surfaceNames.ts`. */
+  tSurf: { value: null as Texture | null },
+  /** Slow variation in four channels, to break up repetition. */
+  tMacro: { value: null as Texture | null },
+  /** Ripples of rain in puddles: slope in red and green. */
+  tRipples: { value: null as Texture | null }
 } satisfies Record<string, IUniform>;
 
 export interface Patch {
@@ -132,15 +139,31 @@ export function lit<T extends Material>(material: T, patch: Patch): T {
         uniform vec3 uOrigin, uLampColor, uBeamAhead, uBeamRight; uniform vec4 uBeam; uniform float uBeamHigh;
         uniform vec4 uLamps[${MAX_LAMPS}];
         uniform int uLampCount;
-        ${SKY_GLSL}${FOG_GLSL}
+        ${SKY_GLSL}${FOG_GLSL}${SURFACE_GLSL}
+        /** How open a place is to the sky, from 0 in a deep gap to 1. */
+        float gOpen=1.;
+        /** How brightly a place shines by itself. It travels in the picture's alpha, above 1, and is what the bloom grows from. */
+        float gShine=0.;
+        /** Tilts a normal (in view space) by the slope read from a texture. */
+        vec3 tilted(vec3 n, vec2 at, vec2 b){
+          vec3 q0=dFdx(-vViewPosition), q1=dFdy(-vViewPosition); vec2 s0=dFdx(at), s1=dFdy(at);
+          vec3 a=cross(q1,n), c=cross(n,q0); vec3 t=a*s0.x+c*s1.x, u=a*s0.y+c*s1.y;
+          float big=max(dot(t,t),dot(u,u)); return big<=0.?n:normalize(n+(t*b.x+u*b.y)*inversesqrt(big)*(gl_FrontFacing?1.:-1.));
+        }
         ${patch.fragmentPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${patch.color ?? ''}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${patch.surface ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${patch.normal ?? ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${patch.emissive ?? ''}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${patch.physical ?? ''}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${patch.lit ?? ''}`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${patch.final ?? ''}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.indirectDiffuse*=gOpen; reflectedLight.indirectSpecular*=gOpen; reflectedLight.directDiffuse*=mix(1.,gOpen,.4);
+        ${patch.lit ?? ''}`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        gShine=dot(totalEmissiveRadiance,vec3(.2126,.7152,.0722)); ${patch.final ?? ''}
+        #ifdef OPAQUE
+          gl_FragColor.a=1.+clamp(gShine*exp(-length(vWorld-cameraPosition)*uAir.z*.8),0.,40.);
+        #endif`)
       .replace('#include <fog_fragment>', `${fog ? 'gl_FragColor.rgb=aerial(gl_FragColor.rgb,vWorld);' : ''}
         // One broken pixel would spread over the whole picture with the glow
         if(any(isnan(gl_FragColor))||any(isinf(gl_FragColor))) gl_FragColor=vec4(0.,0.,0.,1.);`);

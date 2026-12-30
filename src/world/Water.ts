@@ -1,6 +1,5 @@
 import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { lit } from '../render/shared';
-import { surfaces } from '../render/textures';
 import { SEA_LEVEL } from './Land';
 
 /** The sea. */
@@ -10,8 +9,7 @@ export class Water {
   constructor() {
     const material = lit(new MeshStandardMaterial({ color: 0x0a2a33, roughness: 0.12, metalness: 0 }), {
       key: 'water',
-      uniforms: { tMacro: { value: surfaces.macro } },
-      fragmentPars: `uniform sampler2D tMacro; vec2 gWave;
+      fragmentPars: `vec2 gWave;
         float swell(vec2 p){ return texture2D(tMacro,p/256.+uTime*.0021).r+texture2D(tMacro,p.yx/128.-uTime*.0032).g*.6+texture2D(tMacro,p/32.+vec2(uTime*.013,-uTime*.009)).b*.34; }`,
       color: /* glsl */`
       {

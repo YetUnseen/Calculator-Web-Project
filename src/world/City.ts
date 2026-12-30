@@ -1,7 +1,6 @@
 import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material } from 'three';
 import { Builder } from '../render/Builder';
 import { lit } from '../render/shared';
-import { surfaces } from '../render/textures';
 import type { City } from '../sim/route';
 import type { FixedPlant } from './Forest';
 import { OPPOSING_OUTER, type Strand } from './RoadNetwork';
@@ -56,8 +55,7 @@ const THEMES: Record<City['theme'], Theme> = {
 
 const FACADE = /* glsl */`
 varying vec3 vAt, vFace, vEye; varying vec4 vWall; varying vec3 vSize; varying vec3 vPaint;
-uniform sampler2D tConcrete, tMacro;
-vec3 gGlow; float gRough, gMetal; vec2 gTilt;
+vec3 gGlow; float gRough, gMetal; vec2 gTilt, gBump, gAt;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 // What can be seen through a window: a plain room, a little different each time
@@ -77,7 +75,6 @@ vec3 room(vec2 inPane, vec3 eye, float depth, vec2 size, float id, float lamp){
 export function facadeMaterial() {
   return lit(new MeshStandardMaterial({ roughness: 0.8, metalness: 0 }), {
     key: 'facade',
-    uniforms: { tConcrete: { value: surfaces.concrete }, tMacro: { value: surfaces.macro } },
     vertexPars: `attribute vec4 aWall; attribute vec3 aPaint; varying vec3 vAt, vFace, vEye; varying vec4 vWall; varying vec3 vSize; varying vec3 vPaint;`,
     vertex: /* glsl */`
       {
@@ -90,12 +87,12 @@ export function facadeMaterial() {
     fragmentPars: FACADE,
     color: /* glsl */`
     {
-      gGlow=vec3(0.); gMetal=0.; gTilt=vec2(0.);
+      gGlow=vec3(0.); gMetal=0.; gTilt=vec2(0.); gBump=vec2(0.); gAt=vAt.xy;
       float kind=vWall.x, seed=vWall.y, busy=vWall.z, base=vWall.w; float dist=length(vWorld-cameraPosition);
       vec3 paint=vPaint;
       if(vFace.y>.5||kind>5.5){
-        vec4 k=texture2D(tConcrete,(vFace.y>.5?vAt.xz:vAt.xy+vAt.z)/6.);
-        diffuseColor.rgb=(kind>5.5?paint:vec3(.2,.2,.205))*(.55+.7*k.b); gRough=.9;
+        gAt=(vFace.y>.5?vAt.xz:vAt.xy+vAt.z)/3.; vec4 k=relief(CONCRETE,gAt); vec3 kf=finish(CONCRETE,gAt).xyz; gBump=slope(k); gOpen=kf.x;
+        diffuseColor.rgb=(kind>5.5?paint:vec3(.2,.2,.205))*(.55+.7*k.b); gRough=kf.y;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.86,.92),uSnow*step(.5,vFace.y)*.95);
       } else {
         bool side=abs(vFace.x)>.5;
@@ -123,16 +120,14 @@ export function facadeMaterial() {
         float pane=mix(in0.x*in0.y,span.x*span.y,blur);
         float cellId=h21(id+seed*91.7);
         vec4 m=texture2D(tMacro,vec2(u,v)/vec2(24.,48.)+seed);
-        vec4 k=texture2D(tConcrete,vec2(u,v)/5.);
-        vec3 wall=paint*(.5+k.b*.75)*(.72+.5*m.r);
-        gRough=.86;
-        if(kind>1.5&&kind<2.5){ // bricks
-          vec2 b=vec2(u/.25,v/.08); b.x+=.5*mod(floor(b.y),2.); vec2 g=fract(b);
-          float near=smoothstep(26.,6.,dist); float mortar=max(step(g.x,.05),step(g.y,.13))*near;
-          wall=mix(wall*mix(1.,.72+.56*h21(floor(b)),near),vec3(.33,.31,.29),mortar*.7);
-        } else if(kind>3.5&&kind<4.5){ // boards
-          float b=u/.19; float near=smoothstep(40.,10.,dist); wall*=mix(1.,.74+.45*h11(floor(b)),near)*(1.-.5*near*step(fract(b),.08)); gRough=.75;
-        } else if(kind<.5){ wall=paint*.55; gRough=.35; gMetal=.4; }
+        // What the wall is made of
+        bool bricks=kind>1.5&&kind<2.5, boards=kind>3.5&&kind<4.5, stucco=kind>4.5; float near=smoothstep(95.,18.,dist);
+        gAt=vec2(u,v)/(bricks||boards?2.:stucco?2.6:3.); float made=bricks?BRICK:boards?WOOD:stucco?PLASTER:CONCRETE;
+        vec4 k=relief(made,gAt); vec3 kf=finish(made,gAt).xyz;
+        vec3 wall=paint*(.5+k.b*.75)*(.72+.5*m.r); gRough=kf.y;
+        if(bricks) wall=mix(vec3(.36,.34,.31)*(.4+k.b),paint*(.35+1.3*k.b)*(.72+.5*m.r),kf.z);
+        else if(boards) wall=paint*(.25+1.6*k.b)*(.72+.5*m.r);
+        else if(kind<.5){ wall=paint*.55; gRough=.35; gMetal=.4; }
         if(street) wall=mix(vec3(.12,.12,.125),paint*.7,step(.8,f.y));
         // Sills, ledges and shade under each floor
         if(!street&&kind>.5){
@@ -154,6 +149,7 @@ export function facadeMaterial() {
         if(street) gGlow+=warm*smoothstep(.03,0.,abs(f.y-.79))*uNight*1.6;
         float frame=(1.-smoothstep(0.,.02,min(min(f.x-open.x,open.z-f.x)*bay.x,min(f.y-open.y,open.w-f.y)*bay.y)-.06))*pane*(1.-blur);
         vec3 glassy=mix(inside*.55*(1.-uNight),kind<.5?paint*.16:vec3(.02,.026,.03),kind<.5?.72:.45);
+        gBump=slope(k)*(1.-pane)*near*(kind<.5||street?.3:1.); gOpen=mix(1.,kf.x,(1.-pane)*near);
         diffuseColor.rgb=mix(wall,mix(glassy,vec3(.05),frame),pane);
         gRough=mix(gRough,mix(.07,.4,frame),pane); gMetal=mix(gMetal,0.,pane);
         gTilt=(vec2(h11(cellId*7.),h11(cellId*13.))-.5)*.035*pane*(1.-frame);
@@ -162,7 +158,7 @@ export function facadeMaterial() {
       }
     }`,
     surface: 'roughnessFactor=gRough; metalnessFactor=gMetal;',
-    normal: 'normal=normalize(normal+vec3(gTilt,0.));',
+    normal: 'normal=normalize(tilted(normal,gAt,gBump)+vec3(gTilt,0.));',
     emissive: 'totalEmissiveRadiance+=gGlow;'
   });
 }

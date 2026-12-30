@@ -7,7 +7,9 @@ import {
   Vector4, WebGLRenderTarget, type Texture, type WebGLRenderer
 } from 'three';
 import { N8AOPostPass } from 'n8ao';
+import type { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import type { Look } from '../world/looks';
+import { AirEffect } from './Air';
 import { shared } from './shared';
 import type { Tier } from './quality';
 
@@ -81,12 +83,12 @@ class SpeedBlurEffect extends Effect {
         float size=length(move*vec2(aspect,1.)); move*=min(1.,.05/max(size,1e-5));
         if(size<.0008){ outputColor=inputColor; return; }
         float jitter=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5;
-        vec3 sum=vec3(0.); float weight=0.;
+        vec4 sum=vec4(0.); float weight=0.;
         for(int i=0;i<9;i++){
           float t=(float(i)+jitter)/8.-.5; vec2 at=uv+move*t;
-          float w=1.; sum+=min(texture2D(inputBuffer,at).rgb,vec3(24.))*w; weight+=w;
+          float w=1.; sum+=min(texture2D(inputBuffer,at),vec4(24.,24.,24.,41.))*w; weight+=w;
         }
-        outputColor=vec4(sum/weight,inputColor.a);
+        outputColor=sum/weight;
       }`, {
       blendFunction: BlendFunction.SRC,
       attributes: EffectAttribute.DEPTH | EffectAttribute.CONVOLUTION,
@@ -144,21 +146,36 @@ class GradeEffect extends Effect {
   }
 }
 
+/**
+ * What the bloom grows from. Lamps, screens, neon and the sun write how brightly they shine into the picture's alpha,
+ * so they glow in proportion, while a white car in the sun does not. Only blinding reflections add a little.
+ */
+const SHINING = /* glsl */`
+uniform mediump sampler2D inputBuffer; varying vec2 vUv;
+void main(){
+  vec4 c=texture2D(inputBuffer,vUv); float l=max(dot(c.rgb,vec3(.2126,.7152,.0722)),1e-4);
+  float own=max(c.a-1.,0.); float share=clamp(own/l,0.,1.)*smoothstep(.12,.7,own);
+  float glint=smoothstep(3.,9.,l)*.4;
+  gl_FragColor=vec4(min(c.rgb,vec3(30.))*max(share,glint),1.);
+}`;
+
 /** Everything that happens to the picture between drawing the scene and showing it. */
 export class Post {
   readonly grade = new GradeEffect();
   private composer: EffectComposer;
   private renderPass: RenderPass;
-  private bloom: BloomEffect | null = null;
+  private bloom: BloomEffect;
   private blur: SpeedBlurEffect | null = null;
   private keep: KeepFramePass | null = null;
   private occlusion: N8AOPostPass | null = null;
+  /** Light in the air. */
+  air: AirEffect;
   private readonly matrix = new Matrix4();
   private readonly world = new Vector3();
   private fresh = true;
   private bloomLevel = 0.5;
 
-  constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera) {}
+  constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: SunLight | null) {}
 
   /** Puts the passes together for a quality level. */
   rebuild(tier: Tier, width: number, height: number) {
@@ -170,7 +187,6 @@ export class Post {
     this.keep = null;
     this.occlusion = null;
     this.blur = null;
-    this.bloom = null;
     if (tier.roadReflections) {
       this.keep = new KeepFramePass(camera);
       composer.addPass(this.keep);
@@ -188,14 +204,16 @@ export class Post {
       this.blur = new SpeedBlurEffect();
       composer.addPass(new EffectPass(camera, this.blur));
     }
-    const effects: Effect[] = [];
-    if (tier.bloom) {
-      this.bloom = new BloomEffect({
-        blendFunction: BlendFunction.ADD, mipmapBlur: true, luminanceThreshold: 1.05, luminanceSmoothing: 0.4,
-        intensity: this.bloomLevel, radius: 0.72, kernelSize: KernelSize.MEDIUM
-      });
-      effects.push(this.bloom);
-    }
+    const effects: Effect[] = [this.air = new AirEffect(tier.air)];
+    this.air.camera = camera;
+    this.air.sun = this.sun;
+    this.bloom = new BloomEffect({
+      blendFunction: BlendFunction.ADD, mipmapBlur: true, levels: tier.bloomLevels,
+      intensity: this.bloomLevel, radius: 0.74, kernelSize: KernelSize.MEDIUM
+    });
+    this.bloom.luminanceMaterial.fragmentShader = SHINING;
+    this.bloom.luminancePass.resolution.scale = 0.5;
+    effects.push(this.bloom);
     effects.push(this.grade);
     composer.addPass(new EffectPass(camera, ...effects));
     if (tier.antialias === 'smaa') composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
@@ -210,14 +228,18 @@ export class Post {
 
   setLook(look: Look) {
     this.grade.setLook(look);
+    this.air.setLook(look);
     this.bloomLevel = look.bloom;
-    if (this.bloom) this.bloom.intensity = look.bloom;
+    this.bloom.intensity = look.bloom;
   }
 
   /** Draws another scene from now on. */
-  show(scene: Scene, camera: PerspectiveCamera) {
+  show(scene: Scene, camera: PerspectiveCamera, sun: SunLight | null) {
     this.scene = scene;
     this.camera = camera;
+    this.sun = this.air.sun = sun;
+    this.air.camera = camera;
+    this.air.carCount = 0;
     this.composer.setMainScene(scene);
     this.composer.setMainCamera(camera as Camera as never);
     if (this.occlusion) {

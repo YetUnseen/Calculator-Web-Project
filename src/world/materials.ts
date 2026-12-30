@@ -1,33 +1,41 @@
 import { DoubleSide, MeshStandardMaterial, type Side } from 'three';
-import { lit, shared } from '../render/shared';
-import { surfaces } from '../render/textures';
-import { GROUND_PARS, groundUniforms } from './Terrain';
+import { lit } from '../render/shared';
 import { LAMP_SPACING } from './RoadNetwork';
 
 /** For everything made with `Builder`: colour, roughness, metal and glow come from the vertices. */
 export function propMaterial(side?: Side, key = 'prop') {
   return lit(new MeshStandardMaterial({ vertexColors: true, ...(side === undefined ? {} : { side }) }), {
     key,
-    uniforms: { tConcrete: { value: surfaces.concrete }, tMacro: { value: surfaces.macro } },
     vertexPars: 'attribute vec4 aSurface; varying vec4 vSurface; varying vec3 vUp;',
     vertex: `vSurface=aSurface; vUp=normal;
       #ifdef USE_INSTANCING
         vUp=mat3(instanceMatrix)*vUp;
       #endif`,
-    fragmentPars: 'uniform sampler2D tConcrete, tMacro; varying vec4 vSurface; varying vec3 vUp;',
+    fragmentPars: 'varying vec4 vSurface; varying vec3 vUp; vec2 gBump, gAt; float gRough, gMetal;',
     color: /* glsl */`
     {
       vec3 P=vWorld+uOrigin; vec3 up=normalize(vUp);
+      vec2 q=abs(up.y)>.7?P.xz:abs(up.x)>abs(up.z)?P.zy:P.xy; float near=smoothstep(70.,12.,length(vWorld-cameraPosition));
+      gRough=vSurface.x; gMetal=vSurface.y; gBump=vec2(0.); gAt=q;
       if(vSurface.w>0.){
-        vec2 q=abs(up.y)>.7?P.xz:abs(up.x)>abs(up.z)?P.zy:P.xy;
-        vec4 k=texture2D(tConcrete,q/4.), m=texture2D(tMacro,q/vec2(32.,16.));
-        float grain=mod(vSurface.w,2.);
-        diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),min(grain,1.));
+        gAt=q/2.4; vec4 k=relief(CONCRETE,gAt), m=texture2D(tMacro,q/vec2(32.,16.)); vec3 kf=finish(CONCRETE,gAt).xyz;
+        float grain=min(mod(vSurface.w,2.),1.);
+        diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),grain);
+        gBump=slope(k)*grain*near*1.1; gRough=mix(gRough,gRough*(kf.y/.84),grain); gOpen=mix(1.,kf.x,grain*near);
+      } else if(vSurface.y>.35&&vSurface.z==0.){
+        // Galvanised steel: posts, rails, gantries
+        gAt=q/1.3; vec4 k=relief(STEEL,gAt); vec3 kf=finish(STEEL,gAt).xyz;
+        diffuseColor.rgb*=.5+k.z*.9; diffuseColor.rgb=mix(vec3(.17,.075,.035)*(.6+k.z),diffuseColor.rgb,kf.z);
+        gRough=mix(.85,clamp(gRough*kf.y*2.,.12,1.),kf.z); gMetal*=kf.z; gBump=slope(k)*near; gOpen=kf.x;
+      } else if(vSurface.z==0.){
+        // Painted things are never perfectly flat
+        gAt=q/1.7; vec4 k=relief(PLASTER,gAt); diffuseColor.rgb*=.9+.16*k.z; gRough=clamp(gRough*(.82+.3*k.z),.05,1.); gBump=slope(k)*.16*near;
       }
       float snow=uSnow*smoothstep(.45,.8,up.y)*step(vSurface.z,.01);
       diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.25*uWet*step(.01,vSurface.w)),vec3(.82,.86,.92),snow*.9);
     }`,
-    surface: 'roughnessFactor=mix(vSurface.x,vSurface.x*.45,uWet*step(vSurface.z,.01)); metalnessFactor=vSurface.y;',
+    surface: 'roughnessFactor=mix(gRough,gRough*.45,uWet*step(vSurface.z,.01)); metalnessFactor=gMetal;',
+    normal: 'normal=tilted(normal,gAt,gBump);',
     emissive: 'totalEmissiveRadiance+=vColor.rgb*(vSurface.z>0.?vSurface.z:-vSurface.z*uNight);',
     lit: `if(vSurface.w>1.9){ // inside a tunnel
       reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*.03+diffuseColor.rgb*vec3(1.,.8,.55)*(.16+.1*max(-normalize(vUp).y,0.)); reflectedLight.indirectSpecular*=.12; }`
@@ -72,14 +80,9 @@ vec4 mirrored(vec3 from, vec3 dir){
 export function roadMaterial() {
   return lit(new MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), {
     key: 'road',
-    uniforms: {
-      tAsphalt: { value: surfaces.asphalt }, tMacro: { value: surfaces.macro }, tRipples: { value: surfaces.ripples },
-      tConcrete: { value: surfaces.concrete }
-    },
     vertexPars: 'attribute vec4 aRoad; attribute vec4 aLines; varying vec4 vRoad; varying vec4 vLines; varying vec3 vAlong;attribute vec3 aAlong;',
     vertex: 'vRoad=aRoad; vLines=aLines; vAlong=aAlong;',
     fragmentPars: /* glsl */`
-      uniform sampler2D tAsphalt, tMacro, tRipples, tConcrete;
       varying vec4 vRoad, vLines; varying vec3 vAlong;
       vec2 gBump; float gRough, gPuddle, gPool, gDeep;
       ${LAMP_POOL}${ROAD_REFLECTION}
@@ -91,7 +94,7 @@ export function roadMaterial() {
       float lineL=vLines.x, lineR=vLines.y, extra=vLines.z, kind=vLines.w;
       float dist=length(vWorld-cameraPosition); float fine=smoothstep(60.,6.,dist);
       vec2 q=vec2(d,s);
-      vec4 a=texture2D(tAsphalt,q/1.44), a2=texture2D(tAsphalt,q/vec2(9.,18.)+.31);
+      vec4 a=relief(ASPHALT,q/1.44); vec3 af=finish(ASPHALT,q/1.44).xyz;
       vec4 m=texture2D(tMacro,q/vec2(36.,72.)), m2=texture2D(tMacro,q/vec2(7.2,144.)+.4);
       vec3 P=vWorld+uOrigin; vec4 mw=texture2D(tMacro,P.xz/256.);
       float tone=mix(.5,a.b,.35+.65*fine);
@@ -110,7 +113,7 @@ export function roadMaterial() {
       c*=1.-.24*patchy;
       float crack=smoothstep(.028,.0,abs(m2.b-.52)*fwidth(1.)+abs(texture2D(tMacro,q/vec2(5.,16.)).b-.5))*smoothstep(.55,.7,m.g);
       c*=1.-(seam+crack*.6)*fine*.7;
-      gRough=.9-.05*tracks+(a.a-.5)*.1; gBump=(a.xy*2.-1.)*(.12+.88*fine)*.42;
+      gRough=mix(.89,af.y,fine)-.07*tracks-.1*oil; gBump=slope(a)*(.12+.88*fine)*.5; gOpen=mix(1.,af.x,fine);
 
       // Paint
       float white=0., yellow=0.;
@@ -177,4 +180,3 @@ export function roadMaterial() {
 
 /** The strips of ground beside the road. They match the open ground they run into. */
 export { groundMaterial } from './Terrain';
-export { GROUND_PARS, groundUniforms, shared };

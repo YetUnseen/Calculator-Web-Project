@@ -23,10 +23,9 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     vertex: 'vSurface=aSurface; vP=position; vN=normal;',
     fragmentPars: /* glsl */`
       varying vec4 vSurface; varying vec3 vP, vN; uniform vec3 uSunIn, uAmbient; uniform vec4 uHouse, uHouse2;
-      vec2 gGrain; float gR, gM;
+      vec2 gGrain, gBump, gAt; float gR, gM;
       float h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y); }
-      vec2 c2(vec2 p){ vec2 i=floor(p), f=fract(p); float a=9., b=9.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=vec2(x,y); vec2 r=o+vec2(h2(i+o),h2(i+o+7.7))-f; float d=dot(r,r); if(d<a){ b=a; a=d; } else b=min(b,d); } return sqrt(vec2(a,b)); }
       /** Whether the sun reaches a place through one of the windows. */
       float sunlit(vec3 p){
         vec3 d=uSunIn; if(d.y<-.02) return 0.;
@@ -42,12 +41,11 @@ export function cabinMaterial(uniforms: CabinUniforms) {
       }`,
     color: /* glsl */`
     {
-      vec3 up=abs(vN); vec2 q=up.y>.6?vP.xz:up.x>.6?vP.zy:vP.xy; float stuff=vSurface.w; gGrain=vec2(0.); gR=vSurface.x; gM=vSurface.y;
+      vec3 up=abs(vN); vec2 q=up.y>.6?vP.xz:up.x>.6?vP.zy:vP.xy; float stuff=vSurface.w; gGrain=vec2(0.); gBump=vec2(0.); gAt=q; gR=vSurface.x; gM=vSurface.y;
       if(stuff<2.5||(stuff>3.5&&stuff<4.5)) diffuseColor.rgb*=2.6; float dist=length(vWorld-cameraPosition); float fine=smoothstep(1.6,.5,dist);
       if(stuff>.5&&stuff<2.5){
-        float size=stuff<1.5?420.:300.; vec2 c=c2(q*size); float edge=smoothstep(.0,.35,c.y-c.x);
-        diffuseColor.rgb*=mix(1.,.86+.2*edge,fine); gGrain=(vec2(n2(q*size),n2(q*size+31.))-.5)*.5*fine; gR+=(1.-edge)*.12*fine;
-        diffuseColor.rgb*=.9+.2*n2(q*9.);
+        gAt=q*(stuff<1.5?11.:7.5); vec4 k=relief(LEATHER,gAt); vec3 kf=finish(LEATHER,gAt).xyz;
+        diffuseColor.rgb*=mix(.92,.55+.72*k.z,fine)*(.9+.2*n2(q*9.)); gBump=slope(k)*fine*(stuff<1.5?.55:.8); gR=mix(gR,gR*(.55+.8*kf.y),fine); gOpen=mix(1.,kf.x,fine);
       } else if(stuff>2.5&&stuff<3.5){
         vec2 w=q*230.; float a=mod(floor(w.x)+floor(w.y),4.); vec2 f=fract(w); bool over=mod(floor(w.x)-floor(w.y),4.)<2.;
         float shine=over?abs(f.x-.5):abs(f.y-.5); diffuseColor.rgb=mix(vec3(.012),vec3(.05),1.-shine*1.6)*(over?1.25:.8); gGrain=over?vec2((f.x-.5)*.7,0.):vec2(0.,(f.y-.5)*.7); gGrain*=fine; gR=.2; gM=.2; a*=0.;
@@ -55,10 +53,10 @@ export function cabinMaterial(uniforms: CabinUniforms) {
         float n=n2(q*900.)*.5+n2(q*330.)*.3+n2(q*14.)*.4; diffuseColor.rgb*=.78+.36*n; gR=.97;
       } else if(stuff>4.5&&stuff<5.5){
         float n=n2(vec2(q.x*6.,q.y*150.)+n2(q*8.)*5.); float ring=.5+.5*sin((q.y+n2(q*vec2(3.,18.))*.05)*330.); diffuseColor.rgb=mix(vec3(.1,.035,.012),vec3(.3,.13,.045),n*.5+ring*.4); gR=.16;
-      } else if(stuff>5.5){ float n=n2(vec2(q.x*14.,q.y*1900.)); diffuseColor.rgb*=.75+.45*n; gGrain=vec2(0.,(n-.5)*.35)*fine; }
+      } else if(stuff>5.5){ float n=n2(vec2(q.x*14.,q.y*1900.)); diffuseColor.rgb*=.75+.45*n; gGrain=vec2(0.,(n-.5)*.35)*fine; gAt=q*4.; gR*=.7+.6*relief(STEEL,gAt).z; }
     }`,
     surface: 'roughnessFactor=clamp(gR,.04,1.); metalnessFactor=gM;',
-    normal: '{ vec3 t=normalize(cross(normal,vec3(.31,.9,.29))); normal=normalize(normal+t*gGrain.x+cross(normal,t)*gGrain.y); }',
+    normal: '{ normal=tilted(normal,gAt,gBump); vec3 t=normalize(cross(normal,vec3(.31,.9,.29))); normal=normalize(normal+t*gGrain.x+cross(normal,t)*gGrain.y); }',
     emissive: 'totalEmissiveRadiance+=vSurface.z>0.?vColor.rgb*vSurface.z:uAmbient*(-vSurface.z*(.05+uNight));',
     lit: /* glsl */`
     {

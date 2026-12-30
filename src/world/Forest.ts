@@ -55,14 +55,19 @@ function plantMaterial(sheet: Texture, fade: { value: number }) {
       #else
         vRound=normal; sway(transformed,vec3(0.));
       #endif`,
-    fragmentPars: `varying float vLeaf; varying vec3 vRound; uniform float uFade; ${DITHER}`,
+    fragmentPars: `varying float vLeaf; varying vec3 vRound; uniform float uFade; vec2 gBump, gAt; float gBark; ${DITHER}`,
     color: /* glsl */`
-      if(vLeaf<.5) diffuseColor.a=1.; 
+      gBump=vec2(0.); gBark=0.; vec3 P=vWorld+uOrigin; gAt=vec2((P.x+P.z)*.9,P.y*.55);
+      if(vLeaf<.5){
+        diffuseColor.a=1.; vec4 k=relief(BARK,gAt); vec3 kf=finish(BARK,gAt).xyz; gBark=kf.y;
+        diffuseColor.rgb*=.4+1.1*k.z; gBump=slope(k)*smoothstep(60.,10.,length(vWorld-cameraPosition)); gOpen=kf.x;
+      }
       else diffuseColor.rgb*=1.15;
       if(speckle()<smoothstep(uFade-14.,uFade,distance(vWorld,cameraPosition))) discard;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*smoothstep(-.1,.7,normalize(vRound).y)*.82);
       diffuseColor.rgb*=1.-.2*uWet;`,
-    normal: 'if(vLeaf>.5) normal=normalize((viewMatrix*vec4(normalize(vRound),0.)).xyz);',
+    surface: 'if(gBark>0.) roughnessFactor=gBark;',
+    normal: 'normal=tilted(normal,gAt,gBump); if(vLeaf>.5) normal=normalize((viewMatrix*vec4(normalize(vRound),0.)).xyz);',
     lit: /* glsl */`
     #if NUM_SUN_LIGHTS > 0
       if(vLeaf>.5){

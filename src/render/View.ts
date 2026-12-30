@@ -18,7 +18,7 @@ import { Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
 import { Post } from './Post';
 import { Precipitation } from './Precipitation';
-import { guessTier, Quality, type TierName } from './quality';
+import { guessTier, isPhone, Quality, type TierName } from './quality';
 import { shared } from './shared';
 import { GARAGE_LOOK, Showroom, type FreeArea } from './Showroom';
 import { SkidMarks } from './SkidMarks';
@@ -75,7 +75,7 @@ export class View {
     renderer.shadowMap.type = PCFShadowMap;
     renderer.toneMapping = NoToneMapping;
     renderer.outputColorSpace = SRGBColorSpace;
-    this.quality = new Quality(qualityMode, guessTier(renderer.getContext() as WebGL2RenderingContext));
+    this.quality = new Quality(qualityMode, guessTier(renderer.getContext() as WebGL2RenderingContext), isPhone());
 
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
@@ -115,11 +115,14 @@ export class View {
     scene.add(this.particles.mesh, this.skids.mesh, this.rain.mesh);
     this.showroom = new Showroom(renderer);
     yield;
-    this.post = new Post(renderer, scene, this.camera);
+    this.post = new Post(renderer, scene, this.camera, this.world.sun);
     this.applyTier();
     quality.onChange = () => {
       this.world.setTier(quality.tier);
       this.applyTier();
+    };
+    quality.onSharpness = () => {
+      if (this.width) this.resize(this.width, this.height, this.lift);
     };
     yield;
   }
@@ -135,11 +138,13 @@ export class View {
   }
 
   private pixelRatio() {
-    const { pixelRatio } = this.quality.tier;
+    const { quality } = this;
     const screen = window.devicePixelRatio || 1;
+    // A phone's points are small and held close, so it needs more pixels for each of them
+    const pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
     // The garage is a small room, so even the lowest quality can afford to show the car sharply
     if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, 1.5));
-    return pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio);
+    return (pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio)) * quality.sharpness;
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
@@ -203,12 +208,12 @@ export class View {
     const { post, showroom } = this;
     if (open) {
       showroom.enter();
-      post.show(showroom.scene, showroom.camera);
+      post.show(showroom.scene, showroom.camera, null);
       post.setLook(GARAGE_LOOK);
     } else {
       showroom.leave();
       post.grade.set('uFade', 0);
-      post.show(this.scene, this.camera);
+      post.show(this.scene, this.camera, this.world.sun);
       post.setLook(this.world.look);
       this.snap = true;
     }
@@ -361,6 +366,19 @@ export class View {
     uBeamHigh.value = drive.beamMode === 'long' ? 1 : 0;
   }
 
+  /** Tells the air which other cars shine their headlights into it. */
+  private lightAir() {
+    const { air } = this.post;
+    let count = 0;
+    for (const { matrix, body, on } of this.traffic!.lit) {
+      if (count >= air.carLimit) break;
+      P.set(0, body.shape.headAt * body.height, body.z0).applyMatrix4(matrix);
+      air.cars[count].set(P.x, P.y, P.z, on * 0.28);
+      air.carsAhead[count++].setFromMatrixColumn(matrix, 2).negate();
+    }
+    air.carCount = count;
+  }
+
   /**
    * Draws one frame.
    * @param dt seconds since the last frame, 0 while paused
@@ -395,7 +413,8 @@ export class View {
     car.cabin.visible = inside;
     if (car.cockpit) car.cockpit.group.visible = inside;
     car.shine(glow, camera.position, night, inside);
-    this.aimBeams(Math.max(weather.headlightStrength * 0.35, night));
+    // A flash has to be seen in broad daylight too
+    this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
     if (this.flash.time > 0) {
       this.flash.at.sub(world.shift);
@@ -421,6 +440,7 @@ export class View {
     if (inside || this.mirrorRect) this.mirrors.update(car, inside, tier.mirrorEvery);
     shared.uReflect.value = tier.roadReflections && weather.wetRoad ? 1 : 0;
 
+    this.lightAir();
     this.post.setSharpBoxes(1 + traffic.near.length, (i, toLocal, half) => {
       const matrix = i ? traffic.near[i - 1].matrix : car.body;
       const { width, height, z0, z1 } = i ? traffic.near[i - 1].body : car.shape;

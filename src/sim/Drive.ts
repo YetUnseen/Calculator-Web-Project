@@ -14,7 +14,12 @@ import { SpeedAssist, type AssistReason } from './SpeedAssist';
 
 const BLINKS_PER_SECOND = 2.7;
 const CLEAN_START_METERS = 3000;
-const LIGHT_FLASH_SECONDS = 0.4;
+/** The shortest flash that can still be seen on a slow screen. */
+const LIGHT_FLASH_SECONDS = 0.07;
+/** Tapping again while the lights are still on turns them off for this long, so every tap shows. */
+const LIGHT_GAP_SECONDS = 0.035;
+/** How long other drivers take a flash into account. */
+const FLASH_NOTICED_SECONDS = 0.4;
 const FINE_SHOWN_SECONDS = 3.2;
 const RADAR_TOLERANCE_KMH = 5;
 const NO_BLIND_SPOT = Object.freeze({ left: false, right: false, leftClose: false, rightClose: false });
@@ -61,6 +66,8 @@ export class Drive {
   _blindSpotPause: number;
   blindSpot: Readonly<BlindSpot>;
   _flashTime: number;
+  _flashGap: number;
+  _flashNoticed: number;
   _flashHeld: boolean;
   beamMode: BeamMode;
   nightBeams: 'short' | 'long';
@@ -123,6 +130,8 @@ export class Drive {
     this.beamMode = 'off';
     this._flashHeld = false;
     this._flashTime = 0;
+    this._flashGap = 0;
+    this._flashNoticed = 0;
 
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
@@ -181,6 +190,8 @@ export class Drive {
     Object.assign(this.input, { throttle: 0, brake: 0, steer: 0, clutch: false, horn: false });
     this._flashHeld = false;
     this._flashTime = 0;
+    this._flashGap = 0;
+    this._flashNoticed = 0;
   }
 
   /** Returns false when the gearbox shifts by itself. */
@@ -211,11 +222,13 @@ export class Drive {
     if (this.weather.isNight) {
       this.nightBeams = this.nightBeams === 'short' ? 'long' : 'short';
     } else {
+      if (this.beamMode === 'long') this._flashGap = LIGHT_GAP_SECONDS;
       this._flashHeld = true;
-      this._flashTime = LIGHT_FLASH_SECONDS;
+      this._flashTime = LIGHT_FLASH_SECONDS + this._flashGap;
+      this._flashNoticed = FLASH_NOTICED_SECONDS;
     }
     this._updateBeams();
-    this._emit('headlights', { long: this.beamMode === 'long', isNight: this.weather.isNight });
+    this._emit('headlights', { long: !this.weather.isNight || this.beamMode === 'long', isNight: this.weather.isNight });
   }
 
   releaseHeadlights() {
@@ -232,7 +245,7 @@ export class Drive {
   _updateBeams() {
     if (this.player.crashed) this.beamMode = 'off';
     else if (this.weather.isNight) this.beamMode = this.nightBeams;
-    else this.beamMode = this._flashHeld || this._flashTime > 0 ? 'long' : 'off';
+    else this.beamMode = this._flashGap <= 0 && (this._flashHeld || this._flashTime > 0) ? 'long' : 'off';
   }
 
   _updateSignal(dt: number) {
@@ -259,6 +272,8 @@ export class Drive {
   step(dt: number) {
     const { player, traffic, economy, assist, input, weather } = this;
     this._flashTime = Math.max(0, this._flashTime - dt);
+    this._flashGap = Math.max(0, this._flashGap - dt);
+    this._flashNoticed = Math.max(0, this._flashNoticed - dt);
     this._updateBeams();
     if (!this._cleanStart && player.distanceMeters >= CLEAN_START_METERS) {
       this._cleanStart = true;
@@ -284,7 +299,7 @@ export class Drive {
     stepInput.limiterTargetMs = assist.limiterMs;
     const signals = this._signals;
     signals.horn = input.horn;
-    signals.highBeams = this.beamMode === 'long';
+    signals.highBeams = this.beamMode === 'long' || (this._flashNoticed > 0 && !this.player.crashed);
     signals.signal = this.signal;
 
     const startS = player.s;

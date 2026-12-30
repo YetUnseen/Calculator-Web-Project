@@ -41,9 +41,9 @@ export class Glares {
           float r=length(vUv); if(r>1.) discard;
           float a=atan(vUv.y,vUv.x+1e-5); float rays=.75+.25*pow(abs(cos(a*3.+.4)),8.);
           float g=exp(-r*r*26.)+.16*exp(-r*r*5.5)*rays+.05*(1.-r); g*=smoothstep(1.,.6,r);
-          gl_FragColor=vec4(vC*g,1.); ${SAFE_GLSL}
+          gl_FragColor=vec4(vC*g,dot(vC,vec3(.2126,.7152,.0722))*g); ${SAFE_GLSL} // the alpha is what the bloom grows from
         }`,
-      blending: AdditiveBlending, transparent: true, depthWrite: false
+      blending: AdditiveBlending, premultipliedAlpha: true, transparent: true, depthWrite: false
     });
     this.mesh = new Mesh(this.geometry, material);
     this.mesh.frustumCulled = false;
@@ -113,14 +113,14 @@ export class GroundPatches {
             g=exp(-x*x*2.2)*smoothstep(0.,.12,t)*pow(max(1.-t,0.),1.6)*2.2;
             float o=(abs(vUv.x)-.2)/.16; float split=exp(-o*o)*smoothstep(.35,.0,t); g*=mix(1.,split+.35,smoothstep(.35,.0,t));
           } else { vec2 q=vUv; float r=dot(q,q); g=exp(-r*3.4)*smoothstep(1.,.55,r); }
-          float d=length(vWorld-cameraPosition); gl_FragColor=vec4(vC.rgb*g*exp(-d*uAir.z*.7),1.); ${SAFE_GLSL}
+          float d=length(vWorld-cameraPosition); gl_FragColor=vec4(vC.rgb*g*exp(-d*uAir.z*.7),0.); ${SAFE_GLSL}
         }` : /* glsl */`
         varying vec2 vUv; varying vec4 vC; varying vec3 vWorld;
         void main(){
           vec2 q=abs(vUv); q=max(q-vec2(.5,.72),0.)/vec2(.5,.28); float r=length(q);
           gl_FragColor=vec4(vC.rgb,vC.a*pow(smoothstep(1.,0.,r),1.4));
         }`,
-      blending: light ? AdditiveBlending : NormalBlending, transparent: true, depthWrite: false
+      blending: light ? AdditiveBlending : NormalBlending, premultipliedAlpha: light, transparent: true, depthWrite: false
     });
     this.mesh = new Mesh(geometry, material);
     this.mesh.frustumCulled = false;

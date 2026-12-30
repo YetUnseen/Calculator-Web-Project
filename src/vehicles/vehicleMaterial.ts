@@ -11,7 +11,7 @@ const PARS = /* glsl */`
 varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra;
 uniform sampler2D tMaterial, tLamps, tDecal;
 uniform vec4 uBox, uCabin, uSeats; uniform vec3 uTint; uniform vec4 uStripe; uniform float uAxles[${MAX_AXLES}]; uniform vec4 uArch; uniform vec4 uReach;
-vec3 gGlow; float gRough, gMetal, gCoat;
+vec3 gGlow; float gSeen=0.; float gRough, gMetal, gCoat; vec2 gBump, gAt;
 float hash31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 /** Where a ray meets a cushion; -1 when it misses. */
 float cushion(vec3 o, vec3 d, vec3 c, vec3 r, out vec3 n){
@@ -47,7 +47,7 @@ vec4 sideOr(sampler2D t, vec2 a, vec2 b, float top){ return mix(texture2D(t,a),t
 
 const COLOUR = /* glsl */`
 {
-  gGlow=vec3(0.); gRough=vSurface.x; gMetal=vSurface.y; gCoat=0.;
+  gGlow=vec3(0.); gBump=vec2(0.); gAt=vP.xz; float close=length(vEye); gRough=vSurface.x; gMetal=vSurface.y; gCoat=0.;
   float part=vSurface.w; vec3 paint=vPaint;
   float brake=vState.x, on=vState.y;
   vec3 redLight=vec3(1.,.035,.015), whiteLight=vec3(1.,.95,.86), amberLight=vec3(1.,.42,.03);
@@ -79,16 +79,26 @@ const COLOUR = /* glsl */`
     float lens=max(l.r,max(l.g,l.b)); float gloss=smoothstep(.28,.34,m.b)*smoothstep(.5,.42,m.b);
     float flat_=smoothstep(.0,.35,vPaint.r+vPaint.g+vPaint.b);
     gRough=mix(.42,mix(mix(.6,.1,gloss),.18,chrome),1.-m.r); gMetal=mix(.32*flat_,chrome,1.-m.r); gCoat=m.r*(1.-m.g);
+    // Flakes glitter in the paint; plastic trim has a grain; dust and spray settle low down
+    gAt=(top>.5?P.xz:near>.5?P.xy:P.zy)*vec2(1.);
+    if(m.r>.5){
+      gAt*=3.; vec4 flake=relief(FLAKE,gAt); float seen=smoothstep(9.,2.,close)*m.r*flat_;
+      seen*=1.-.8*smoothstep(.25,.8,dot(diffuseColor.rgb,vec3(.333))); gBump=slope(flake)*.16*seen; diffuseColor.rgb*=1.+(flake.z-.5)*.35*seen; gRough=mix(gRough,.3+.24*flake.z,seen);
+      float dust=smoothstep(.34,.06,P.y/H)*(.35+.65*texture2D(tMacro,P.zy*.7).b);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.115,.095),dust*.3); gCoat*=1.-.55*dust; gRough+=.25*dust;
+    } else if(m.g<.02&&chrome<.3&&plate<.5){
+      gAt*=9.; vec4 grain=relief(LEATHER,gAt); float seen=smoothstep(6.,1.5,close); gBump=slope(grain)*.5*seen; gRough=mix(gRough,gRough*(.75+.5*finish(LEATHER,gAt).y),seen);
+    }
     // Lamps: coloured lenses, lit from behind
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.006,.006),l.r*.9*step(.12,l.r)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.7),l.g*.85); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.17,.02),l.b*.9*step(.12,l.b));
-    if(lens>.1){ gRough=.08; gMetal=mix(gMetal,.6,l.g*.6); gCoat=1.; }
+    if(lens>.1){ gBump=vec2(0.); gRough=.08; gMetal=mix(gMetal,.6,l.g*.6); gCoat=1.; }
     float blink=P.x>0.?vState.w:vState.z;
     gGlow+=redLight*l.r*l.r*(on*1.15+brake*8.)+whiteLight*l.g*l.g*(on*15.+.45)+amberLight*l.b*l.b*blink*9.;
     // Windows
     if(m.g>.02){
       vec3 d=normalize(vEye); vec3 w=normalize(vWorld-cameraPosition);
       vec3 seen=inside(P,d,w,uTint)*uTint;
-      gGlow=mix(gGlow,seen,m.g); diffuseColor.rgb=mix(diffuseColor.rgb,uTint*.012,m.g); gRough=mix(gRough,.03,m.g); gMetal*=1.-m.g; gCoat=mix(gCoat,1.,m.g);
+      gGlow=mix(gGlow,seen,m.g); gSeen=dot(seen,vec3(.2126,.7152,.0722))*m.g; gBump*=1.-m.g; diffuseColor.rgb=mix(diffuseColor.rgb,uTint*.012,m.g); gRough=mix(gRough,.03,m.g); gMetal*=1.-m.g; gCoat=mix(gCoat,1.,m.g);
     }
   } else {
     diffuseColor.rgb=vColour; gCoat=0.;
@@ -146,8 +156,11 @@ export function vehicleMaterial(uniforms: BodyUniforms) {
     fragmentPars: PARS,
     color: COLOUR,
     surface: 'roughnessFactor=clamp(gRough,.02,1.); metalnessFactor=gMetal;',
+    normal: 'normal=tilted(normal,gAt,gBump);',
     physical: 'material.clearcoat=gCoat;',
-    emissive: 'totalEmissiveRadiance+=gGlow;'
+    emissive: 'totalEmissiveRadiance+=gGlow;',
+    // What is seen through the windows is not a lamp
+    final: 'gShine=max(gShine-gSeen,0.);'
   });
 }
 

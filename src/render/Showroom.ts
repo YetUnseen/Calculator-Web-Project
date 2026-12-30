@@ -1,6 +1,6 @@
 import {
   BackSide, BoxGeometry, CanvasTexture, Color, DirectionalLight, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry,
-  PMREMGenerator, Scene, SRGBColorSpace, Vector3, type WebGLRenderer, type WebGLRenderTarget
+  PMREMGenerator, Scene, SRGBColorSpace, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget
 } from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp } from '../core/math';
@@ -13,7 +13,7 @@ import { propMaterial } from '../world/materials';
 import { Builder } from './Builder';
 import { SAFE_GLSL } from './glsl';
 import { shared } from './shared';
-import { surfaces } from './textures';
+import { SURFACE_GLSL } from './surfaceNames';
 
 /** Half the size of the hall, its height, and how high the lights hang. */
 const HALL = 34;
@@ -23,25 +23,25 @@ const TUBE_ROWS = [-7.5, -2.5, 2.5, 7.5];
 const COLUMN_GRID = 10;
 
 export const GARAGE_LOOK: Look = {
-  ...LOOKS[0], ambient: 1, exposure: 1.05, saturation: 1.04, contrast: 1.06, bloom: 0.4
+  ...LOOKS[0], ambient: 1, haze: [0, 0, 0.5], exposure: 1.05, saturation: 1.04, contrast: 1.06, bloom: 0.4
 };
 
 const FLOOR_SHADER = {
   name: 'GarageFloor',
   uniforms: {
-    color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tConcrete: { value: null }, tMacro: { value: null },
+    color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tSurf: { value: null }, tMacro: { value: null }, tRipples: { value: null },
     uGlowColor: { value: new Color(0, 0, 0) }, uCar: { value: new Vector3(1, 1, 2.4) }
   },
   vertexShader: /* glsl */`
     uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vP;
     void main(){ vUv=textureMatrix*vec4(position,1.); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse, tConcrete, tMacro; uniform vec3 uGlowColor, uCar; varying vec4 vUv; varying vec3 vP;
+    ${SURFACE_GLSL} uniform sampler2D tDiffuse; uniform vec3 uGlowColor, uCar; varying vec4 vUv; varying vec3 vP;
     float line(float x,float at,float half_){ float w=fwidth(x)+.004; return smoothstep(half_+w,half_-w,abs(x-at)); }
     void main(){
-      vec4 k=texture2D(tConcrete,vP.xz/3.4), m=texture2D(tMacro,vP.xz/vec2(23.,17.));
+      vec4 k=relief(CONCRETE,vP.xz/3.4), kf=finish(CONCRETE,vP.xz/3.4), m=texture2D(tMacro,vP.xz/vec2(23.,17.));
       float wear=clamp(m.w*.8+k.b*.5,0.,1.);
-      vec3 base=vec3(.082,.086,.09)*(.6+wear*.75);
+      vec3 base=vec3(.082,.086,.09)*(.6+wear*.75)*kf.x;
       // Bays, painted on the floor
       float bay=abs(mod(vP.x+2.5,5.)-0.); bay=min(bay,5.-bay);
       float paint=line(bay,0.,.055)*step(abs(vP.z),3.4);
@@ -56,8 +56,8 @@ const FLOOR_SHADER = {
       vec2 toCar=max(abs(vP.xz)-uCar.xz,0.); c+=uGlowColor*exp(-dot(toCar,toCar)*2.2)*(.3+base*3.);
       // What the polish mirrors, blurred by the finish
       vec3 eye=normalize(cameraPosition-vP); float f=.045+.7*pow(1.-max(eye.y,0.),4.);
-      vec2 uv=vUv.xy/vUv.w; float turn=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;
-      float spread=.008+.014*wear; vec3 seen=vec3(0.);
+      vec2 uv=vUv.xy/vUv.w+slope(k)*.006; float turn=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;
+      float spread=.004+.022*kf.y*wear; vec3 seen=vec3(0.);
       for(int i=0;i<20;i++){ float r=sqrt((float(i)+.5)/20.)*spread, a=turn+float(i)*2.4;
         seen+=min(texture2D(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r).rgb,vec3(2.4)); }
       c+=seen/20.*f*mix(1.,.55,wear)*(1.-paint*.5);
@@ -133,9 +133,8 @@ export class Showroom {
     }
     this.floor = new Reflector(new PlaneGeometry(HALL * 2, HALL * 2), { textureWidth: 1024, textureHeight: 576, shader: FLOOR_SHADER, multisample: 0 });
     this.floor.rotation.x = -Math.PI / 2;
-    const { uniforms } = this.floor.material as unknown as typeof FLOOR_SHADER;
-    uniforms.tConcrete.value = surfaces.concrete as never;
-    uniforms.tMacro.value = surfaces.macro as never;
+    // The floor keeps copies of its uniforms, so these are handed over afterwards
+    Object.assign((this.floor.material as ShaderMaterial).uniforms, { tSurf: shared.tSurf, tMacro: shared.tMacro, tRipples: shared.tRipples });
     const key = new DirectionalLight(0xfff4e6, 0.9);
     key.position.set(-4, 9, -6);
     scene.add(hall, this.near, this.floor, key);

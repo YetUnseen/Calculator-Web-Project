@@ -1,9 +1,8 @@
 import {
-  BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector3, type IUniform
+  BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Sphere, Vector3
 } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { lit } from '../render/shared';
-import { surfaces } from '../render/textures';
 import { SEA_LEVEL, type Ground, type Land } from './Land';
 import { fbm, noise } from './noise';
 
@@ -28,58 +27,45 @@ const mix3 = (out: RGB, a: RGB, b: RGB, t: number) => {
   out[2] = a[2] + (b[2] - a[2]) * t;
 };
 
-export const GROUND_PARS = /* glsl */`
-uniform sampler2D tGround, tRock, tMacro, tConcrete;
-vec2 octNormal(vec4 t){ return t.xy*2.-1.; }
-`;
-
-export const groundUniforms = (): Record<string, IUniform> => ({
-  tGround: { value: surfaces.ground },
-  tRock: { value: surfaces.rock },
-  tMacro: { value: surfaces.macro },
-  tConcrete: { value: surfaces.concrete }
-});
-
 /** The look of open ground: grass or sand on the level, rock where it is steep, and snow. */
 export function groundMaterial(key = 'ground') {
   return lit(new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), {
     key,
-    uniforms: groundUniforms(),
     vertexPars: 'attribute vec4 aGround; varying vec4 vGround; varying vec3 vUp;',
     vertex: 'vGround=aGround; vUp=normal;',
-    fragmentPars: `varying vec4 vGround; varying vec3 vUp; ${GROUND_PARS} vec2 gBump; float gRough;`,
+    fragmentPars: `varying vec4 vGround; varying vec3 vUp; vec2 gBump; float gRough;`,
     color: /* glsl */`
     {
       vec3 P=vWorld+uOrigin; vec2 p=P.xz; float dist=length(vWorld-cameraPosition);
       vec3 up=normalize(vUp);
       vec4 m=texture2D(tMacro,p/128.), m2=texture2D(tMacro,p/512.+.37);
-      vec4 g=texture2D(tGround,p/4.), g2=texture2D(tGround,p/32.+.21);
+      vec4 g=relief(GROUND,p/4.), g2=relief(GROUND,p/32.+.21); vec3 gf=finish(GROUND,p/4.).xyz;
       float fine=smoothstep(90.,8.,dist);
       float tone=mix(g2.b,g.b,.35+.5*fine)*1.5;
       vec3 c=diffuseColor.rgb*(.55+tone*.75)*(.72+.56*m.r)*(.8+.4*m2.g);
       c=mix(c,c*vec3(1.25,1.12,.76),smoothstep(.5,.75,m.g)*.45);
-      gBump=octNormal(g)*(.35+.65*fine)*.9+octNormal(g2)*.35; gRough=1.;
+      gBump=slope(g)*(.35+.65*fine)*.9+slope(g2)*.35; gRough=gf.y; gOpen=mix(1.,gf.x,fine);
 
       float steep=1.-up.y;
       vec2 across=abs(up.x)>abs(up.z)?vec2(P.z,P.y):vec2(P.x,P.y);
-      vec4 r=texture2D(tRock,across/16.), r2=texture2D(tRock,across/64.+.4);
+      vec4 r=relief(ROCK,across/16.), r2=relief(ROCK,across/64.+.4); vec3 rf=finish(ROCK,across/16.).xyz;
       float rocky=smoothstep(.16,.34,steep*(.7+.75*m.b)+vGround.x*.5+(r.a-.5)*.12);
       vec3 rock=vGround.w>0.?vec3(.42,.17,.08):vec3(.215,.2,.18);
       rock=mix(vec3(.2,.195,.185),vec3(.42,.165,.075),clamp(vGround.w,0.,1.));
       float strata=sin(P.y*.55+m.r*5.)*.5+.5;
       rock*=mix(1.,.72+.5*strata,vGround.w);
       rock*=(.35+r.b*.85)*(.6+r2.b*.8);
-      c=mix(c,rock,rocky); gBump=mix(gBump,octNormal(r)*1.3+octNormal(r2)*.8,rocky); gRough=mix(gRough,.9,rocky);
+      c=mix(c,rock,rocky); gBump=mix(gBump,slope(r)*1.3+slope(r2)*.8,rocky); gRough=mix(gRough,rf.y,rocky); gOpen=mix(gOpen,rf.x,rocky);
 
       // Towns are paved
-      vec4 k=texture2D(tConcrete,p/8.);
+      vec4 k=relief(CONCRETE,p/8.); vec3 kf=finish(CONCRETE,p/8.).xyz;
       vec2 slab=abs(fract(p/4.)-.5); float joint=smoothstep(.49,.5,max(slab.x,slab.y))*fine;
       vec3 paving=vec3(.27,.262,.25)*(.5+k.b*.8)*(.75+.4*m.g)*(1.-.4*joint);
-      c=mix(c,paving,vGround.z); gBump=mix(gBump,octNormal(k)*.4,vGround.z); gRough=mix(gRough,.88,vGround.z);
+      c=mix(c,paving,vGround.z); gBump=mix(gBump,slope(k)*.4,vGround.z); gRough=mix(gRough,kf.y,vGround.z); gOpen=mix(gOpen,kf.x,vGround.z);
 
       float cap=max(vGround.y,uSnow*1.2);
       float snow=smoothstep(.35,.6,cap+(m.r-.5)*.5-steep*1.5+(g.a-.5)*.25*(1.-uSnow));
-      c=mix(c,vec3(.8,.84,.9)*(.86+.14*m.g),snow); gBump*=1.-.75*snow; gRough=mix(gRough,.75,snow);
+      c=mix(c,vec3(.8,.84,.9)*(.86+.14*m.g),snow); gBump*=1.-.75*snow; gRough=mix(gRough,.75,snow); gOpen=mix(gOpen,1.,snow*.8);
       c*=1.-.38*uWet; gRough=mix(gRough,.62,uWet*(1.-snow));
       diffuseColor.rgb=c;
     }`,

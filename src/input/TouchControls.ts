@@ -1,16 +1,21 @@
 import type { PressHandlers } from './Keyboard';
 
 const STEER_FULL_AT = 0.32;
-const STEER_DEAD_ZONE = 0.06;
+const STEER_DEAD_ZONE = 0.04;
+/** Above 1, small movements of the thumb steer gently and the full lock is still there at the end. */
+const STEER_CURVE = 1.5;
+const PEDALS = ['throttle', 'brake'];
+const TAP_BUZZ_MS = 8;
 
 /**
  * On-screen pedals, steering pad and buttons. Each finger is followed on its own, so steering,
- * accelerating and signalling work at the same time.
+ * accelerating and signalling work at the same time. A thumb can slide from one pedal to the other.
  */
 export class TouchControls {
   _knob: HTMLElement;
   _pad: HTMLElement;
   _fingers: Map<number, { id: string; control: HTMLElement }>;
+  press: PressHandlers['press'];
   release: PressHandlers['release'];
   steer: (amount: number) => void;
   root: HTMLElement;
@@ -22,6 +27,7 @@ export class TouchControls {
   constructor(root: HTMLElement, { press, release, steer }: PressHandlers & { steer(amount: number): void }) {
     this.root = root;
     this.steer = steer;
+    this.press = press;
     this.release = release;
     this._fingers = new Map();
     this._pad = root.querySelector('[data-touch="steer"]') as HTMLElement;
@@ -43,23 +49,45 @@ export class TouchControls {
       this._fingers.set(event.pointerId, { id, control });
       control.classList.add('pressed');
       if (id === 'steer') this._steerTo(event);
-      else press(id);
+      else {
+        press(id);
+        if (!PEDALS.includes(id)) navigator.vibrate?.(TAP_BUZZ_MS);
+      }
     });
     root.addEventListener('pointermove', (event) => {
       const finger = this._fingers.get(event.pointerId);
-      if (finger && finger.id === 'steer') this._steerTo(event);
+      if (!finger) return;
+      if (finger.id === 'steer') this._steerTo(event);
+      else if (PEDALS.includes(finger.id)) this._slideTo(event);
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       root.addEventListener(type, (event) => this._lift(event.pointerId));
     }
   }
 
+  /** The thumb moved while on a pedal: once it is over the other one, that one is pressed instead. */
+  _slideTo({ pointerId, clientX, clientY }: PointerEvent) {
+    const { id } = this._fingers.get(pointerId)!;
+    for (const other of PEDALS) {
+      if (other === id) continue;
+      const control = this.root.querySelector<HTMLElement>(`[data-touch="${other}"]`)!;
+      const { left, right, top } = control.getBoundingClientRect();
+      if (clientX < left || clientX > right || clientY < top - 40) continue;
+      this._lift(pointerId);
+      this._fingers.set(pointerId, { id: other, control });
+      control.classList.add('pressed');
+      this.press(other);
+      return;
+    }
+  }
+
   _steerTo(event: { clientX: number; }) {
     const { left, width } = this._pad.getBoundingClientRect();
     const offset = (event.clientX - left) / width - 0.5;
-    const amount = Math.abs(offset) < STEER_DEAD_ZONE ? 0 : Math.max(-1, Math.min(1, offset / STEER_FULL_AT));
-    this._knob.style.transform = `translateX(${(amount * width * 0.3).toFixed(0)}px)`;
-    this.steer(amount);
+    const travel = Math.min(1, Math.max(0, Math.abs(offset) - STEER_DEAD_ZONE) / (STEER_FULL_AT - STEER_DEAD_ZONE));
+    const shown = Math.max(-STEER_FULL_AT, Math.min(STEER_FULL_AT, offset));
+    this._knob.style.transform = `translateX(${(shown * width * 0.94).toFixed(0)}px)`;
+    this.steer(Math.sign(offset) * travel ** STEER_CURVE);
   }
 
   _lift(pointerId: number) {

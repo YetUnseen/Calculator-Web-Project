@@ -12,12 +12,12 @@ const scene = new Scene();
 scene.add(quad);
 
 /** Draws a full-size quad into `target`. */
-export function drawQuad(renderer: WebGLRenderer, material: ShaderMaterial, target: WebGLRenderTarget | null) {
+export function drawQuad(renderer: WebGLRenderer, material: ShaderMaterial, target: WebGLRenderTarget | null, layer = 0) {
   const before = renderer.getRenderTarget();
   const { autoClear } = renderer;
   renderer.autoClear = false;
   quad.material = material;
-  renderer.setRenderTarget(target);
+  renderer.setRenderTarget(target, layer);
   renderer.render(scene, camera);
   renderer.setRenderTarget(before);
   renderer.autoClear = autoClear;
@@ -57,16 +57,4 @@ export function bake(renderer: WebGLRenderer, width: number, height: number, bod
   drawQuad(renderer, material, target);
   material.dispose();
   return target.texture;
-}
-
-/** A surface texture: normal in red and green, brightness in blue, height in alpha. `height` and `tone` are GLSL functions of `vec2 p`. */
-export function bakeSurface(renderer: WebGLRenderer, size: number, functions: string, bump: number) {
-  return bake(renderer, size, size, `${functions}
-    void main(){
-      float e=1./${size.toFixed(1)};
-      float h=height(vUv), hx=height(vUv+vec2(e,0.)), hy=height(vUv+vec2(0.,e));
-      vec2 n=vec2(h-hx,h-hy)*${(bump * size).toFixed(2)};
-      n/=sqrt(1.+dot(n,n));
-      gl_FragColor=vec4(n*.5+.5,tone(vUv),h);
-    }`);
 }

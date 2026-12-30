@@ -131,19 +131,20 @@ void main(){
     float milky=pow(max(1.-abs(dot(d,normalize(vec3(.6,.35,.7)))),0.),5.);
     sky+=(stars(d)*vec3(.85,.92,1.15)*1.3+milky*vec3(.008,.009,.014))*uStars*smoothstep(0.,.25,d.y);
   }
+  float shine=0.;
   if(uDisc>0.&&!uForEnvironment){
     float disc=smoothstep(.99985,.99993,mu);
-    sky+=uDiscColor*disc*uDisc;
+    sky+=uDiscColor*disc*uDisc; shine=dot(uDiscColor,vec3(.2126,.7152,.0722))*disc*uDisc;
   }
   if(d.y>0.){
     float turn=atan(d.x,-d.z)/6.2831853+uDrift; vec2 at=vec2(turn,sqrt(d.y));
     // The seam where the turn wraps would pick the smallest mipmap
     vec4 c=mix(textureLod(uCloudsBefore,at,0.),textureLod(uClouds,at,0.),uCloudMix);
-    sky=sky*c.a+c.rgb;
+    sky=sky*c.a+c.rgb; shine*=c.a;
   }
   sky+=uCityColor*uCityGlow*exp(-max(d.y,0.)*7.);
   if(d.y<0.) sky=uForEnvironment?mix(uHorizon*.7,uGround,smoothstep(0.,-.12,d.y)):skyBase(vec3(d.x,0.,d.z));
-  gl_FragColor=vec4(max(sky,0.),1.);
+  gl_FragColor=vec4(max(sky,0.),1.+shine);
 }`;
 
 /** The sky: colour, sun or moon, stars and clouds, and the light it casts on everything. */

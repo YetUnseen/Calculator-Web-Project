@@ -155,6 +155,9 @@ export class CarGlow {
 export class TrafficView {
   /** Cars near the player, as they were last drawn, for effects that need to know. */
   readonly near: { matrix: Matrix4; body: Body; speed: number; ahead: number }[] = [];
+  /** Cars whose headlights are on, nearest first. */
+  readonly lit: { matrix: Matrix4; body: Body; ahead: number; on: number }[] = [];
+  private litCount = 0;
   private readonly shown = new Map<number, Shown>();
   private readonly oncoming: Extra[] = [];
   private readonly ghosts: Extra[] = [];
@@ -184,12 +187,14 @@ export class TrafficView {
     const { current } = this.world.network;
     if (this.strand !== current) this.changeRoad(current, playerS);
     this.frame++;
-    this.nearCount = 0;
+    this.nearCount = this.litCount = 0;
     this.drawTraffic(dt, alpha, playerS, headlights, night, eye);
     this.driveGhosts(dt, playerS, headlights, night, eye);
     this.driveOncoming(dt, playerS, headlights, night, eye);
     this.drawHazard(playerS, headlights, night, eye);
     this.near.length = this.nearCount;
+    this.lit.length = this.litCount;
+    this.lit.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
   }
 
   /** The player took an exit: whoever stayed on the highway carries on there. */
@@ -369,6 +374,14 @@ export class TrafficView {
     if (lights.on > 0.4 && ahead < 420) glow.beams(ground, shape, lights.on * (0.012 + night * 0.075));
     glow.lamps(body, shape, lights, eye, night);
     if (lights.beacon > 0) glow.beacon(body, shape, shared.uTime.value, night);
+    if (lights.on > 0.3 && ahead > -12 && ahead < 150) {
+      const slot = this.lit[this.litCount] ??= { matrix: new Matrix4(), body: shape, ahead: 0, on: 0 };
+      this.litCount++;
+      slot.matrix.copy(body);
+      slot.body = shape;
+      slot.ahead = ahead;
+      slot.on = lights.on;
+    }
     if (Math.abs(ahead) < 70) {
       const slot = this.near[this.nearCount] ??= { matrix: new Matrix4(), body: shape, speed: 0, ahead: 0 };
       this.nearCount++;

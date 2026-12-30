@@ -457,6 +457,8 @@ html.touch kbd, html.touch .hint { display: none; }
 .touch-steer-knob { position: absolute; left: 50%; top: 11px; width: 64px; height: 64px; margin-left: -32px; border-radius: 10px; background: rgba(243, 241, 234, .85); }
 .touch-pedal { height: 104px; width: 78px; font-size: 16px; }
 .touch-brake { height: 80px; align-self: end; }
+.touch-flash { width: 64px; height: 64px; align-self: end; }
+.touch-btn, .touch-steer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .touch-gas { background: rgba(11, 90, 64, .85); }
 .touch-clutch { width: 100%; }
 html:not(.manual) .touch-clutch, html.automatic .touch-gears { display: none; }

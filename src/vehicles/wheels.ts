@@ -25,7 +25,7 @@ function wheelGeometry(sides: number): BufferGeometry {
 /** Spokes drawn at an angle and distance from the hub, blurred by how fast the wheel turns. */
 const SPOKES = /* glsl */`
 varying vec3 vP; varying vec4 vSurface; varying vec3 vColour; varying vec3 vRim; varying vec3 vSpin;
-float gR, gM;
+float gR, gM; vec2 gBump, gAt;
 float bars(float a, float n, float width, float blur){
   float x=abs(fract(a*n/6.28318+.5)-.5)/n*6.28318; float w=fwidth(a)+.012;
   float share=clamp(width*2.*n/6.28318,0.,1.);
@@ -34,7 +34,7 @@ float bars(float a, float n, float width, float blur){
 
 const FACE = /* glsl */`
 {
-  gR=vSurface.x; gM=vSurface.y; diffuseColor.rgb=vColour; float grain=vSurface.w;
+  gR=vSurface.x; gM=vSurface.y; gBump=vec2(0.); gAt=vP.xy; diffuseColor.rgb=vColour; float grain=vSurface.w;
   if(grain>1.5) diffuseColor.rgb=vRim;
   else if(grain>.5){
     float r=length(vP.yz), a=atan(vP.z,vP.y); float blur=vSpin.x, style=vSpin.y; float side=vSpin.z;
@@ -45,13 +45,18 @@ const FACE = /* glsl */`
     else if(style<3.5) spoke=1.-(1.-bars(a+.3,5.,.35,blur))*smoothstep(.3,.36,r)*smoothstep(.56,.5,r)*.9; // steel or trim
     else spoke=1.-bars(a,10.,.12,blur)*smoothstep(.36,.38,r)*smoothstep(.54,.52,r); // lorry
     spoke=max(spoke,smoothstep(.2,.18,r)); spoke=max(spoke,smoothstep(.6,.625,r));
+    gAt=vP.yz*1.6; vec4 metal=relief(STEEL,gAt); gBump=slope(metal)*.4*(1.-blur);
     // Behind them: the brake disc and its caliper
     float disc=smoothstep(.55,.53,r)*smoothstep(.2,.22,r); vec3 behind=mix(vec3(.012),vec3(.2,.19,.185)*(.8+.2*sin(r*160.)),disc);
     float caliper=smoothstep(.5,.4,abs(a*side-1.1))*smoothstep(.28,.3,r)*smoothstep(.57,.55,r)*(1.-blur*.0);
     behind=mix(behind,style>2.5?vec3(.05):vec3(.45,.03,.02),caliper*step(.5,abs(vSpin.z)));
-    diffuseColor.rgb=mix(behind,vRim*(.75+.35*smoothstep(.1,.6,r)),spoke); gR=mix(.5,style>2.5?.45:.22,spoke); gM=mix(disc*.7,style>2.5?.5:.9,spoke);
+    diffuseColor.rgb=mix(behind,vRim*(.75+.35*smoothstep(.1,.6,r))*(.8+.36*metal.z),spoke); gR=mix(.38+.3*metal.z,(style>2.5?.45:.22)*(.7+.6*metal.z),spoke); gM=mix(disc*.7,style>2.5?.5:.9,spoke);
     float nut=step(3.5,style)<.5?bars(a,5.,.09,blur)*smoothstep(.02,.012,abs(r-.12)):bars(a,10.,.05,blur)*smoothstep(.035,.02,abs(r-.28));
     diffuseColor.rgb*=1.-.6*nut;
+  } else if(length(vP.yz)>.93&&vColour.r<.05){
+    // The tread, smeared round when the wheel spins
+    gAt=vec2(vP.x+.5,atan(vP.z,vP.y)*1.591549*.999); vec4 t=relief(RUBBER,gAt); vec3 tf=finish(RUBBER,gAt).xyz; float still=1.-vSpin.x;
+    diffuseColor.rgb*=mix(1.,.45+1.1*t.z,.3+.7*still); gR=tf.y; gOpen=mix(1.,tf.x,still); gBump=slope(t)*vec2(1.,still);
   } else if(vP.x>.3){
     // Writing on the tyre wall, as a fine pattern
     float r=length(vP.yz), a=atan(vP.z,vP.y); diffuseColor.rgb*=1.+.5*step(.76,r)*step(r,.84)*step(.55,fract(a*9.))*step(fract(a*.95),.4)*(1.-vSpin.x);
@@ -91,6 +96,7 @@ export class Wheels {
       vertex: 'vP=position; vSurface=aSurface; vColour=aColour; vRim=aRim; vSpin=aSpin;',
       fragmentPars: SPOKES,
       color: FACE,
+      normal: 'normal=tilted(normal,gAt,gBump);',
       surface: 'roughnessFactor=gR*(1.-.4*uWet); metalnessFactor=gM;'
     });
     this.mesh = new InstancedMesh(geometry, material, capacity);

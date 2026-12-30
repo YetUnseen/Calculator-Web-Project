@@ -76,3 +76,23 @@ test('driving earns money, and a stop or the shoulder does not', () => {
   }
   assert.equal(state.bank, before);
 });
+
+test('the headlight flash is instant, every quick tap shows, and traffic notices', () => {
+  const drive = makeDrive();
+  const FRAMES = 60;
+  let flashes = 0;
+  let before = drive.beamMode;
+  for (let i = 0; i < FRAMES; i++) {
+    // Ten taps a second, each held for two frames
+    if (i % 6 === 0) drive.pressHeadlights();
+    if (i % 6 === 2) drive.releaseHeadlights();
+    drive.step(STEP);
+    if (i === 0) assert.equal(drive.beamMode, 'long', 'the light is on in the first step');
+    if (drive.beamMode === 'long' && before !== 'long') flashes++;
+    before = drive.beamMode;
+    assert.equal(drive._signals.highBeams, true, `traffic sees the flashing at step ${i}`);
+  }
+  assert.equal(flashes, 10);
+  for (let i = 0; i < 6; i++) drive.step(STEP);
+  assert.equal(drive.beamMode, 'off', 'the light goes out right after the last tap');
+});
