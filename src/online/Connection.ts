@@ -59,7 +59,7 @@ export class Connection {
   }
 
   send(message: ToServer) {
-    if (this.link === 'open') this.socket?.send(JSON.stringify(message));
+    if (this.link === 'open' && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
   private set(link: Link) {

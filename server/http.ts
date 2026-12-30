@@ -17,8 +17,8 @@ const ALIVE_MS = 25000;
 /** Bytes that may wait for a slow connection before it misses updates. */
 const BACKLOG = 128 * 1024;
 
-const started = Date.now();
-const lobby = new Lobby(() => Date.now() - started);
+// The time of day, so that the clock carries on when another server takes over
+const lobby = new Lobby(() => Date.now());
 const addresses = new Map<string, number>();
 const alive = new WeakSet<WebSocket>();
 

@@ -5009,8 +5009,7 @@ var BURST = 120;
 var TICK_MS = 100;
 var ALIVE_MS = 25e3;
 var BACKLOG = 128 * 1024;
-var started = Date.now();
-var lobby = new Lobby(() => Date.now() - started);
+var lobby = new Lobby(() => Date.now());
 var addresses = /* @__PURE__ */ new Map();
 var alive = /* @__PURE__ */ new WeakSet();
 var http = (0, import_node_http.createServer)((_request, response) => {
