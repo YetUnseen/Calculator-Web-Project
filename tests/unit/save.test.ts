@@ -54,6 +54,12 @@ test('nonsense in a save is replaced, never trusted', () => {
   for (const broken of [null, 5, 'x', []]) assert.deepEqual(migrateSave(broken), createDefaultState());
 });
 
+test('graphics quality is kept, and its old second name for low still works', () => {
+  const quality = (stored: string) => migrateSave({ settings: { quality: stored } }).settings.quality;
+  assert.equal(quality('VERY_LOW'), 'VERY_LOW');
+  assert.equal(quality('I5_FAST'), 'LOW');
+});
+
 test('an unreadable save is set aside, not lost', () => {
   const storage = memory({ [STORAGE_KEY]: '{"bank": 50' });
   assert.deepEqual(new SaveFile(storage).load(), createDefaultState());

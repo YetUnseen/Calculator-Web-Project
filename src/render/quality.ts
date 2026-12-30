@@ -12,18 +12,20 @@ export interface AirDetail {
   soft: boolean;
 }
 
-/** What each level of graphics quality draws. Every level has textures on all materials, shadows, live clouds, bloom, motion blur and light in the air. */
+/** What each level of graphics quality draws. Every level has textures on all materials, live clouds and bloom. All but the very lowest have shadows, motion blur and light in the air. */
 export interface Tier {
   name: string;
   pixelRatio: number;
+  /** 0 for no shadows. */
   shadowSize: number;
   /** How far from the eye each shadow map reaches, in metres. The more maps, the more work. */
   shadowReach: readonly number[];
   ambientOcclusion: 'off' | 'half' | 'full';
   antialias: 'off' | 'fast' | 'smaa';
   bloomLevels: number;
-  air: AirDetail;
-  /** How many samples the blur of speed takes. */
+  /** Null for clear air. */
+  air: AirDetail | null;
+  /** How many samples the blur of speed takes; 0 for no blur. */
   motionBlur: number;
   roadReflections: boolean;
   surfaceSize: number;
@@ -63,10 +65,17 @@ export const TIERS = {
     air: { scale: 0.34, shadows: false, sunSteps: 10, beamSteps: 8, lampSteps: 3, cars: 2, soft: false },
     motionBlur: 5, roadReflections: false, surfaceSize: 256, cloudWidth: 1024, cloudSteps: 20, viewDistance: 800,
     terrainDetail: 0.6, trees: 0.3, treeDistance: 380, grass: 0, lamps: 4, rain: 2200, mirrorEvery: 3
+  },
+  VERY_LOW: {
+    name: 'Very low', pixelRatio: 0.5, shadowSize: 0, shadowReach: [75], ambientOcclusion: 'off', antialias: 'off', bloomLevels: 4,
+    air: null,
+    motionBlur: 0, roadReflections: false, surfaceSize: 256, cloudWidth: 1024, cloudSteps: 12, viewDistance: 600,
+    terrainDetail: 0.5, trees: 0.12, treeDistance: 240, grass: 0, lamps: 2, rain: 1000, mirrorEvery: 5
   }
 } satisfies Record<string, Tier>;
 
 export type TierName = keyof typeof TIERS;
+/** What AUTO may pick. The very lowest level gives up so much that only the player chooses it. */
 const ORDER: TierName[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
 
 /** Below about 50 frames a second something has to give. */
@@ -118,7 +127,7 @@ export class Quality {
     this.before = 0;
     const wasSharp = this.step === 0;
     this.step = 0;
-    if (!this.change(mode in TIERS ? (mode as TierName) : mode === 'I5_FAST' ? 'LOW' : this.best) && !wasSharp) this.onSharpness?.();
+    if (!this.change(mode in TIERS ? (mode as TierName) : this.best) && !wasSharp) this.onSharpness?.();
   }
 
   private change(name: TierName) {

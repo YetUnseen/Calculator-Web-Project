@@ -845,7 +845,7 @@ export class Game {
         break;
       case 'blur':
         economy.changeSetting('motionBlur', !settings.motionBlur);
-        this.changed(settings.motionBlur ? 'Motion blur on' : 'Motion blur off');
+        this.changed(!settings.motionBlur ? 'Motion blur off' : this.view.quality.tier.motionBlur ? 'Motion blur on' : 'Motion blur needs low graphics or higher');
         break;
       case 'mute':
         economy.changeSetting('muted', !settings.muted);
@@ -897,7 +897,7 @@ export class Game {
       analog,
       mirror: settings.mirror,
       muted: settings.muted,
-      motionBlur: settings.motionBlur,
+      motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
       quality: view.quality.label,
       seat: economy.getSeatConfig()
     });

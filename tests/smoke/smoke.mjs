@@ -152,7 +152,7 @@ check('shows every camera in every weather', async (page) => {
     for (let camera = 0; camera < 4; camera++) await page.keyboard.press('v');
     await page.keyboard.press('t');
   }
-  for (const quality of ['HIGH', 'MEDIUM', 'LOW']) await game(page, '(g, q) => { g.view.quality.setMode(q); g._redraw(); }', quality);
+  for (const quality of ['HIGH', 'MEDIUM', 'LOW', 'VERY_LOW']) await game(page, '(g, q) => { g.view.quality.setMode(q); g._redraw(); }', quality);
   for (const key of 'mbnlzxcfuy') await page.keyboard.press(key);
 });
 

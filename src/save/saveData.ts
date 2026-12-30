@@ -11,7 +11,7 @@ const BACKUP_KEY = STORAGE_KEY + '_unreadable';
 export const TRANSMISSION_MODES: readonly TransmissionMode[] = ['AUTO', 'SEMI', 'MANUAL'];
 export const GAUGE_STYLES = ['digital', 'analog'] as const;
 export type GaugeStyle = (typeof GAUGE_STYLES)[number];
-export const QUALITY_MODES = ['AUTO', 'ULTRA', 'HIGH', 'MEDIUM', 'LOW', 'I5_FAST'] as const;
+export const QUALITY_MODES = ['AUTO', 'ULTRA', 'HIGH', 'MEDIUM', 'LOW', 'VERY_LOW'] as const;
 export type QualityMode = (typeof QUALITY_MODES)[number];
 export const CAMERA_COUNT = 4;
 export const WEATHER_COUNT = 6;
@@ -155,7 +155,8 @@ function sanitizeSettings(raw: unknown): Settings {
     camera: clamp(Math.floor(finite(raw.camera, 0)), 0, CAMERA_COUNT - 1),
     mirror: bool(raw.mirror, def.mirror),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
-    quality: oneOf(raw.quality, QUALITY_MODES, def.quality),
+    // An early version had a second name for low
+    quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
     traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),

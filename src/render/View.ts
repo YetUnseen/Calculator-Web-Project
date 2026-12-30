@@ -144,8 +144,8 @@ export class View {
     const screen = window.devicePixelRatio || 1;
     // A phone's points are small and held close, so it needs more pixels for each of them
     const pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
-    // The garage is a small room, so even the lowest quality can afford to show the car sharply
-    if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, 1.5));
+    // The garage is a small room, so even the low qualities can afford to show the car sharply
+    if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, Math.min(1.5, quality.tier.pixelRatio * 2)));
     return (pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio)) * quality.sharpness;
   }
 
@@ -374,6 +374,7 @@ export class View {
   /** Tells the air which other cars shine their headlights into it. */
   private lightAir() {
     const { air } = this.post;
+    if (!air) return;
     let count = 0;
     for (const { matrix, body, on } of this.traffic!.lit) {
       if (count >= air.carLimit) break;

@@ -76,3 +76,4 @@ and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
 is chosen from the graphics card and lowered if the game runs slowly; it can be set by hand in Menu, Settings.
+Very low is only ever set by hand: it draws half the pixels across and leaves out shadows, motion blur and light in the air.

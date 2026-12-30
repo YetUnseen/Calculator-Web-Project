@@ -169,8 +169,8 @@ export class Post {
   private blur: SpeedBlurEffect | null = null;
   private keep: KeepFramePass | null = null;
   private occlusion: N8AOPostPass | null = null;
-  /** Light in the air. */
-  air: AirEffect;
+  /** Light in the air, if this quality level has it. */
+  air: AirEffect | null = null;
   private readonly matrix = new Matrix4();
   private readonly world = new Vector3();
   private fresh = true;
@@ -205,9 +205,14 @@ export class Post {
       this.blur = new SpeedBlurEffect(tier.motionBlur);
       composer.addPass(new EffectPass(camera, this.blur));
     }
-    const effects: Effect[] = [this.air = new AirEffect(tier.air)];
-    this.air.camera = camera;
-    this.air.sun = this.sun;
+    const effects: Effect[] = [];
+    this.air = null;
+    if (tier.air) {
+      this.air = new AirEffect(tier.air);
+      this.air.camera = camera;
+      this.air.sun = this.sun;
+      effects.push(this.air);
+    }
     this.bloom = new BloomEffect({
       blendFunction: BlendFunction.ADD, mipmapBlur: true, levels: tier.bloomLevels,
       intensity: this.bloomLevel, radius: 0.74, kernelSize: KernelSize.MEDIUM
@@ -229,7 +234,7 @@ export class Post {
 
   setLook(look: Look) {
     this.grade.setLook(look);
-    this.air.setLook(look);
+    this.air?.setLook(look);
     this.bloomLevel = look.bloom;
     this.bloom.intensity = look.bloom;
   }
@@ -238,9 +243,12 @@ export class Post {
   show(scene: Scene, camera: PerspectiveCamera, sun: Sun | null) {
     this.scene = scene;
     this.camera = camera;
-    this.sun = this.air.sun = sun;
-    this.air.camera = camera;
-    this.air.carCount = 0;
+    this.sun = sun;
+    if (this.air) {
+      this.air.sun = sun;
+      this.air.camera = camera;
+      this.air.carCount = 0;
+    }
     this.composer.setMainScene(scene);
     this.composer.setMainCamera(camera as Camera as never);
     if (this.occlusion) {
