@@ -16,6 +16,14 @@ MATERIALS = {
     'smoke': (0x120708, 0.06, 0, 0), 'cap': (0x2a4fa0, 0.35, 0.3, 25), 'blue': (0x1a3c8c, 0.3, 0, 0), 'white': (0xe8e8e8, 0.4, 0, 0),
 }
 NAMES = list(MATERIALS)
+# Parts that are not always there: 'chrome:right' is chrome on the right half only, 'paint:wing' belongs to the wing a car comes with
+ONLY = {'wing': 1, 'right': 2, 'left': 3}
+
+
+def material(name):
+    """What a part is made of. The game finds the numbers of ONLY in the kind, above its first five bits."""
+    name, _, only = name.partition(':'); *look, kind = MATERIALS[name]
+    return (*look, kind + 32 * ONLY.get(only, 0))
 
 
 def light(c):
@@ -26,6 +34,7 @@ def light(c):
 def whole(car):
     v, n, f, m, base = [], [], [], [], 0
     for pv, pn, pf, name in car.parts:
+        if name not in NAMES: NAMES.append(name)
         v.append(pv); n.append(pn); f.append(pf + base); m.append(np.full(len(pv), NAMES.index(name))); base += len(pv)
     return np.vstack(v), np.vstack(n), np.vstack(f), np.concatenate(m)
 
@@ -59,7 +68,7 @@ def save(car, path, wheels, info=None, quick=False):
     v, n, f, m = whole(car)
     ao = np.ones(len(v)) if quick else shade(v, n, f, wheels)
     n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-    head = json.dumps({'points': len(v), 'triangles': len(f), 'materials': [[k, *MATERIALS[k]] for k in NAMES], **(info or {})}).encode(); head += b' ' * (-len(head) % 4)
+    head = json.dumps({'points': len(v), 'triangles': len(f), 'materials': [[k, *material(k)] for k in NAMES], **(info or {})}).encode(); head += b' ' * (-len(head) % 4)
     with open(path, 'wb') as out:
         out.write(len(head).to_bytes(4, 'little') + head)
         for a, kind in ((v, '<f4'), (n, '<f4'), (f, '<u4'), (m, 'u1'), (np.clip(ao * 255, 0, 255), 'u1')): out.write(a.astype(kind).tobytes())

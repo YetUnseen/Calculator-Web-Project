@@ -2,6 +2,7 @@ import { Color } from 'three';
 import type { Builder } from '../render/Builder';
 import type { ArchetypeId } from '../data/archetypes';
 import { PART } from './bodyGeometry';
+import type { Looks } from './bodyParts';
 
 /**
  * Bodies made in Blender: see tools/blender. Each file is one half of a car, three times: in full, light, and for far away.
@@ -19,6 +20,8 @@ export const MODEL = { full: 0, light: 1, far: 2 } as const;
 export type ModelLevel = (typeof MODEL)[keyof typeof MODEL];
 
 export interface PlateSpot { y: number; z: number; tilt: number }
+/** Parts that are not always there, by what the kind of their material says above its first five bits. */
+const ONLY = { wing: 1, right: 2, left: 3 } as const;
 interface Info {
   /** Colour, roughness, metal and kind of every material. */
   materials: [number, number, number, number][];
@@ -93,9 +96,9 @@ const color = new Color();
  * Adds a modelled body, both halves.
  * @param level the full model is only drawn once it was fetched, see `loadFullModel()`; until then the light one is
  * @param z0 where its front bumper is
- * @param mirrors what the caps of the mirrors are made of
+ * @param looks what was chosen in the garage: what the caps of the mirrors are made of, and whether the car keeps its own wing
  */
-export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: number, mirrors = 'stock') {
+export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: number, { mirrors = 'stock', spoiler = 'stock' }: Looks = {}) {
   const { info, light, full } = open(id)!;
   const bytes = level === MODEL.full && full ? full : light;
   let at = level === MODEL.far ? info.parts[1] : 0;
@@ -107,20 +110,22 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
   const signed = () => { const n = whole(); return n & 1 ? -(n + 1) / 2 : n / 2; };
   const looks = info.materials.map(([hex, rough, metal, kind]) => {
     color.setHex(hex);
-    let k = kind;
-    if (kind === 25) {
+    let k = kind & 31;
+    const only = kind >> 5;
+    if (k === 25) {
       k = mirrors === 'stock' ? PART.modelled : PART.plain;
-      if (mirrors !== 'stock') { color.setHex(mirrors === 'carbon' ? 0x141517 : 0x050505); return { r: color.r, g: color.g, b: color.b, rough: mirrors === 'carbon' ? 0.28 : 0.1, metal: 0, k }; }
+      if (mirrors !== 'stock') { color.setHex(mirrors === 'carbon' ? 0x141517 : 0x050505); return { r: color.r, g: color.g, b: color.b, rough: mirrors === 'carbon' ? 0.28 : 0.1, metal: 0, k, only }; }
     }
-    return { r: color.r, g: color.g, b: color.b, rough, metal, k };
+    return { r: color.r, g: color.g, b: color.b, rough, metal, k, only };
   });
   const points = whole(), triangles = whole(), base = b.vertexCount;
-  const last = [0, 0, 0, 0, 0, 0];
+  const last = [0, 0, 0, 0, 0, 0], only = new Uint8Array(points);
   for (const side of [1, -1]) {
     const from = at;
     last.fill(0);
     for (let i = 0; i < points; i++) {
-      const { r, g, b: blue, rough, metal, k } = looks[whole()];
+      const { r, g, b: blue, rough, metal, k, only: when } = looks[whole()];
+      only[i] = when;
       for (let c = 0; c < 6; c++) last[c] += signed();
       const u = last[3] / 127, v = last[4] / 127, w = 1 - Math.abs(u) - Math.abs(v);
       const x = w < 0 ? (1 - Math.abs(v)) * (u < 0 ? -1 : 1) : u, y = w < 0 ? (1 - Math.abs(u)) * (v < 0 ? -1 : 1) : v, s = Math.hypot(x, y, w) || 1;
@@ -138,8 +143,10 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
   const index = new Uint32Array(triangles * 3);
   for (let i = 0; i < index.length; i++) { index[i] = next - whole(); if (index[i] === next) next++; }
   for (let i = 0; i < index.length; i += 3) {
-    b.index.push(base + index[i], base + index[i + 1], base + index[i + 2]);
-    b.index.push(base + points + index[i], base + points + index[i + 2], base + points + index[i + 1]);
+    const when = only[index[i]];
+    if (when === ONLY.wing && spoiler !== 'stock') continue;
+    if (when !== ONLY.left) b.index.push(base + index[i], base + index[i + 1], base + index[i + 2]);
+    if (when !== ONLY.right) b.index.push(base + points + index[i], base + points + index[i + 2], base + points + index[i + 1]);
   }
   return info;
 }

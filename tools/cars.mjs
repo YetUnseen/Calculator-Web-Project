@@ -11,6 +11,8 @@ const LIGHT = { error: 0.02, triangles: 5200, smallest: 0.035, normals: 0.05, ma
 const FAR = { error: 0.12, triangles: 650, smallest: 0.16, normals: 0.03, materials: 0.05 };
 /** Thinner walls than this many metres make a honeycomb, which only the full version has. */
 const LATTICE = 0.005;
+/** What of a kind says what a material is. Above these bits it says when the part is there: see `ONLY` in tools/blender/finish.py. */
+const KIND = 31;
 const from = 'tools/blender/build';
 mkdirSync('data/cars', { recursive: true });
 
@@ -83,7 +85,7 @@ function simpleVersion({ p, n, f, m, points }, materials, { error, triangles, sm
     source.push(i);
   }
   // Materials count by their colour, and by whether they shine or shimmer
-  const look = materials.map(([, hex, rough, metal, kind]) => [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, kind === 23 || kind === 24 ? 1 : 0, kind > 0 && kind < 20 ? 1 : 0, metal * 0.5]);
+  const look = materials.map(([, hex, , metal, all]) => [all & KIND, hex, metal]).map(([kind, hex, metal]) => [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, kind === 23 || kind === 24 ? 1 : 0, kind > 0 && kind < 20 ? 1 : 0, metal * 0.5]);
   const P = new Float32Array(kept.length * 3), size = 4 + look[0].length, A = new Float32Array(kept.length * size), sums = new Uint16Array(kept.length);
   for (let i = 0; i < points; i++) {
     const k = one[i];
@@ -101,6 +103,9 @@ function simpleVersion({ p, n, f, m, points }, materials, { error, triangles, sm
   const weights = [normals, normals, normals, ...look[0].map(() => weight), 0.5];
   let [index] = simplify(F, P, A, weights, triangles, error, ['Permissive']);
   if (index.length > triangles * 3 * 1.5) [index] = MeshoptSimplifier.simplifySloppy(new Uint32Array(index), P, 3, null, triangles * 3, error);
+  // Parts that are not always there, such as a wing, stay apart from what is next to them
+  const only = new Uint8Array(kept.length);
+  for (let i = 0; i < points; i++) only[root(one[i])] ||= materials[m[i]][4] >> 5;
   // Original triangles by where they are, to look up materials
   const CELL = 0.05, grid = new Map();
   const middle = (t) => [0, 1, 2].map((c) => (P[t[0] * 3 + c] + P[t[1] * 3 + c] + P[t[2] * 3 + c]) / 3);
@@ -111,16 +116,17 @@ function simpleVersion({ p, n, f, m, points }, materials, { error, triangles, sm
   };
   source.forEach((i, k) => {
     const t = F.slice(k * 3, k * 3 + 3), q = middle(t), key = q.map((x) => Math.floor(x / CELL)).join(), list = grid.get(key) ?? [];
-    list.push({ i, q, w: facing(t) });
+    list.push({ i, q, w: facing(t), only: only[root(t[0])] });
     grid.set(key, list);
   });
-  const nearest = (q, w) => {
+  const nearest = (q, w, group) => {
     const cell = q.map((x) => Math.floor(x / CELL));
     let best = -1, least = Infinity;
     for (let r = 0; r < 9 && (best < 0 || r < 2); r++) {
       for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) {
         if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) !== r) continue;
         for (const o of grid.get(`${cell[0] + x},${cell[1] + y},${cell[2] + z}`) ?? []) {
+          if (o.only !== group) continue;
           const turned = 1 - (w[0] * o.w[0] + w[1] * o.w[1] + w[2] * o.w[2]);
           const far = Math.hypot(q[0] - o.q[0], q[1] - o.q[1], q[2] - o.q[2]) + turned * 0.05;
           if (far < least) { least = far; best = o.i; }
@@ -133,7 +139,7 @@ function simpleVersion({ p, n, f, m, points }, materials, { error, triangles, sm
   for (let i = 0; i < points; i++) twins[one[i]].push(i);
   const corners = [];
   for (let i = 0; i < index.length; i += 3) {
-    const t = [index[i], index[i + 1], index[i + 2]], w = facing(t), material = nearest(middle(t), w);
+    const t = [index[i], index[i + 1], index[i + 2]], w = facing(t), material = nearest(middle(t), w, only[root(t[0])]);
     for (const k of t) {
       let best = twins[k][0], most = -Infinity;
       for (const o of twins[k]) {

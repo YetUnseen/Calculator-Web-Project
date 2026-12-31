@@ -100,7 +100,7 @@ export class BodyModel {
     const [sections, around] = DETAIL[detail];
     this.modelled = modelInfo(id) !== null;
     this.whole = detail !== 'full' || hasFullModel(id);
-    if (this.modelled) addModel(b, id, detail === 'full' ? MODEL.full : MODEL.light, lines.body.z0, looks?.mirrors);
+    if (this.modelled) addModel(b, id, detail === 'full' ? MODEL.full : MODEL.light, lines.body.z0, looks);
     else {
       buildShell(b, lines, sections, around);
       buildWells(b, lines, detail === 'full' ? 28 : 14);
@@ -150,7 +150,7 @@ export class BodyModel {
     if (this.far) return this.far;
     const { lines, mesh } = this;
     const b = new Builder();
-    if (this.modelled) addModel(b, this.id, MODEL.far, lines.body.z0, this.looks?.mirrors);
+    if (this.modelled) addModel(b, this.id, MODEL.far, lines.body.z0, this.looks);
     else buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
     buildParts(b, lines, this.looks, false, this.modelled);
     this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
