@@ -5,6 +5,7 @@ import {
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp } from '../core/math';
 import type { CarSpecs } from '../sim/types';
+import { loadFullModel } from '../vehicles/models';
 import { PlayerCar } from '../vehicles/PlayerCar';
 import { CarGlow } from '../vehicles/TrafficView';
 import type { Look } from '../world/looks';
@@ -254,6 +255,10 @@ export class Showroom {
       this.spin = -1.6;
     }
     this.fit();
+    if (car.model.whole) return;
+    void loadFullModel(specs.archetype).then((loaded) => {
+      if (loaded && this.car === car) this.setCar(specs, sheetSize);
+    });
   }
 
   setFrame(width: number, height: number, area: FreeArea) {

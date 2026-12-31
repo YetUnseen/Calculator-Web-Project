@@ -9,7 +9,7 @@ import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
 import { blankSheets, paintBody, type BodySheets } from './bodyPaint';
 import { buildParts, type Looks } from './bodyParts';
 import { paintDesign } from './designPaint';
-import { addModel, modelInfo } from './models';
+import { addModel, hasFullModel, MODEL, modelInfo } from './models';
 import { bodyOf } from './shapes';
 import { bodyUniforms, vehicleMaterial, type BodyUniforms } from './vehicleMaterial';
 import { rimStyle, Wheels } from './wheels';
@@ -89,6 +89,8 @@ export class BodyModel {
   private readonly plain: boolean;
   /** Made in Blender, rather than from curves and pictures. */
   readonly modelled: boolean;
+  /** Whether nothing finer can be had: a full model that is still on its way is stood in for by its light version. */
+  readonly whole: boolean;
 
   constructor(readonly id: ArchetypeId, readonly capacity: number, detail: Detail, sheetSize: number, private readonly looks?: Looks) {
     const lines = this.lines = new Lines(bodyOf(id));
@@ -97,7 +99,8 @@ export class BodyModel {
     const fine = detail !== 'traffic';
     const [sections, around] = DETAIL[detail];
     this.modelled = modelInfo(id) !== null;
-    if (this.modelled) addModel(b, id, detail === 'full' ? 0 : 1, lines.body.z0, looks?.mirrors);
+    this.whole = detail !== 'full' || hasFullModel(id);
+    if (this.modelled) addModel(b, id, detail === 'full' ? MODEL.full : MODEL.light, lines.body.z0, looks?.mirrors);
     else {
       buildShell(b, lines, sections, around);
       buildWells(b, lines, detail === 'full' ? 28 : 14);
@@ -147,7 +150,7 @@ export class BodyModel {
     if (this.far) return this.far;
     const { lines, mesh } = this;
     const b = new Builder();
-    if (this.modelled) addModel(b, this.id, 1, lines.body.z0, this.looks?.mirrors);
+    if (this.modelled) addModel(b, this.id, MODEL.far, lines.body.z0, this.looks?.mirrors);
     else buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
     buildParts(b, lines, this.looks, false, this.modelled);
     this.far = new Batch(b.build(), mesh.material as Material, this.capacity);

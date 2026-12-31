@@ -11,6 +11,7 @@ import { CityRouteController } from '../sim/route';
 import type { CarSpecs } from '../sim/types';
 import type { Dashboard } from '../ui/Dashboard';
 import { Fleet } from '../vehicles/Fleet';
+import { loadFullModel } from '../vehicles/models';
 import { PlayerCar } from '../vehicles/PlayerCar';
 import type { Other } from '../online/Session';
 import { OtherCars } from '../vehicles/OtherCars';
@@ -227,6 +228,11 @@ export class View {
     this.car = new PlayerCar(this.scene, specs, this.quality.tier.surfaceSize >= 512 ? 2048 : 1024, this.mirrors.textures, this.quality.tier.lite ? 'plain' : 'full');
     this.car.setWeather(this.weather);
     this.snap = true;
+    const { car } = this;
+    if (car.model.whole) return;
+    void loadFullModel(specs.archetype).then((loaded) => {
+      if (loaded && this.car === car) this.setCar(specs);
+    });
   }
 
   /** Where the names of the others go on the screen. */

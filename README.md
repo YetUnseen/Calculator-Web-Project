@@ -82,7 +82,9 @@ the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the 
 into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
 
 The scripts in `tools/blender/` build those three with Blender's Python module: `python tools/blender/build.py` writes the
-models, and `node tools/cars.mjs` packs them into `data/cars/`, from where `npm run build` puts them into `dist/cars.js`.
+models, and `node tools/cars.mjs` packs them into `data/cars/`, in full, light for traffic, and very simple for
+far away. `npm run build` puts the simple versions into `dist/cars.js` and each full one into `dist/cars/`, fetched when that
+car is driven or shown. `node tools/look.mjs` takes pictures of cars and places and measures what a frame costs.
 
 ### The D-100
 

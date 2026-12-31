@@ -15,6 +15,7 @@ import { Session } from '../online/Session';
 import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
+import { loadFullModel } from '../vehicles/models';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
@@ -146,6 +147,7 @@ export class Game {
     this.buildDrive();
     yield 0.78;
     this.buildInterface();
+    await loadFullModel(this.economy.getActiveCarSpecs().archetype);
     this.view.setCar(this.economy.getActiveCarSpecs());
     this.view.setGarageCar(this.economy.getActiveCarSpecs());
     yield 0.82;
