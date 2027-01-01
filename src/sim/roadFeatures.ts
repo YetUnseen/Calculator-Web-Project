@@ -59,7 +59,8 @@ export class RoadFeatures {
       this.route.isNearInterchange(s, 360, 480) ||
       this.route.isInsideAnyVisit(s, 140, 140) ||
       this.route.getHighwayTunnelAt(s) ||
-      this.route.map?.bridgeAt(s)
+      this.route.map?.bridgeAt(s) ||
+      this.route.stopNear(s, 90)
     );
   }
 
@@ -78,8 +79,17 @@ export class RoadFeatures {
     return radar;
   }
 
+  /** The number of a speed trap, or of a broken-down car, that is surely not beyond `s`. */
+  radarSlotBefore(s: number) {
+    return s <= RADAR_FIRST_S - 400 ? 0 : Math.max(0, Math.floor((s - RADAR_FIRST_S) / RADAR_STEP) - 1);
+  }
+
+  hazardSlotBefore(s: number) {
+    return s <= HAZARD_FIRST_S - 260 ? 0 : Math.max(0, Math.floor((s - HAZARD_FIRST_S) / HAZARD_STEP) - 1);
+  }
+
   _nextRadar(s: number) {
-    let slot = s <= RADAR_FIRST_S - 400 ? 0 : Math.max(0, Math.floor((s - RADAR_FIRST_S) / RADAR_STEP) - 1);
+    let slot = this.radarSlotBefore(s);
     let radar = this.getRadarBySlot(slot);
     while (radar.radarS < s) radar = this.getRadarBySlot(++slot);
     return radar;
@@ -97,7 +107,7 @@ export class RoadFeatures {
       out.limitKmh = this.route.map?.limitAt(currS) ?? radar.limitKmh;
       out.nearby = out.distToRadar <= RADAR_WARN_DIST;
     } else {
-      out.limitKmh = zoneInfo.zone === 'city' ? zoneInfo.city.speedLimitKmh : RAMP_LIMIT_KMH;
+      out.limitKmh = zoneInfo.zone === 'city' ? zoneInfo.city.speedLimitKmh : this.route.map?.turnAt(currS) ? this.route.map.limitAt(currS) : RAMP_LIMIT_KMH;
       out.nearby = false;
     }
     return out;
@@ -124,7 +134,7 @@ export class RoadFeatures {
   /** The next broken-down car at or just behind `s`. */
   getShoulderHazardInfo(s: number, out = {} as HazardInfo): HazardInfo {
     const currS = s || 0;
-    let slot = currS <= HAZARD_FIRST_S - 260 ? 0 : Math.max(0, Math.floor((currS - HAZARD_FIRST_S) / HAZARD_STEP) - 1);
+    let slot = this.hazardSlotBefore(currS);
     let hazard = this.getShoulderHazardBySlot(slot);
     while (hazard.hazardS < currS - 12) hazard = this.getShoulderHazardBySlot(++slot);
     out.slot = hazard.slot;

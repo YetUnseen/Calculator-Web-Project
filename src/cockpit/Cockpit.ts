@@ -19,6 +19,7 @@ import { buildHandbrake, buildLever, STICK_PIVOT } from './levers';
 import { buildRear } from './rear';
 import { Room } from './Room';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
+import { buildHands } from './hands';
 import { buildDriver, buildSeat } from './seats';
 import { buildCeiling, buildDoors, buildFloor, buildRoof, buildSides } from './shell';
 import { roundRect, slab } from './sheet';
@@ -108,7 +109,9 @@ export class Cockpit {
       buildSeat(b, driverX, room.seatZ, room.hip, this.eye.y - 0.02, design);
       buildRear(b, room, design);
     });
-    b.into('person', () => buildDriver(b, this.eye, room.hip, { ...wheel, r: rim.r }));
+    let hands = false;
+    b.into('hands', () => { hands = buildHands(b); });
+    b.into('person', () => buildDriver(b, this.eye, room.hip, hands ? null : { ...wheel, r: rim.r }));
 
     this.mount = new Matrix4().makeRotationX(wheel.tilt).setPosition(wheel.x, wheel.y, wheel.z);
     this.stick.set(places.lever.x, places.lever.y - STICK_PIVOT, places.lever.z);
@@ -264,7 +267,8 @@ export class Cockpit {
     this.uniforms.uSunIn.value.copy(toSun);
     const { speedKmh } = player;
     const follow = clamp(drive.route.getCurvature(player.view.s) * Math.min(speedKmh, 180) * 2.2, -0.14, 0.14);
-    this.arms.shift(dt, player.gear, player.transmissionMode !== 'AUTO', bones[BONE.lever], this.stick);
+    // In a car with a stick somebody has to move it, also when the game chooses the gears
+    this.arms.shift(dt, player.gear, true, bones[BONE.lever], this.stick);
     this.steer(clamp(-player.view.steer * 1.5 - follow, -1.7, 1.7), player.paddleAnimTimer > 0 ? Math.sign(player.paddleAnimDir) : 0);
     bones[BONE.handbrake].makeRotationAxis(X, player.handbrake * 0.42).setPosition(this.brake);
     this.uniforms.uAccent.value.setHex(this.ambient ?? (zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff));

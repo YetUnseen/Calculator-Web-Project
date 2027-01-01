@@ -1,17 +1,20 @@
-// Looks along the whole D-100 for buildings and streets on the road, low bridges, bumps and tight bends.
+// Looks along a whole road for buildings and streets on the road, low bridges, bumps and tight bends.
 //   npx esbuild tools/d100/check.ts --bundle --platform=node --format=esm --outfile=/tmp/check.mjs
-//   node /tmp/check.mjs 0 1 found.json
+//   node /tmp/check.mjs 0 1 found.json        (the D-100)
+//   node /tmp/check.mjs 0 1 found.json nma    (the one to the motorway)
 import fs from 'node:fs';
 import { D100Map, BLOCK_LENGTH } from '../../src/sim/d100';
 import { CityRouteController } from '../../src/sim/route';
 import { Strand } from '../../src/world/RoadNetwork';
 import { Land } from '../../src/world/Land';
 const r=(n:string)=>new Uint8Array(fs.readFileSync('data/'+n+'.bin'));
-const map=new D100Map(r('d100'),r('streets'));
+const first=new D100Map(r('d100'),r('streets')), other=new D100Map(r('nma'),r('nma_streets')); first.join(other);
+const map=process.argv[5]==='nma'?other:first;
 const part=+process.argv[2], parts=+process.argv[3];
 const route=new CityRouteController(); (route as any).useMap(map,0);
 const strand=new Strand(route,null,-Infinity,null,1e9); const land=new Land(); land.map=map;
-const from=Math.floor(map.endS/parts*part/144)*144, to=Math.floor(map.endS/parts*(part+1)/144)*144;
+const begin=map.motorway?map.forkS+300:0, long=map.endS-begin;
+const from=Math.ceil((begin+long/parts*part)/144)*144, to=Math.floor((begin+long/parts*(part+1))/144)*144;
 const found:Record<string,[number,number,string][]>={};
 const say=(kind:string,s:number,v:number,t='')=>{(found[kind]??=[]).push([Math.round(s),+v.toFixed(3),t]);};
 const g:any={height:0,offRoad:0,biome:[0,0,0,0],urban:0,d:0,s:0};

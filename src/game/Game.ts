@@ -29,6 +29,7 @@ import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
 import { KeySettings } from '../ui/KeySettings';
+import { FrameRate } from '../ui/FrameRate';
 import { Minimap } from '../ui/Minimap';
 import { Modal } from '../ui/Modal';
 import { RoomHud, Rooms } from '../ui/Rooms';
@@ -103,6 +104,9 @@ export class Game {
   private touchPanel: TouchPanel;
   private look: LookControls;
   private minimap: Minimap;
+  private frameRate = new FrameRate();
+  /** Milliseconds spent on the steps since the last frame. */
+  private stepMs = 0;
   private keySettings: KeySettings;
   private radio: Radio;
 
@@ -127,7 +131,6 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private roadEnded = false;
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
 
@@ -192,7 +195,6 @@ export class Game {
       isMetric: () => economy.settings.metric,
       clutchName: () => (this.usesTouch ? 'the clutch' : `${keyName(economy.settings.bindings.clutch)} (clutch)`),
       onCrash: ({ unlockedCar }) => this.showCrash(unlockedCar),
-      onRoadEnd: () => { this.roadEnded = true; },
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
@@ -203,6 +205,7 @@ export class Game {
     this.dashboard = new Dashboard(this.drive, economy);
     this.minimap = new Minimap(view.world);
     this.minimap.visible = economy.settings.minimap;
+    this.frameRate.visible = economy.settings.frameRate;
     this.loop = new GameLoop({ step: (dt) => this.step(dt), frame: (dt, alpha) => this.frame(dt, alpha) });
   }
 
@@ -319,8 +322,21 @@ export class Game {
   /** Puts the chosen road under the car. The drive has to start over afterwards. */
   private chooseRoad() {
     const { road, start } = this.conditions;
-    const map = road === 'D100' ? this.map : null;
-    this.view.route.useMap(map, map ? map.startFrom(start) : 0);
+    const from = road === 'D100' ? this.placeOf(start) : null;
+    this.view.route.useMap(from && from.map, from ? from.map.startFrom(from.place) : 0);
+  }
+
+  /** Which of the real roads a place to start from is on, and its number there: first come those on the D-100, then those on the motorway. */
+  private placeOf(start: number): { map: D100Map; place: number } | null {
+    const { map } = this;
+    if (!map) return null;
+    const count = map.places.length, next = map.branch?.map;
+    return start >= count && next ? { map: next, place: Math.min(start - count, next.places.length - 1) } : { map, place: start < count ? start : 0 };
+  }
+
+  private placeNames() {
+    const { map } = this;
+    return [...map?.places.map(({ name }) => name) ?? [], ...map?.branch?.map.places.map(({ name }) => `${name} (O-7)`) ?? []];
   }
 
   /** What a room decides for everyone in it, or the player's own choice. */
@@ -362,24 +378,30 @@ export class Game {
     this.economy.changeSetting('road', road);
     this.economy.changeSetting('start', start);
     this.chooseRoad();
-    const { map } = this.view.route;
-    this.restart(map ? `D-100 from ${map.places[start]?.name ?? 'Tuzla'}` : 'Coast highway');
+    const from = this.view.route.map && this.placeOf(start);
+    this.restart(from ? `${from.map.motorway ? 'O-7' : 'D-100'} from ${from.map.places[from.place].name}` : 'Coast highway');
   }
 
   private restart(message = '') {
     const { map } = this.view.route;
     const { player } = this.drive;
     if (this.session) {
-      const { start } = this.session.room;
+      const { start } = this.session.room, from = map && this.placeOf(start);
+      // A wreck on the other road than the one that everybody starts on stays there
+      if (!player.crashed && from && from.map !== map) this.view.route.useMap(from.map);
       // A wreck is cleared away where it stands: the others would be far ahead otherwise
-      this.view.route.startS = player.crashed ? player.s : (map ? map.startFrom(start) : 0) + (this.session.you % 5) * 13;
+      this.view.route.startS = player.crashed ? player.s : (from ? from.map.startFrom(from.place) : 0) + (this.session.you % 5) * 13;
       message ||= player.crashed ? 'Back on the road' : '';
     } else if (map) {
       // After a crash the drive goes on from the last place, or nobody would ever see the end of this road
-      const { start } = this.economy.settings;
-      const place = player.crashed ? Math.max(start, map.nextPlace(player.s) - 1) : start;
-      this.view.route.startS = map.startFrom(place);
-      message ||= player.crashed ? `Back to ${map.places[place].name}` : '';
+      let to = this.placeOf(this.economy.settings.start)!;
+      if (player.crashed) {
+        const last = map.nextPlace(player.s) - 1;
+        if (map !== to.map || last > to.place) to = { map, place: last };
+        message ||= `Back to ${map.places[to.place]?.name ?? 'the link road'}`;
+      }
+      if (to.map !== map) this.view.route.useMap(to.map);
+      this.view.route.startS = to.map.startFrom(to.place);
     }
     this.restartDrive();
     this.setState('driving');
@@ -393,13 +415,11 @@ export class Game {
   private step(dt: number) {
     if (this.state === 'garage') return;
     if (this.usesTouch && this.economy.settings.touch.autoGas) this.updatePedals();
+    const began = performance.now();
     this.session?.before(dt);
     this.drive.step(dt);
     this.session?.after(dt);
-    if (this.roadEnded) {
-      this.roadEnded = false;
-      this.restart('End of the road, back to the start');
-    }
+    this.stepMs += performance.now() - began;
     if (this.state !== 'crashed') return;
     this.crashedFor += dt;
     if (this.crashedFor >= CRASH_SCREEN_DELAY) this.crashMenu.open();
@@ -415,7 +435,10 @@ export class Game {
     }
     if (this.state === 'driving') view.quality.reportFrame(elapsed);
     this.alpha = alpha;
+    const began = performance.now();
     this.draw(dt);
+    this.frameRate.update(elapsed, performance.now() - began + this.stepMs, view.canvas, view.quality.tier.name);
+    this.stepMs = 0;
     const throttle = drive.assist.mode === 'cruise' ? Math.max(drive.input.throttle, 0.25) : drive.input.throttle;
     const scene = this.audioScene;
     scene.throttle = throttle;
@@ -498,7 +521,7 @@ export class Game {
     this.line = new Connection({ message: (message) => this.hear(message), link: (link) => this.linked(link) });
     this.roomHud = new RoomHud();
     this.rooms = new Rooms({
-      places: this.map?.places.map(({ name }) => name) ?? [],
+      places: this.placeNames(),
       owns: (car) => this.economy.state.ownedCars.includes(car),
       create: (room, car) => {
         this.entry = { id: '', password: room.password, car };
@@ -694,8 +717,13 @@ export class Game {
   /** Starts again a little behind someone else in the room. */
   private driveTo(id: number) {
     const other = this.session?.others.get(id);
-    if (!other || other.visit >= 0) return;
-    this.view.route.startS = Math.max(0, other.track.s - 45);
+    const { route } = this.view, { map } = this;
+    if (!other || (other.visit >= 0 && !route.map)) return;
+    if (route.map && map) {
+      const road = other.visit === 0 || other.visit === 2 ? map.branch?.map ?? map : map;
+      route.useMap(other.visit > 0 ? road.carriedOn(Infinity) : road);
+    }
+    route.startS = Math.max(0, other.track.s + (route.sharedShift(other.visit) || 0) - 45);
     this.restartDrive();
     this.setState('driving');
     this.syncSettings();
@@ -721,7 +749,7 @@ export class Game {
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
       setFreeLane: (lane) => this.setFreeLane(lane),
-      places: this.map?.places.map(({ name }) => name) ?? [],
+      places: this.placeNames(),
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
       setAssist: (mode) => this.drive.assist.setMode(mode, this.drive.radar.limitKmh),
@@ -1234,6 +1262,11 @@ export class Game {
         economy.changeSetting('motionBlur', !settings.motionBlur);
         this.changed(!settings.motionBlur ? 'Motion blur off' : this.view.quality.tier.motionBlur ? 'Motion blur on' : 'Motion blur needs low graphics or higher');
         break;
+      case 'rate':
+        economy.changeSetting('frameRate', !settings.frameRate);
+        this.frameRate.visible = settings.frameRate;
+        this.changed(settings.frameRate ? 'Frame rate shown' : 'Frame rate hidden');
+        break;
       case 'mute':
         economy.changeSetting('muted', !settings.muted);
         this.audio.setMuted(settings.muted);
@@ -1295,6 +1328,7 @@ export class Game {
       minimap: settings.minimap,
       muted: settings.muted,
       motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
+      frameRate: settings.frameRate,
       quality: view.quality.label,
       seat: economy.getSeatConfig()
     });

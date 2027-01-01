@@ -29,10 +29,12 @@ export class Roadside {
 
     const exit = route.findNextExit(from - 400);
     for (const { exitS, city } of [exit, route.findNextExit(exit.exitS + 10)]) {
+      // The real road has signs of its own
+      if (route.map) continue;
+      this.when(exitS + 128, (s) => this.roadSign(s, strand.row(s).right + 2.6, 1.7, 1.7, SIGNS.gore));
       this.when(exitS - 1000, (s) => this.gantry(s, SIGNS.advance(city.id), null));
       this.when(exitS - 430, (s) => this.gantry(s, SIGNS.advance(city.id), SIGNS.through));
       this.when(exitS - 60, (s) => this.gantry(s, SIGNS.exit(city.id), SIGNS.through));
-      this.when(exitS + 128, (s) => this.roadSign(s, strand.row(s).right + 2.6, 1.7, 1.7, SIGNS.gore));
     }
     const visit = route.visits[route.visits.length - 1];
     if (visit) {
@@ -40,7 +42,7 @@ export class Roadside {
       this.when(visit.rampInEndS - 60, (s) => this.roadSign(s, strand.row(s).right + 1.3, 0.9, 0.9, SIGNS.limit(visit.city.speedLimitKmh)));
     }
 
-    for (let slot = 0, seen = 0; slot < 400 && seen < 1; slot++) {
+    for (let slot = Math.max(0, features.radarSlotBefore(from) - 4); ; slot++) {
       const radar = features.getRadarBySlot(slot);
       if (radar.radarS > to + 500) break;
       if (radar.radarS < from - 20) continue;
@@ -52,7 +54,7 @@ export class Roadside {
       });
       this.when(radar.radarS - 120, (s) => this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)));
     }
-    for (let slot = 0; slot < 1000; slot++) {
+    for (let slot = Math.max(0, features.hazardSlotBefore(from) - 4); ; slot++) {
       const hazard = features.getShoulderHazardBySlot(slot);
       if (hazard.hazardS > to + 60) break;
       if (hazard.hazardS < from - 60) continue;

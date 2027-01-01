@@ -15,7 +15,7 @@ const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number)
   fov: { scale: 1, text: (v) => `${v}°` }
 };
 
-export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur';
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur' | 'rate';
 
 /** What each control does. */
 export interface SettingsActions {
@@ -23,7 +23,7 @@ export interface SettingsActions {
   setTransmission(mode: TransmissionMode): void;
   setDriveMode(mode: DriveMode): void;
   setWeather(index: number): void;
-  /** The places on the D-100 that a drive can start from. */
+  /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
   setTraffic(level: number): void;
   setFreeLane(lane: number): void;
@@ -54,6 +54,7 @@ export interface SettingsState {
   minimap: boolean;
   muted: boolean;
   motionBlur: boolean;
+  frameRate: boolean;
   quality: string;
   seat: SeatConfig;
 }
@@ -108,7 +109,7 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, driveMode, weather, traffic, live, freeLane, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, weather, traffic, live, freeLane, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-mode', driveMode);
@@ -134,6 +135,7 @@ export class SettingsPanels {
       minimap: minimap ? 'On' : 'Off',
       mute: muted ? 'Off' : 'On',
       blur: motionBlur ? 'On' : 'Off',
+      rate: frameRate ? 'On' : 'Off',
       quality
     };
     for (const button of all('[data-toggle]')) {

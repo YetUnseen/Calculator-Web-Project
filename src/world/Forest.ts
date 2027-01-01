@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { send } from '../render/buffers';
 import { clamp, smoothstep } from '../core/math';
+import { LAYERS } from '../render/Mirrors';
 import { lit, shared } from '../render/shared';
 import type { Tier } from '../render/quality';
 import { shadowsNearby } from './detail';
@@ -247,6 +248,8 @@ export class Forest {
     this.sowing = null;
     if (tier.grass === 0) return;
     const mesh = this.grass = new Mesh(tuft(tier.grass), grassMaterial(this.sheet));
+    // Too small to be seen in a mirror
+    mesh.layers.set(LAYERS.straight);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     this.group.add(mesh);
@@ -542,7 +545,7 @@ export class Forest {
       strand.point(s, d, 0, p);
       this.land.ground(p.x, p.z, samples, 0, this.ground);
       const { biome, height, offRoad } = this.ground;
-      if (offRoad < 1 || out1 < (right ? row.openRight : row.openLeft) + 0.4 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;
+      if (offRoad < 1 || out1 < (right ? Math.max(row.openRight, row.platform) : row.openLeft) + 0.4 || this.land.map?.onStreet(p.x, p.z, s, 0.4)) continue;
       const verge = out1 < 3 ? -0.05 - (out1 - 0.9) * 0.129 : -0.32 - (out1 - 3) * 0.347;
       const y = Math.max(height, p.y + verge);
       const kind = biome[2] > 0.5 ? 2 : biome[1] > 0.5 ? 1 : biome[3] > 0.5 ? 3 : 0;

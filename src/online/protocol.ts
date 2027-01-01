@@ -72,7 +72,8 @@ export interface RoomDriver extends DriverInfo {
 
 /**
  * Where a car is: `[time, s, d, speed, speed across, yaw, steer, flags, visit]`. Time is the server's,
- * in seconds; `visit` is the slot of the exit a driver took, -1 on the highway.
+ * in seconds; `visit` is the road: the slot of the exit a driver took, -1 on the highway. On the real roads see
+ * `CityRouteController.roadAt`; `s` is in metres of the survey there, and 300000 less those on the way back.
  */
 export type CarState = [t: number, s: number, d: number, v: number, across: number, yaw: number, steer: number, flags: number, visit: number];
 export const FLAG = { brake: 1, left: 2, right: 4, lights: 8, highBeams: 16, crashed: 32, away: 64 } as const;

@@ -1,3 +1,5 @@
+import { islandHalf, PLATFORM, PLATFORM_DEPTH } from '../sim/busStops';
+import { LINK_RAMP, type D100Map } from '../sim/d100';
 import { narrow, wide } from '../core/lanes';
 import { smoothstep } from '../core/math';
 import { RoadFeatures } from '../sim/roadFeatures';
@@ -29,6 +31,8 @@ export interface Row {
   opposing: boolean;
   railLeft: boolean;
   railRight: boolean;
+  /** Whether the ground falls away on the right, or another road lies there. */
+  vergeRight: boolean;
   tunnel: Tunnel | null;
   /** 0 to 1: how much of a street this is rather than a highway. */
   urban: number;
@@ -37,6 +41,9 @@ export interface Row {
   /** How far a joining street's asphalt reaches beyond our edge, and beyond the other direction's. */
   openRight: number;
   openLeft: number;
+  /** How deep the platform of a bus stop is here, on the plans, and half the width of the island before it, in metres; 0 where there is none. */
+  platform: number;
+  island: number;
 }
 
 export const OPPOSING_OUTER = -25.9;
@@ -44,6 +51,13 @@ export const OPPOSING_INNER = -9.8;
 export const MEDIAN_D = -9.45;
 /** Real places, not those on the plans. */
 export const OPPOSING_LANES = [-14.3, -18, -21.7].map(wide);
+
+/** How far past the end of a road the other side of it is still that road's, and how long a road is kept that was joined. */
+const ROUND_THE_BEND = 150, JOINED_KEPT = 420;
+/** Where a turning runs along the road that it joins, in metres before its end: from the first, they touch; between these, one drives from one to the other. */
+const JOINING = [420, 330, 196] as const;
+/** So far beside the pavement a line is not seen. */
+const NO_LINE = 4;
 
 const place = { s: 0, d: 0 };
 const spot = { x: 0, y: 0, z: 0 };
@@ -53,13 +67,20 @@ export class Strand {
   readonly path: RoadPath;
   readonly features: RoadFeatures;
   private readonly bounds = {} as RoadBounds;
+  /** Nothing of it is shown before this distance. */
+  since = -Infinity;
+  /** The road that this one comes to, and where it has become that. */
+  joins: { other: Strand; at: number } | null = null;
+  /** Where another road comes to this one. */
+  joined = NaN;
 
   constructor(
     readonly route: CityRouteController,
     readonly parent: Strand | null,
     /** Where it starts to be a road of its own. */
     readonly from: number,
-    readonly visit: Visit | null,
+    /** Number of the exit that leads here, for a road that splits off. */
+    readonly slot: number | null,
     /** Nothing of it is shown beyond this distance. */
     public to: number
   ) {
@@ -94,8 +115,11 @@ export class Strand {
     out.bridge = !!route.map?.bridgeAt(s);
     out.openRight = (!out.bridge && !out.tunnel && route.map?.opening(s, 1)) || 0;
     out.openLeft = (!out.bridge && !out.tunnel && route.map?.opening(s, -1)) || 0;
-    const { visit } = this;
-    const city = zone.city ? route.visits[route.visits.length - 1] : null;
+    const stop = route.stopNear(s), ds = stop ? s - stop.s : 0;
+    out.platform = stop && Math.abs(ds) <= PLATFORM ? PLATFORM_DEPTH : 0;
+    out.island = stop ? Math.max(0, islandHalf(ds)) : 0;
+    if (stop && Math.abs(ds) < PLATFORM + 8) out.openRight = 0;
+    const city = zone.city && !route.map ? route.visits[route.visits.length - 1] : null;
     if (city && zone.zone !== 'ramp_in') {
       out.urban = smoothstep(city.rampInEndS - 30, city.rampInEndS + 10, s) * (1 - smoothstep(city.cityEndS, city.cityEndS + 60, s));
     }
@@ -103,9 +127,10 @@ export class Strand {
     out.right = narrow(b.maxD) + 0.75;
     out.railLeft = !out.opposing;
     out.railRight = out.urban < 0.5;
+    out.vergeRight = true;
 
     // Where a ramp still runs beside the highway, the highway's own surface takes over
-    if (this.parent && visit && s < this.from + 170 && zone.zone === 'ramp_in') {
+    if (this.parent && s < this.from + (route.map ? LINK_RAMP : 170) && zone.zone === 'ramp_in') {
       const edge = this.clearOf(this.parent, s);
       if (edge > out.left - 1.6) {
         out.left = Math.max(out.left, edge);
@@ -113,8 +138,30 @@ export class Strand {
         out.railLeft = false;
       }
     }
+    if (this.joins && s > this.joins.at - JOINING[0] && s < this.joins.at) {
+      const edge = this.clearOf(this.joins.other, s);
+      if (edge > out.left - 1.6) {
+        out.left = Math.max(out.left, edge);
+        // No line between the two from there on
+        out.lineLeft = Math.min(out.lineLeft, edge - NO_LINE);
+        out.railLeft = false;
+        if (out.left > out.right - 1) out.railRight = false;
+        out.right = Math.max(out.right, out.left + 0.02);
+      }
+    }
     if (zone.zone === 'highway' && this.isBesideRamp(s)) out.railRight = false;
+    const left = this.joined - s;
+    if (left > JOINING[2] && left < JOINING[1]) out.railRight = false;
+    if (left > JOINING[2] && left < JOINING[1] - 50) {
+      out.vergeRight = false;
+      out.lineRight += NO_LINE;
+    }
     return out;
+  }
+
+  /** Whether the road that it comes to is drawn here in its place. */
+  hides(from: number) {
+    return this.joins !== null && from >= this.joins.at - 144 && from < this.joins.at;
   }
 
   /** The `d` on this road at which the pavement of `other` ends. */
@@ -133,7 +180,7 @@ export class Strand {
 
   private isBesideRamp(s: number) {
     const exit = this.route.findNextExit(s - 160);
-    return s > exit.exitS + 36 && s < exit.exitS + 148;
+    return s > exit.exitS + 36 && s < exit.exitS + (this.route.map ? 190 : 148);
   }
 }
 
@@ -143,6 +190,8 @@ export class RoadNetwork {
   strands: Strand[] = [];
   private seenVisit: Visit | null = null;
   private readonly ramps = new Map<number, Strand>();
+  /** The road whose neighbours were added last. */
+  private sceneryOf: D100Map | null = null;
 
   constructor(private readonly route: CityRouteController, public viewDistance: number) {
     this.reset();
@@ -150,6 +199,7 @@ export class RoadNetwork {
 
   reset() {
     this.ramps.clear();
+    this.sceneryOf = null;
     this.seenVisit = this.route.activeVisit;
     this.current = new Strand(this.route.fork(this.route.activeVisit), null, -Infinity, null, 0);
     this.strands = [this.current];
@@ -159,14 +209,13 @@ export class RoadNetwork {
   update(playerS: number) {
     const { route, ramps } = this;
     const { activeVisit } = route;
+    if (route.map !== this.current.route.map && this.current.route.map?.branch?.map !== route.map) this.current.route._follow(route.map);
+    if (route.map !== this.current.route.map) this.follow(ramps.get(0) ?? this.addRamp(this.current.route.findNextExit(0)), 0);
     if (activeVisit && activeVisit !== this.seenVisit) {
       this.seenVisit = activeVisit;
-      const taken = ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city });
-      ramps.delete(activeVisit.slot);
-      this.current.to = Math.min(this.current.to, taken.from + LEFTOVER_LENGTH);
-      this.current = taken;
+      this.follow(ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city }), activeVisit.slot);
     }
-    this.current.to = Math.max(this.current.to, playerS + this.viewDistance);
+    this.current.to = Math.max(this.current.to, Math.min(playerS + this.viewDistance, this.turning(playerS)));
 
     // Ramps ahead, on the road being driven
     let from = playerS - 400;
@@ -178,16 +227,48 @@ export class RoadNetwork {
     }
     this.strands = this.strands.filter((strand) => {
       if (strand === this.current) return true;
+      if (strand.joined) return playerS < strand.joined + JOINED_KEPT;
       if (strand === this.current.parent) return playerS < this.current.from + LEFTOVER_LENGTH;
       const keep = playerS < strand.from + 700;
-      if (!keep && strand.visit) ramps.delete(strand.visit.slot);
+      if (!keep && strand.slot !== null) ramps.delete(strand.slot);
       return keep;
     });
   }
 
+  /** What a turning ahead changes. Returns how far the road may be shown for now. */
+  private turning(playerS: number) {
+    const { current } = this, { map } = current.route, turn = map?.turnings[0];
+    if (!turn) return Infinity;
+    if (!turn.joins) {
+      // Once round it leads along its own other side, where the same ground must not be drawn twice
+      if (playerS < turn.from + ROUND_THE_BEND) return turn.to;
+      current.since = turn.from;
+      return Infinity;
+    }
+    if (this.sceneryOf !== map && playerS < turn.to && playerS + this.viewDistance > turn.from - 300) {
+      this.sceneryOf = map;
+      let other: Strand | null = null;
+      for (const { map: seen, from, to, splits } of map!.scenery) {
+        other = new Strand(current.route.fork(null, seen), splits ? other : null, from, null, to);
+        other.joined = turn.to;
+        if (!splits) current.joins = { other, at: turn.to };
+        this.strands.push(other);
+      }
+    }
+    return Infinity;
+  }
+
+  /** The car is on one of the ramps now. */
+  private follow(ramp: Strand, slot: number) {
+    this.ramps.delete(slot);
+    this.current.to = Math.min(this.current.to, ramp.from + LEFTOVER_LENGTH);
+    this.current = ramp;
+  }
+
   private addRamp(exit: ExitSlot) {
-    const visit = planVisit(exit);
-    const strand = new Strand(this.current.route.fork(visit), this.current, visit.forkS, visit, visit.forkS + RAMP_PREVIEW);
+    const { route } = this.current;
+    const branch = route.map?.branch, visit = branch ? null : planVisit(exit), from = branch?.s ?? visit!.forkS;
+    const strand = new Strand(route.fork(visit, branch?.map), this.current, from, exit.slot, from + RAMP_PREVIEW);
     this.ramps.set(exit.slot, strand);
     this.strands.push(strand);
     return strand;

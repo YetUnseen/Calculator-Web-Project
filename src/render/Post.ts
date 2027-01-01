@@ -175,6 +175,31 @@ function keepShadeSmallNearby(pass: N8AOPostPass) {
   }
 }
 
+/** Brings back the edges of a picture that is drawn with fewer pixels than the screen has, without bright or dark rims: no pixel gets beyond its neighbours. */
+class SharpenEffect extends Effect {
+  constructor() {
+    super('SharpenEffect', /* glsl */`
+      uniform float uSharpen;
+      // Roughly as the eye sees brightness
+      vec3 seen(vec2 at){ return sqrt(clamp(texture2D(inputBuffer,at).rgb,0.,1.)); }
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){
+        vec3 c=sqrt(clamp(inputColor.rgb,0.,1.));
+        vec3 n=seen(uv+vec2(0.,texelSize.y)), s=seen(uv-vec2(0.,texelSize.y)), e=seen(uv+vec2(texelSize.x,0.)), w=seen(uv-vec2(texelSize.x,0.));
+        vec3 least=min(min(n,s),min(e,w)), most=max(max(n,s),max(e,w));
+        vec3 low=min(least,c)/(4.*most+1e-3), high=(1.-max(most,c))/(4.*least-4.-1e-3);
+        vec3 room=max(-low,high); float share=max(-.1875,min(max(room.r,max(room.g,room.b)),0.))*uSharpen;
+        vec3 o=(share*(n+s+e+w)+c)/(4.*share+1.);
+        outputColor=vec4(o*o,inputColor.a);
+      }`, {
+      blendFunction: BlendFunction.SRC, attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['uSharpen', new Uniform(0)]])
+    });
+  }
+
+  set amount(value: number) {
+    this.uniforms.get('uSharpen')!.value = value;
+  }
+}
+
 /** Everything that happens to the picture between drawing the scene and showing it. */
 export class Post {
   readonly grade = new GradeEffect();
@@ -183,6 +208,9 @@ export class Post {
   private lite: LitePicture | null = null;
   private bloom: BloomEffect | null = null;
   private blur: SpeedBlurEffect | null = null;
+  private blurPass: EffectPass | null = null;
+  private sharpen: SharpenEffect | null = null;
+  private sharpenPass: EffectPass | null = null;
   private keep: KeepFramePass | null = null;
   private occlusion: N8AOPostPass | null = null;
   /** Light in the air, if this quality level has it. */
@@ -194,12 +222,16 @@ export class Post {
 
   constructor(private readonly renderer: WebGLRenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: Sun | null) {}
 
-  /** Puts the passes together for a quality level. */
-  rebuild(tier: Tier, width: number, height: number) {
+  /**
+   * Puts the passes together for a quality level.
+   * @param density pixels for each of the screen's points. On a dense screen soft things need not be worked out for every pixel
+   */
+  rebuild(tier: Tier, width: number, height: number, density = 1) {
     this.composer?.dispose();
     this.lite?.dispose();
     this.composer = this.bloom = this.lite = null;
     this.keep = this.occlusion = this.blur = this.air = null;
+    this.blurPass = this.sharpenPass = this.sharpen = null;
     this.fresh = true;
     shared.uLastFrame.value = null;
     const { renderer, scene, camera } = this;
@@ -213,12 +245,13 @@ export class Post {
     composer.addPass(new RenderPass(scene, camera));
     if (tier.roadReflections) {
       this.keep = new KeepFramePass(camera);
+      this.keep.enabled = false;
       composer.addPass(this.keep);
     }
     if (tier.ambientOcclusion !== 'off') {
       const pass = this.occlusion = new N8AOPostPass(scene, camera, width, height);
       Object.assign(pass.configuration, {
-        aoRadius: 1.9, distanceFalloff: 0.7, intensity: 2.4, halfRes: tier.ambientOcclusion === 'half',
+        aoRadius: 1.9, distanceFalloff: 0.7, intensity: 2.4, halfRes: tier.ambientOcclusion === 'half' || density >= 1.5,
         aoSamples: 16, denoiseSamples: 6, denoiseRadius: 10, gammaCorrection: false, transparencyAware: false
       });
       (pass as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
@@ -227,11 +260,11 @@ export class Post {
     }
     if (tier.motionBlur > 0) {
       this.blur = new SpeedBlurEffect(tier.motionBlur);
-      composer.addPass(new EffectPass(camera, this.blur));
+      composer.addPass(this.blurPass = new EffectPass(camera, this.blur));
     }
     const effects: Effect[] = [];
     if (tier.air) {
-      this.air = new AirEffect(tier.air);
+      this.air = new AirEffect({ ...tier.air, scale: tier.air.scale * Math.min(1, 1.4 / density) });
       this.air.camera = camera;
       this.air.sun = this.sun;
       effects.push(this.air);
@@ -247,6 +280,8 @@ export class Post {
     composer.addPass(new EffectPass(camera, ...effects));
     if (tier.antialias === 'smaa') composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
     else if (tier.antialias === 'fast') composer.addPass(new EffectPass(camera, new FXAAEffect()));
+    if (tier.antialias !== 'off') composer.addPass(this.sharpenPass = new EffectPass(camera, this.sharpen = new SharpenEffect()));
+    this.setSharpening(1);
     this.setSize(width, height);
   }
 
@@ -255,6 +290,17 @@ export class Post {
     if (!this.lite) return;
     const ratio = this.renderer.getPixelRatio();
     this.lite.setSize(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
+  }
+
+  /** @param sharpness the share of its full number of pixels across that the picture is drawn with */
+  setSharpening(sharpness: number) {
+    const { sharpen, sharpenPass, composer } = this;
+    if (!sharpen || !sharpenPass || !composer) return;
+    const on = sharpness < 0.97;
+    sharpen.amount = Math.min(1, 0.35 + (1 - sharpness) * 1.6);
+    sharpenPass.enabled = sharpenPass.renderToScreen = on;
+    // Whichever comes last draws on the screen
+    composer.passes[composer.passes.length - 2].renderToScreen = !on;
   }
 
   setLook(look: Look) {
@@ -306,7 +352,15 @@ export class Post {
       toWorld.copy(this.matrix).invert();
       if (this.fresh) before.copy(this.matrix);
       else if (shift.lengthSq() > 0) before.multiply(new Matrix4().makeTranslation(this.world.copy(shift)));
-      this.blur.set('uAmount', this.fresh || dt <= 0 ? 0 : blur * Math.min(1.6, (1 / 60) / dt));
+      const amount = this.fresh || dt <= 0 ? 0 : blur * Math.min(1.6, (1 / 60) / dt);
+      this.blur.set('uAmount', amount);
+      this.blurPass!.enabled = amount > 0.002;
+    }
+    if (this.keep) {
+      // Only a wet road shows the frame before, and right after the rain began there is none yet
+      const wet = shared.uReflect.value > 0;
+      if (wet && !this.keep.enabled) shared.uReflect.value = 0;
+      this.keep.enabled = wet;
     }
     if (this.fresh) shared.uReflect.value = 0;
     if (this.lite) this.lite.render(this.scene, camera);

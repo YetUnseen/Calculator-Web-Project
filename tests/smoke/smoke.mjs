@@ -226,6 +226,69 @@ check('drives the real D-100 from end to end', async (page) => {
   assert.ok(Math.min(...seen) > 4, `houses along the road: ${seen}`);
 });
 
+check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes back onto the D-100', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  const exit = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, { branch } = view.route.map;
+    view.route.startS = branch.s - 700;
+    g.restartDrive();
+    for (let i = 0; i < 60 * 70 && player.s < branch.s + 700; i++) {
+      const goal = player.s < branch.s - 200 ? 5.4 : player.s < branch.s + 40 ? 9.6 : 5;
+      const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+      traffic.vehicles.length = 0;
+      drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
+      drive.input.throttle = player.speed < 22 ? 0.7 : 0;
+      drive.step(1 / 60);
+      if (i % 30 === 0) g._redraw();
+    }
+    return { motorway: view.route.map === branch.map, past: player.s - branch.s, damage: player.damage };
+  }`);
+  assert.ok(exit.motorway && exit.past >= 700 && exit.damage === 0, JSON.stringify(exit));
+  const ends = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, { map } = view.route, ends = [];
+    for (let part = 0; part < 12; part++) {
+      const from = map.forkS + 900 + (map.endS - map.forkS - 2900) * part / 11;
+      view.route.startS = from;
+      g.restartDrive();
+      for (let i = 0; i < 60 * 8; i++) {
+        traffic.vehicles.length = 0;
+        player.d = 1.85;
+        player.yawRel = 0;
+        drive.input.throttle = 1;
+        drive.step(1 / 60);
+        if (i % 60 === 0) g._redraw();
+      }
+      if (view.route.map.raw !== map || player.crashed) throw new Error('lost at ' + player.s);
+      ends.push(Math.round(player.s - from));
+    }
+    return ends;
+  }`);
+  assert.ok(Math.min(...ends) > 40, `metres driven: ${ends}`);
+  // Round at the end, and off the way back onto the D-100
+  const turns = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, { network, chunks } = view.world, turns = [];
+    for (let turn = 0; turn < 2; turn++) {
+      const road = turn ? view.route.map : view.route.map.raw, { from, to } = road.carriedOn(Infinity).turnings[0];
+      view.route.startS = from - 200;
+      g.restartDrive();
+      for (let i = 0; i < 60 * 90 && player.s < to + 500; i++) {
+        traffic.vehicles.length = 0;
+        player.d = 1.85;
+        player.yawRel = 0;
+        player.speed = 30;
+        drive.step(1 / 60);
+        if (i % 20 === 0) g._redraw();
+      }
+      const { raw, way } = view.route.map.where(player.s);
+      const under = [...chunks.values()].some(({ strand, from: a, to: b }) => strand === network.current && a <= player.s && b > player.s);
+      turns.push([raw.motorway, way, player.s > to + 499, player.crashed, under].join(' '));
+    }
+    return turns;
+  }`);
+  assert.deepEqual(turns, ['true -1 true false true', 'false 1 true false true']);
+});
+
 check('pauses when left, holds no keys, and remembers settings', async (page) => {
   await page.goto(`${HOME}?debug`);
   await unlock(page);

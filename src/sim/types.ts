@@ -1,4 +1,5 @@
 import type { ArchetypeId } from '../data/archetypes';
+import type { BusStop } from './busStops';
 import type { CarDef, EngineTone } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
@@ -109,8 +110,8 @@ export interface RoadUser {
 
 /** How someone drives, see `TEMPERS` in traffic.ts. */
 export type Temper = 'calm' | 'commuter' | 'brisk' | 'spirited' | 'heavy';
-/** Keeping its lane, wanting to leave it, or on the way over; EXITING on its way off the road, MERGING coming onto it. */
-export type LaneState = 'KEEP' | 'SIGNALING' | 'CHANGING' | 'EXITING' | 'MERGING';
+/** Keeping its lane, wanting to leave it, or on the way over; EXITING on its way off the road, MERGING coming onto it, CALLING at a bus stop. */
+export type LaneState = 'KEEP' | 'SIGNALING' | 'CHANGING' | 'EXITING' | 'MERGING' | 'CALLING';
 
 export interface Npc extends RoadUser {
   /** The name of the person driving, if there is one. */
@@ -177,6 +178,11 @@ export interface Npc extends RoadUser {
   shoulderOpen: boolean;
   /** Where the lane ends that they come from. */
   mergeEndS: number | null;
+  /** On a side road: where its island ends, so that they can change lanes again. */
+  clearS: number;
+  /** The stop where a bus calls next, and how many seconds it still has to stand there. */
+  stop: BusStop | null;
+  wait: number;
 
   wantsExit: boolean;
   exitingState: string;

@@ -19,7 +19,6 @@ interface FeedbackParts {
   clutchName(): string;
   onCrash(crash: DriveEvents['crash']): void;
   /** Cruise control or the speed limiter changed. */
-  onRoadEnd(): void;
   onAssist(): void;
 }
 
@@ -100,8 +99,14 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
   }
 
-  roadEnd() {
-    this.parts.onRoadEnd();
+  link() {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message('Kurtköy link, on to the O-7 motorway', 3);
+  }
+
+  turning({ towards, joins }: DriveEvents['turning']) {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message(joins ? `On to the D-100, towards ${towards}` : `Turning back towards ${towards}`, 3);
   }
 
   radarFine({ slot, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {

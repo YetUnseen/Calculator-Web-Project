@@ -3,11 +3,13 @@ import { Group, Mesh, Vector3, type Material } from 'three';
 import { clamp, hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
+import { BUS_STOPS, KERB, PLATFORM_DEPTH, type BusStop } from '../sim/busStops';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
 import { layered, thinGeometry } from './detail';
 import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
+import { drawStop } from './busStop';
 import { bosphorusBridge, onBosphorusBridge } from './bosphorus';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
@@ -42,6 +44,8 @@ const FLAT_WALLS = { walls: [FLATS, FLATS, FLATS, BANDS], colors: [0xe6e2d8, 0xd
 const CAMLICA = 355, MASTS = 230;
 /** Where the road is highest over the Golden Horn. */
 const GOLDEN_HORN = 46500;
+/** Up to here the way to the motorway runs through the city; beyond, houses are like those at the far end of the D-100. */
+const LINK_END = 22000, VILLAGES = 112000;
 
 export interface RealMaterials {
   facade: Material;
@@ -127,6 +131,8 @@ export class IstanbulBlock {
   /** What is left to be made, and when the present part of it was begun. */
   private readonly work: Iterator<void>;
   private began = 0;
+  /** A bus stop whose side road reaches into this stretch. */
+  private readonly stop: BusStop | null;
 
   constructor(
     private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
@@ -135,6 +141,7 @@ export class IstanbulBlock {
     const middle = strand.path.frame((from + to) / 2);
     this.origin.set(middle.x, 0, middle.z);
     this.group.position.copy(this.origin);
+    this.stop = strand.route.stopNear((from + to) / 2, (to - from) / 2);
     this.work = this.build();
   }
 
@@ -153,9 +160,9 @@ export class IstanbulBlock {
     const { map, materials, signs, from, to } = this;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     const random = randomFrom(block * 7919 + 17);
-    const plan = Plan.around(map, this.strand, from, to);
+    const plan = Plan.around(map, this.strand, from, to), here = map.where((from + to) / 2);
     yield;
-    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt((from + to) / 2));
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt(here.raw.motorway && here.s > LINK_END ? VILLAGES : here.s));
     const { strand, small, origin } = this;
     const grounds = new Grounds({ strand, map, plan, facades, small, origin, height: (x, z) => this.height(x, z) });
     this.trees = grounds.trees;
@@ -175,12 +182,31 @@ export class IstanbulBlock {
     this.ownBridge();
     this.mouths();
     yield;
-    for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
-    map.places.forEach((place, i) => {
-      this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
-      this.when(place.s - 30, (s) => this.nameBoard(s, signs.name(i)));
-      this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
+    map.stops.forEach((stop) => {
+      if (stop.s > from - 60 && stop.s < to + 60) {
+        drawStop(stop, signs.stop(BUS_STOPS.findIndex(({ name }) => name === stop.name)), { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) });
+      }
     });
+    for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
+    map.places.forEach((place) => {
+      const i = place.sign;
+      this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.beyond(i)));
+      this.when(place.s - 30, (s) => this.nameBoard(s, signs.name(i)));
+      if (i < map.raw.places.length - 1) this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
+    });
+
+    for (const { from: end, joins } of map.turnings) {
+      this.when(end - 1000, (s) => this.gantry(s, signs.turning(0), signs.turning(0)));
+      this.when(end - 330, (s) => this.gantry(s, signs.turning(1), signs.turning(1)));
+      if (!joins) this.when(end - 36, (s) => this.nameBoard(s, signs.turning(1)));
+    }
+    if (map.branch) {
+      const exitS = map.branch.s - 40;
+      this.when(exitS - 1000, (s) => this.gantry(s, signs.link(0), signs.link(1)));
+      this.when(exitS - 375, (s) => this.gantry(s, signs.link(2), signs.link(1)));
+      this.when(exitS - 45, (s) => this.gantry(s, signs.link(2), signs.distances(1)));
+      this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(2)));
+    }
 
     yield;
     if (this.props.vertexCount + this.small.vertexCount) {
@@ -333,7 +359,7 @@ export class IstanbulBlock {
           const t = clamp((lamp - past.along) / (row.along - past.along || 1), 0, 1);
           const at = { ...row, x: past.x + (row.x - past.x) * t, z: past.z + (row.z - past.z) * t, along: lamp };
           lamp += STREET_LAMPS;
-          if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5)) continue;
+          if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5) || this.inBay(at.x + at.ox * (half + 0.7), at.z + at.oz * (half + 0.7), 0.8)) continue;
           const [x, y, z] = spot(at, half + 0.7, 0), high = main ? 7.6 : 5.4;
           if (Math.abs(d) < 160) (main ? props : small).use(POST).at(x, y, z, (b) => b.post(0.09, 0.055, high, main ? 6 : 5));
           (main ? props : small).use(STREET_LIGHT).at(x - row.ox * 0.9, y + high, z - row.oz * 0.9, (b) => b.box(0.5, 0.14, 0.5));
@@ -341,20 +367,33 @@ export class IstanbulBlock {
         if (walk && Math.abs(d) < 170 && row.along > tree && !under) {
           tree = row.along + 9 + random() * 14;
           const side = random() < 0.5 ? 1 : -1, at = side * (half + walk - 0.6);
-          if (random() < (main ? 0.6 : 0.34) && !taken(row, at, 1)) {
+          if (random() < (main ? 0.6 : 0.34) && !taken(row, at, 1) && !this.inBay(row.x + row.ox * at, row.z + row.oz * at, 1)) {
             const [x, y, z] = spot(row, at, 0);
             this.trees.push({ x: x + origin.x, y, z: z + origin.z, name: random() < 0.7 ? 'oak' : 'birch', size: 0.36 + random() * 0.2 });
           }
         }
         if (!main && !under && Math.abs(d) < 170 && !taken(row, 0, 2.5)) {
           for (const side of half > 2.4 ? [1, -1] : [1]) {
-            if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3)) continue;
+            if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3) || this.inBay(row.x + row.ox * side * (half - 0.95), row.z + row.oz * side * (half - 0.95), 1.6)) continue;
             const [x, y, z] = spot(row, side * (half - 0.95), 0);
             small.at(x, y, z, (b) => parkedCar(b, random), 0, Math.atan2(-row.oz, row.ox) + (random() < 0.5 ? Math.PI : 0));
           }
         }
       }
     }
+  }
+
+  /** Whether the side road of a bus stop, or its platform, takes up this place. */
+  private inBay(x: number, z: number, margin: number) {
+    if (!this.stop) return false;
+    const { s, d } = this.strand.path.locate(x, z, (this.from + this.to) / 2, this.spotted);
+    return this.covers(s, d, margin);
+  }
+
+  private covers(s: number, d: number, margin: number) {
+    if (d < 9 || d > 26 || !this.strand.route.stopNear(s)) return false;
+    const row = this.strand.row(s);
+    return d < wide(row.platform ? KERB + PLATFORM_DEPTH : row.right) + margin;
   }
 
   /** Streets right beside the D-100 lie as high as it does, and come down to the land further out. */
@@ -366,6 +405,8 @@ export class IstanbulBlock {
     const out = right ? place.d - wide(ROAD_RIGHT) : wide(OPPOSING_OUTER) - place.d;
     if (out > 19 || out < 0 || this.map.bridgeAt(place.s)) return y;
     const level = path.point(place.s, place.d, -0.08, this.edge).y;
+    // ... and run on underneath the side road of a bus stop
+    if (right && this.stop && this.covers(place.s, place.d, 0)) return level - 0.25;
     return level + (y - level) * smoothstep(9.5, 19, out);
   }
 
@@ -414,7 +455,7 @@ export class IstanbulBlock {
     }
     flush();
     for (let s = Math.ceil(this.from / 4) * 4; s < this.to; s += 4) if (onBosphorusBridge(map, s)) this.railing(s);
-    const [a, z] = map.meta.bosphorus;
+    const [a, z] = map.meta.bosphorus ?? [Infinity, Infinity];
     for (let s = Math.ceil(this.from / 48) * 48; s < this.to; s += 48) {
       if (!map.bridgeAt(s) || (s > a + 10 && s < z - 10)) continue;
       const f = strand.path.frame(s);
@@ -535,7 +576,7 @@ export class IstanbulBlock {
     // Where a street runs beside the road there is only room for one post
     const right = this.strand.row(s).right;
     const edge = this.strand.point(s, right + 4, 0, { x: 0, y: 0, z: 0 });
-    const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0;
+    const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0 || this.strand.row(s).platform > 0;
     const d = tight ? right + 1.4 - w : right + 1.2, up = tight ? 5.6 : 2.2;
     this.picture(s, d, up, w, h, cell, 0.5);
     const [x, y, z] = this.place(s, d + w / 2, 0);
@@ -547,7 +588,7 @@ export class IstanbulBlock {
 
   /** Boards on a steel arm across our side of the road. */
   private gantry(s: number, main: SignCell, second: SignCell) {
-    if (this.map.tunnelAt(s) || this.map.meta.over.some(([at]) => Math.abs(at - s) < 40)) return;
+    if (this.map.tunnelAt(s) || this.map.tunnelAt(s + 30) || this.map.meta.over.some(([at]) => Math.abs(at - s) < 40)) return;
     const left = MEDIAN_D, right = this.strand.row(s).right + 1.1;
     const [x, y, z] = this.place(s, (left + right) / 2, 0);
     const width = right - left;
@@ -580,9 +621,9 @@ export class IstanbulBlock {
 export class IstanbulSkyline {
   readonly group = new Group();
   private readonly shores: FarShore[] = [];
-  private readonly landWalls: LandWalls;
+  private readonly landWalls: LandWalls | null = null;
 
-  constructor(map: D100Map, strand: Strand, materials: RealMaterials) {
+  constructor(readonly map: D100Map, strand: Strand, materials: RealMaterials) {
     const facades = new Map<string, { origin: Vector3; facades: Facades; props: Builder }>();
     const cell = (x: number, z: number) => {
       const key = `${Math.round(x / 3000)},${Math.round(z / 3000)}`;
@@ -610,12 +651,14 @@ export class IstanbulSkyline {
       walls.add(px, y + h, pz, turn, w * 0.4, 4.5, d * 0.4, PLAIN, 0x5a5e62, 0, 0, 90);
       props.use({ color: 0xff2a1f, glow: -14 }).at(px, y + h + 5, pz, () => props.box(1, 1, 1, 0.2));
     }
-    this.add(bosphorusBridge(map, strand));
-    const at = (map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2;
-    this.shores.push(new FarShore(map, strand, { at, from: at - 2300, to: at + 2300, ships: true }, materials));
-    this.shores.push(new FarShore(map, strand, { at: GOLDEN_HORN, from: GOLDEN_HORN - 1500, to: GOLDEN_HORN + 1500, ships: false }, materials));
-    this.landWalls = new LandWalls(map, materials.prop);
-    for (const { group } of [...this.shores, this.landWalls]) this.group.add(group);
+    if (map.meta.bosphorus) {
+      this.add(bosphorusBridge(map, strand));
+      const at = (map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2;
+      this.shores.push(new FarShore(map, strand, { at, from: at - 2300, to: at + 2300, ships: true }, materials));
+      this.shores.push(new FarShore(map, strand, { at: GOLDEN_HORN, from: GOLDEN_HORN - 1500, to: GOLDEN_HORN + 1500, ships: false }, materials));
+      this.landWalls = new LandWalls(map, materials.prop);
+      for (const { group } of [...this.shores, this.landWalls]) this.group.add(group);
+    }
     for (const { origin, facades: walls, props } of facades.values()) {
       const mesh = walls.build(materials.facade);
       if (mesh) this.add(mesh, origin);
@@ -643,7 +686,7 @@ export class IstanbulSkyline {
 
   /** Draws the walls of the old city, and what is seen across the water, when they come near. Returns whether something is still missing. */
   update(playerS: number, idle: boolean) {
-    let busy = this.landWalls.update(playerS, idle);
+    let busy = this.landWalls?.update(playerS, idle) ?? false;
     for (const shore of this.shores) busy = shore.update(playerS, idle && !busy) || busy;
     return busy;
   }

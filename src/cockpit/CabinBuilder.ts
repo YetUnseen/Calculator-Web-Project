@@ -36,9 +36,12 @@ export class CabinBuilder extends Builder {
   /** How much light gets to the next points, where something around them keeps it out. */
   private dim = 1;
 
-  /** @param fine with all small things, or only what matters, for computers that can do little */
-  constructor(readonly fine = true) {
+  /** With all small things, or only what matters, for computers that can do little. */
+  readonly fine: boolean;
+
+  constructor(fine = true) {
     super();
+    this.fine = fine;
   }
 
   override vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
@@ -74,17 +77,17 @@ export class CabinBuilder extends Builder {
     return this;
   }
 
-  /** Adds a part from Blender, made of these materials. */
-  part({ points, normals, roles, open, index }: Part, finishes: readonly Finish[]) {
-    const start = this.vertexCount, dim = this.dim;
+  /** Adds a part from Blender, made of these materials. `mirrored`: with left and right swapped. */
+  part({ points, normals, roles, open, index }: Part, finishes: readonly Finish[], mirrored = false) {
+    const start = this.vertexCount, dim = this.dim, x = mirrored ? -1 : 1;
     let role = -1;
     for (let i = 0; i < roles.length; i++) {
       if (roles[i] !== role) this.use(finishes[role = roles[i]]);
       this.dim = dim * open[i];
-      this.vertex(points[i * 3], points[i * 3 + 1], points[i * 3 + 2], normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
+      this.vertex(points[i * 3] * x, points[i * 3 + 1], points[i * 3 + 2], normals[i * 3] * x, normals[i * 3 + 1], normals[i * 3 + 2]);
     }
     this.dim = dim;
-    for (let i = 0; i < index.length; i += 3) this.triangle(start + index[i], start + index[i + 1], start + index[i + 2]);
+    for (let i = 0; i < index.length; i += 3) this.triangle(start + index[i], start + index[i + (mirrored ? 2 : 1)], start + index[i + (mirrored ? 1 : 2)]);
     return this;
   }
 

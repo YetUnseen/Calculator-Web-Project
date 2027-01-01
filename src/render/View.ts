@@ -170,7 +170,8 @@ export class View {
     const { renderer } = this;
     renderer.setPixelRatio(this.pixelRatio());
     if (this.width) renderer.setSize(this.width, this.height, false);
-    this.post.rebuild(tier, this.width || 1, this.height || 1);
+    this.post.rebuild(tier, this.width || 1, this.height || 1, this.fullRatio());
+    this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
     this.post.setLook(this.inGarage ? GARAGE_LOOK : this.world.look);
     this.rain.resize(tier.rain);
     this.mirrors.setPlain(!!tier.lite);
@@ -186,6 +187,12 @@ export class View {
     if (this.drive) this.drive.traffic.queueReach = tier.lite ? [110, 220] : tier.surfaceSize < 512 ? [140, 270] : tier.surfaceSize < 1024 ? [190, 340] : [230, 400];
   }
 
+  /** Pixels for each point of the screen while driving, as long as the game runs fast enough. */
+  private fullRatio() {
+    const { quality } = this, pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
+    return quality.ratio = pixelRatio < 1 ? pixelRatio : Math.min(window.devicePixelRatio || 1, pixelRatio);
+  }
+
   private pixelRatio() {
     const { quality } = this;
     const screen = window.devicePixelRatio || 1;
@@ -193,7 +200,7 @@ export class View {
     const pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
     // The garage is a small room, so even the low qualities can afford to show the car sharply
     if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, Math.min(1.5, quality.tier.pixelRatio * 2)));
-    return (pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio)) * quality.sharpness;
+    return this.fullRatio() * quality.sharpness;
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
@@ -235,6 +242,7 @@ export class View {
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(width, height, false);
     this.post.setSize(width, height);
+    this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
     this.rig.setFrame(width, height, this.lift);
     this.post.cut();
   }

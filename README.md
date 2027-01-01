@@ -8,7 +8,8 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 `steam/` is a separate native edition in C++ and shares no code with this one.
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
-highway with exits into cities. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
+highway with exits into cities. An exit just after Güzelyalı leads from the D-100 by Kurtköy to the Kuzey Marmara motorway
+(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
 a lane that the traffic leaves free.
 
 `Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
@@ -93,6 +94,10 @@ into a body. Those with a file in `data/cars/` are modelled in Blender instead, 
 `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
 with this game, and their badges are left out.
 
+`src/cockpit/Arms.ts` moves the driver's hands: on the rim, and in cars with a stick to it and back for every gear. The gloves
+and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a hand without a glove instead, called `hand`), and
+`node tools/cabin.mjs` packs them into `data/cabin.bin`.
+
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
@@ -109,9 +114,27 @@ car is driven or shown. `node tools/look.mjs` takes pictures of cars and places 
 holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
 `src/world/Istanbul.ts` draws them.
 
+Buses run on real İETT lines (`src/data/buses.ts`) and call at 49 stops (`src/sim/busStops.ts`), each on a side road of its own behind
+an island. A bus only pulls in where its line stops. The names are those of real stops, close to where those are; which line calls where
+is partly made up. Stops are on our side of the road only.
+
 The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and
 buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented.
+
+The way to Akyazı is a second map of the same kind, `data/nma.bin` and `data/nma_streets.bin` (packed into `dist/nma.js`): 141 km
+from the exit, with 10,300 buildings and 850 km of streets. It follows the real roads: the link from Pendik past Sabiha Gökçen airport
+with its tunnel, a short piece of the O-4 at Kurtköy, then the O-7. Tunnels, viaducts and speed limits are where they really are. Both
+maps are the same road up to the exit; who keeps right there changes from one to the other (`CityRouteController.checkExitCommit`).
+The other exits of the motorway are only signs. Slopes are evened out to at most 5 %, and the road has the same lanes all the way,
+which the link does not really have.
+
+No road ends (`D100Map.carriedOn`). At Silivri, Tuzla and Akyazı the road turns round to its other side, and the whole way back is the
+other carriageway of the same real road: the same houses, bridges and limits, with signs for that direction. The motorway's way back
+comes onto the D-100 again where the exit left it, towards İstanbul, and the next time round that exit can be taken again. A road that
+has been carried on goes on counting its metres, and is made of stretches of the two maps with a bend (`src/sim/bend.ts`) between
+them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
+and there is no exit to the motorway; that is only on the way from Tuzla.
 
 The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
 Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.
@@ -121,7 +144,8 @@ where its line runs. The lines are real; the buses are drawn from imagination, a
 
 The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
 scipy and rasterio, and run from the top folder with a `work/` folder for downloads. `streets.py` runs last, on a fresh
-`d100.bin` from `pack.py`. `check.ts` looks along the whole road for mistakes.
+`d100.bin` from `pack.py`. `check.ts` looks along the whole road for mistakes. With `ROAD=nma` set they make the map of the
+motorway instead, which starts with `path_nma.py` and needs the finished `d100.bin`.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
 Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.
@@ -130,7 +154,11 @@ Apart from the cars from Blender, all shapes and textures of the cars, plants an
 the game starts; there are no image files. The fonts are Barlow and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
-is chosen from the graphics card and lowered if the game runs slowly; it can be set by hand in Menu, Settings.
+is chosen from the graphics card; it can be set by hand in Menu, Settings. At every level the game draws fewer pixels while it
+runs below about 53 frames a second, sharpens that picture, and tries more pixels again once there is time to spare
+(`render/quality.ts`). Only on Auto does it also change the level. On dense screens the soft shadows in corners and the light in
+the air are worked out for fewer pixels. Frame rate in the settings shows frames a second, the slowest frame, the processor's share
+and the size of the picture.
 Very low is only ever set by hand and meant for computers without a real graphics card. It keeps the full resolution and
 everything on and along the road, but works out light in a much simpler way (`render/lite.ts`): no shadows, motion blur,
 bloom or light in the air, no rooms behind the windows, simple models for cars further than 24 m away, fewer trees, and
