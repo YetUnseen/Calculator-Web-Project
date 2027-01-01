@@ -54,3 +54,63 @@ export function tube(b: Builder, path: readonly P3[], rx: number, ry: number, si
     return [x + Math.cos(a) * rx, y + Math.sin(a) * ry, z + Math.sin(a) * ry * 0.4];
   });
 }
+
+/** Rounds the corners of a closed line of points, given as [a, b, radius]. */
+export function roundedLoop(points: readonly (readonly [number, number, number?])[], steps = 4): [number, number][] {
+  const n = points.length;
+  return points.flatMap((_, i) => rounded([points[(i + n - 1) % n], points[i], points[(i + 1) % n]], steps).slice(1, -1));
+}
+
+/** A rectangle with round corners around the middle, counter-clockwise. */
+export const roundRect = (w: number, h: number, r: number, steps = 4): [number, number][] =>
+  roundedLoop([[-w / 2, -h / 2, r * 1.3], [w / 2, -h / 2, r * 1.3], [w / 2, h / 2, r * 1.3], [-w / 2, h / 2, r * 1.3]], steps);
+
+/** A plate of any outline, counter-clockwise, with its front at z = 0 and the front's edge softened. */
+export function slab(b: Builder, outline: readonly (readonly [number, number])[], depth: number, bevel = 0.0015, dome = 0) {
+  const n = outline.length;
+  const out = outline.map((_, i) => {
+    const [px, py] = outline[(i + n - 1) % n], [qx, qy] = outline[(i + 1) % n];
+    const l = Math.hypot(qx - px, qy - py) || 1;
+    return [(qy - py) / l, -(qx - px) / l] as const;
+  });
+  const ring = (inset: number, z: number, nz: number) => {
+    const start = b.vertexCount, side = Math.sqrt(Math.max(0, 1 - nz * nz));
+    outline.forEach(([x, y], i) => b.vertex(x - out[i][0] * inset, y - out[i][1] * inset, z, out[i][0] * side, out[i][1] * side, nz));
+    return start;
+  };
+  const join = (low: number, high: number) => {
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      b.triangle(low + i, low + j, high + j);
+      b.triangle(low + i, high + j, high + i);
+    }
+  };
+  const back = ring(0, -depth, 0), edge = ring(0, -bevel, 0), front = ring(bevel, 0, 0.94);
+  join(back, edge);
+  join(edge, front);
+  const middle = b.vertex(outline.reduce((sum, [x]) => sum + x, 0) / n, outline.reduce((sum, [, y]) => sum + y, 0) / n, dome, 0, 0, 1);
+  const flat = ring(bevel, 0, dome ? 0.94 : 1);
+  for (let i = 0; i < n; i++) b.triangle(middle, flat + i, flat + ((i + 1) % n));
+}
+
+/** A frame around a hole: from one outline to another with as many points, softened on both sides. */
+export function frame(b: Builder, outline: readonly (readonly [number, number])[], hole: readonly (readonly [number, number])[], depth: number, bevel = 0.0012) {
+  const n = outline.length;
+  const ring = (points: readonly (readonly [number, number])[], z: number, way: number, nz: number) => {
+    const start = b.vertexCount;
+    points.forEach(([x, y], i) => {
+      const [px, py] = points[(i + n - 1) % n], [qx, qy] = points[(i + 1) % n], l = Math.hypot(qx - px, qy - py) || 1;
+      const nx = ((qy - py) / l) * way, ny = (-(qx - px) / l) * way, side = Math.sqrt(Math.max(0, 1 - nz * nz));
+      b.vertex(x - nx * bevel * (z === 0 ? 1 : 0), y - ny * bevel * (z === 0 ? 1 : 0), z, nx * side, ny * side, nz);
+    });
+    return start;
+  };
+  const rings = [ring(outline, -depth, 1, 0), ring(outline, -bevel, 1, 0.2), ring(outline, 0, 1, 0.95), ring(hole, 0, -1, 0.95), ring(hole, -bevel, -1, 0.2), ring(hole, -depth, -1, 0)];
+  for (let k = 1; k < rings.length; k++) {
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, low = rings[k - 1], high = rings[k];
+      b.triangle(low + i, low + j, high + j);
+      b.triangle(low + i, high + j, high + i);
+    }
+  }
+}
