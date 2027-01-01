@@ -1,5 +1,5 @@
 import { Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Texture } from 'three';
-import { clamp, damp, smoothstep } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
@@ -70,8 +70,6 @@ export class Cockpit {
   private readonly sideMirrors: Mesh[] = [];
   private sinceCluster = 1;
   private sinceMap = 1;
-  private wipeTime = 0;
-  private wiping = false;
   private wiperAngle = 0;
 
   constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
@@ -85,10 +83,11 @@ export class Cockpit {
     const rim = new Rim(design, truck);
 
     const [, footY, footZ] = room.glass(0, 0), [, topY, topZ] = room.glass(0, 1), [width] = room.glass(1, 0.4);
-    const length = Math.min(0.62, Math.hypot(topY - footY, topZ - footZ) * 0.84);
-    // At rest they lie along the foot of the glass and end just short of its edge
-    const first = length - width + 0.07;
-    this.plan = { pivots: [first, Math.min(width * 0.86, first + length * 0.96)], length, swing: 1.75 };
+    const length = Math.min(0.9, Math.hypot(topY - footY, topZ - footZ) * 0.88), swing = 1.72;
+    // The driver's blade swings up to the left edge of the glass, and at rest the other one ends just short of the right one
+    const first = 0.03 + length * Math.sin(swing - Math.PI / 2) - room.glass(1, 0.86)[0], end = width - 0.07;
+    const second = Math.max(first + 0.4, end - length * 0.85);
+    this.plan = { pivots: [first, second], lengths: [length, end - second], swing };
 
     const b = new CabinBuilder(!isLite());
     const places = buildDash(b, room, design);
@@ -238,13 +237,13 @@ export class Cockpit {
     const { plan, room } = this, [edge] = room.glass(1, 0);
     plan.pivots.forEach((x, i) => {
       // Each turns in the plane through its foot, its tip at rest, and the glass above
-      const foot = new Vector3(...room.glass(x / edge, 0.01)), tip = new Vector3(...room.glass((x - plan.length) / edge, 0.01)), high = new Vector3(...room.glass(x / edge, 0.8));
+      const foot = new Vector3(...room.glass(x / edge, 0.01)), length = plan.lengths[i], tip = new Vector3(...room.glass((x + length) / edge, 0.01)), high = new Vector3(...room.glass(x / edge, 0.8));
       const across = tip.subVectors(foot, tip).normalize(), up = high.sub(foot);
       up.addScaledVector(across, -up.dot(across)).normalize();
       this.wiperFeet.push(new Matrix4().makeBasis(across, up, new Vector3().crossVectors(across, up)).setPosition(foot));
       b.on(i ? BONE.rightWiper : BONE.leftWiper, () => {
-        b.use({ color: 0x0b0c0d, rough: 0.55 }).bar([0, -0.012, -0.022], [-plan.length * 0.52, 0.004, -0.026], 0.006, 8);
-        b.at(-plan.length * 0.54, 0, -0.016, () => b.box(plan.length * 0.92, 0.009, 0.012, 0.003));
+        b.use({ color: 0x0b0c0d, rough: 0.55 }).bar([0, -0.012, 0.022], [-length * 0.52, 0.004, 0.026], 0.006, 8);
+        b.at(-length * 0.54, 0, 0.016, () => b.box(length * 0.92, 0.009, 0.012, 0.003));
       });
     });
     this.wipe();
@@ -274,7 +273,7 @@ export class Cockpit {
     this.uniforms.uAccent.value.setHex(this.ambient ?? (zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff));
 
     this.sweep(dt, wiperSpeed(drive.wiperMode, weather.precip));
-    this.windscreen.rush.value = clamp(speedKmh / 130, 0, 1.6);
+    this.windscreen.update(dt, clamp(speedKmh / 130, 0, 1.6), zone.inTunnel);
 
     const { blindSpot, signal } = drive;
     [blindSpot.left, blindSpot.right].forEach((there, i) => {
@@ -296,22 +295,14 @@ export class Cockpit {
     }
   }
 
+  /** Moves the blades on. Once they have set off they always go there and back. */
   private sweep(dt: number, speed: readonly [number, number] | null) {
-    const { wipe } = this.windscreen;
-    if (speed) {
-      const [sweep, rest] = speed;
-      if (!this.wiping) this.wipeTime = 0;
-      this.wiping = true;
-      this.wipeTime += dt;
-      const cycle = sweep + rest, now = this.wipeTime % cycle;
-      const u = Math.min(1, now / sweep);
-      this.wiperAngle = (u < 0.5 ? u * 2 : 2 - u * 2) * this.plan.swing;
-      wipe.value.set(now, sweep, cycle, this.wipeTime > sweep ? 1 : 0);
-    } else {
-      this.wiping = false;
-      this.wiperAngle *= 1 - damp(5, dt);
-      wipe.value.w = 0;
-    }
+    const { value } = this.windscreen.wipe;
+    value.x += dt;
+    value.z += dt;
+    if (speed && value.x >= value.y + speed[1]) value.set(0, speed[0], value.x, value.y);
+    const u = Math.min(1, value.x / value.y);
+    this.wiperAngle = (u < 0.5 ? u * 2 : 2 - u * 2) * this.plan.swing;
     this.wipe();
   }
 
