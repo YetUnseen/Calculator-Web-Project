@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import { DRIVE_MODE_TUNING, type DriveMode } from '../data/driveModes';
 import type { Drive, WiperMode } from '../sim/Drive';
 import type { AssistMode } from '../sim/SpeedAssist';
 import type { HighwayEconomy } from '../sim/economy';
@@ -27,6 +28,8 @@ export class Dashboard {
   distanceText: string;
   analog: boolean;
   transmission: TransmissionMode;
+  driveMode: DriveMode;
+  driveModeName: string;
   dialMax: number;
   unit: string;
   hornOn: boolean;
@@ -102,6 +105,8 @@ export class Dashboard {
     this.unit = speedUnit(metric);
     this.dialMax = speedDialMax(player.maxSpeedMs * 3.6, metric);
     this.transmission = player.transmissionMode;
+    this.driveMode = player.driveMode;
+    this.driveModeName = DRIVE_MODE_TUNING[player.driveMode].name;
     this.analog = economy.getGaugeStyle() === 'analog';
 
     const km = player.distanceMeters / 1000;

@@ -273,6 +273,11 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 .limit { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 9px; border: 5.5px solid #c62a22; border-radius: 50%; background: #f4f4f2; color: #15181a; font: 700 18px/1 var(--narrow); letter-spacing: -.02em; }
 .limit.over { box-shadow: 0 0 0 3px var(--red); }
 .dash-digital { display: flex; align-items: flex-end; gap: 18px; }
+.mode { min-height: 22px; margin-right: 8px; padding: 1px 8px 0; border-radius: 4px; background: rgba(243, 241, 234, .12); font: 600 14px/20px var(--narrow); }
+.mode.sport { background: var(--red); color: #fff; }
+.mode.track { background: var(--amber); color: #15130c; }
+.mode.drift { background: var(--blue); color: #10151a; }
+.seg-modes button { font-size: 13px; }
 .gear { position: relative; padding-bottom: 7px; }
 .gear strong { font: 700 34px/1 var(--narrow); }
 .gear strong.redline { color: var(--red); }

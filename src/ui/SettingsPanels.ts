@@ -1,3 +1,4 @@
+import type { DriveMode } from '../data/driveModes';
 import type { RoadChoice, SeatConfig } from '../save/saveData';
 import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
 import type { TransmissionMode } from '../sim/types';
@@ -20,6 +21,7 @@ export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quali
 export interface SettingsActions {
   setCamera(index: number): void;
   setTransmission(mode: TransmissionMode): void;
+  setDriveMode(mode: DriveMode): void;
   setWeather(index: number): void;
   /** The places on the D-100 that a drive can start from. */
   readonly places: readonly string[];
@@ -36,6 +38,7 @@ export interface SettingsActions {
 export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
+  driveMode: DriveMode;
   weather: number;
   traffic: number;
   road: RoadChoice;
@@ -67,6 +70,7 @@ export class SettingsPanels {
     };
     choose('data-set-camera', (value) => actions.setCamera(Number(value)));
     choose('data-set-trans', (value) => actions.setTransmission(value as TransmissionMode));
+    choose('data-set-mode', (value) => actions.setDriveMode(value as DriveMode));
     choose('data-set-weather', (value) => actions.setWeather(Number(value)));
     choose('data-set-traffic', (value) => actions.setTraffic(Number(value)));
     choose('data-set-road', (value) => actions.setRoad(value as RoadChoice));
@@ -99,9 +103,10 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, weather, traffic, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, weather, traffic, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
+    this.mark('data-set-mode', driveMode);
     this.mark('data-set-weather', weather);
     this.mark('data-set-traffic', traffic);
     this.mark('data-set-road', road);

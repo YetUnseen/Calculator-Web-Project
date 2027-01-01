@@ -1,3 +1,4 @@
+import { DRIVE_MODES } from '../data/driveModes';
 import { Cluster } from '../cockpit/screens';
 import { clamp } from '../core/math';
 import type { Dashboard } from './Dashboard';
@@ -58,6 +59,7 @@ export class Hud {
   private readonly streak = live('hud-streak');
   private readonly condition = live('hud-condition');
 
+  private readonly mode = live('hud-mode');
   private readonly touchLeft = live('touch-left');
   private readonly touchHazards = live('touch-hazards');
   private readonly touchRight = live('touch-right');
@@ -94,6 +96,8 @@ export class Hud {
     this.mirror.show(mirror);
     this.updateGuide(dash);
 
+    this.mode.text(dash.driveModeName);
+    for (const mode of DRIVE_MODES) this.mode.toggle(mode.toLowerCase(), dash.driveMode === mode);
     this.touchLeft.toggle('on', dash.leftLit);
     this.touchHazards.toggle('on', dash.hazardLit);
     this.touchRight.toggle('on', dash.rightLit);

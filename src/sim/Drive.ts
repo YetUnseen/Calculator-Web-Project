@@ -2,6 +2,7 @@ import { LANE } from '../core/lanes';
 import { flowAt, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
+import type { DriveMode } from '../data/driveModes';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { HighwayEconomy } from './economy';
 import type { RoadFeatures } from './roadFeatures';
@@ -115,6 +116,7 @@ export class Drive {
     this.economy = economy;
     this.listener = listener;
     this.player = new HighwayPlayer(route, features, economy.getActiveCarSpecs(), economy.getTransmission());
+    this.player.setDriveMode(economy.settings.driveMode);
     this.traffic = new HighwayTraffic(route, features, { targetCount: 26 });
     this.assist = new SpeedAssist(this.player, (reason) => this._emit('assist', { reason, assist: this.assist }));
 
@@ -201,6 +203,11 @@ export class Drive {
     if (!this.economy.setTransmission(mode)) return false;
     this.player.setTransmissionMode(mode);
     return true;
+  }
+
+  setDriveMode(mode: DriveMode) {
+    this.economy.changeSetting('driveMode', mode);
+    this.player.setDriveMode(mode);
   }
 
   // --- Driver controls ----------------------------------------------------------------------

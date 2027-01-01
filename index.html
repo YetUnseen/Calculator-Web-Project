@@ -170,6 +170,7 @@
         </div>
         <div class="revs" id="hud-revs" aria-hidden="true"><i id="hud-rpm-bar"></i></div>
         <div class="dash-foot">
+          <button type="button" class="mode" id="hud-mode" title="Change the drive mode">Normal</button>
           <span id="hud-radar-text"></span>
           <span id="hud-distance">0.00 km</span>
           <span class="streak hidden" id="hud-streak">1.0x</span>
@@ -205,6 +206,7 @@
           </div>
           <div class="row touch-extras" data-group="extras">
             <button type="button" class="touch-btn" id="touch-handbrake" data-touch="handbrake" data-extra="handbrake" aria-label="Handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="driveMode" data-extra="mode" aria-label="Drive mode">Mode</button>
             <button type="button" class="touch-btn" data-touch="wipers" data-extra="wipers" aria-label="Wipers"><svg class="icon" aria-hidden="true"><use href="#i-wipers"/></svg></button>
             <button type="button" class="touch-btn" data-touch="camera" data-extra="camera" aria-label="Camera"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg></button>
             <button type="button" class="touch-btn" data-touch="horn" data-extra="horn" aria-label="Horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></button>
@@ -395,13 +397,14 @@
       <label class="slider"><span>Button size</span><output></output><input type="range" data-touch-slider="size" min="80" max="130" step="5" /></label>
       <label class="slider"><span>Button visibility</span><output></output><input type="range" data-touch-slider="opacity" min="30" max="100" step="5" /></label>
       <p class="sub">Buttons shown</p>
-      <div class="seg seg-3"><button type="button" data-touch-extra="signals">Signals</button><button type="button" data-touch-extra="handbrake">Handbrake</button><button type="button" data-touch-extra="wipers">Wipers</button><button type="button" data-touch-extra="camera">Camera</button><button type="button" data-touch-extra="horn">Horn</button><button type="button" data-touch-extra="headlights">Headlights</button></div>
+      <div class="seg seg-3"><button type="button" data-touch-extra="signals">Signals</button><button type="button" data-touch-extra="handbrake">Handbrake</button><button type="button" data-touch-extra="mode">Drive mode</button><button type="button" data-touch-extra="wipers">Wipers</button><button type="button" data-touch-extra="camera">Camera</button><button type="button" data-touch-extra="horn">Horn</button><button type="button" data-touch-extra="headlights">Headlights</button></div>
       <div class="row pair"><button type="button" class="btn small" data-touch-layout>Move the controls</button><button type="button" class="btn small" data-touch-reset>Reset</button></div>
     </fieldset>
   </template>
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
     <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset><legend>Drive mode</legend><div class="seg seg-modes"><button type="button" data-set-mode="COMFORT">Comfort</button><button type="button" data-set-mode="NORMAL">Normal</button><button type="button" data-set-mode="SPORT">Sport</button><button type="button" data-set-mode="TRACK">Track</button><button type="button" data-set-mode="DRIFT">Drift</button></div></fieldset>
     <fieldset data-road-choice><legend>Road</legend>
       <div class="seg"><button type="button" data-set-road="D100">D-100 Istanbul</button><button type="button" data-set-road="COAST">Coast highway</button></div>
       <label class="pick"><span>Start from</span><select data-start></select></label>

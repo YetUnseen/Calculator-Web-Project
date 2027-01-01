@@ -3,6 +3,7 @@ import { GameLoop } from '../core/loop';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { WEATHER_PRESETS } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
+import { DRIVE_MODES, DRIVE_MODE_TUNING, type DriveMode } from '../data/driveModes';
 import { Keyboard } from '../input/Keyboard';
 import { LookControls } from '../input/LookControls';
 import { TouchControls } from '../input/TouchControls';
@@ -684,6 +685,7 @@ export class Game {
     this.settingsPanels = new SettingsPanels({
       setCamera: (index) => this.setCamera(index),
       setTransmission: (mode) => this.setTransmission(mode),
+      setDriveMode: (mode) => this.setDriveMode(mode),
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
       places: this.map?.places.map(({ name }) => name) ?? [],
@@ -776,6 +778,7 @@ export class Game {
   private bindButtons() {
     const onClick = (id: string, action: () => void) => byId(id).addEventListener('click', action);
     onClick('btn-pause', () => this.setState('paused'));
+    onClick('hud-mode', () => this.press('driveMode'));
     onClick('btn-touch-done', () => this.editTouch(false));
     onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
@@ -997,6 +1000,9 @@ export class Game {
         this.setTransmission(TRANSMISSION_MODES[next % TRANSMISSION_MODES.length]);
         return true;
       }
+      case 'driveMode':
+        this.setDriveMode(DRIVE_MODES[(DRIVE_MODES.indexOf(this.drive.player.driveMode) + 1) % DRIVE_MODES.length]);
+        return true;
       case 'weather':
         this.setWeather((settings.weather + 1) % WEATHER_PRESETS.length);
         return true;
@@ -1209,6 +1215,11 @@ export class Game {
     }
   }
 
+  private setDriveMode(mode: DriveMode) {
+    this.drive.setDriveMode(mode);
+    this.changed(`${DRIVE_MODE_TUNING[mode].name} mode`);
+  }
+
   private setSeat(changes: Partial<SeatConfig>) {
     this.economy.setSeatConfig(changes);
     if (this.state === 'driving' && this.economy.settings.camera !== CAMERA_INTERIOR) this.setCamera(CAMERA_INTERIOR);
@@ -1237,6 +1248,7 @@ export class Game {
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
+      driveMode: drive.player.driveMode,
       weather: this.conditions.weather,
       traffic: this.conditions.traffic,
       road: this.view.route.map ? 'D100' : 'COAST',
