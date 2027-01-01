@@ -2,7 +2,7 @@ import { DoubleSide, Mesh, ShaderMaterial, Vector4 } from 'three';
 import { Builder } from '../render/Builder';
 import { SAFE_GLSL } from '../render/glsl';
 import { shared } from '../render/shared';
-import type { Lines } from '../vehicles/bodyGeometry';
+import type { Glass } from './glass';
 import { sheet } from './sheet';
 
 /** Where each wiper turns, how long it is, and how far it swings. In metres on the glass from its lower middle. */
@@ -21,19 +21,15 @@ export class Windscreen {
   readonly rush = { value: 0 };
   private readonly snow = { value: 0 };
 
-  constructor(lines: Lines, plan: WiperPlan) {
-    const [cowl, brow] = lines.body.shape.cabin;
+  constructor(glass: Glass, plan: WiperPlan) {
     const b = new Builder();
     b.use({ color: 0xffffff });
-    const rows = 12, cols = 17;
-    const edge = (t: number) => lines.roofHalf(t) - 0.02;
-    const height = Math.hypot(lines.top(brow) - lines.top(cowl), lines.z(brow) - lines.z(cowl));
-    const uv: number[] = [];
+    const rows = 12, cols = 17, [, y0, z0] = glass(0, 0), [, y1, z1] = glass(0, 1);
+    const height = Math.hypot(y1 - y0, z1 - z0), uv: number[] = [];
     sheet(b, rows, cols, (i, j) => {
-      const u = (j / (cols - 1)) * 2 - 1, v = i / (rows - 1), t = cowl + 0.004 + (brow - cowl) * v;
-      uv.push(u * edge(t), v * height);
-      const fall = (lines.top(t) - lines.rail(t)) * 0.24;
-      return [u * edge(t), lines.top(t) - fall * u * u + 0.004, lines.z(t) + 0.15 * u * u * 0.5];
+      const v = i / (rows - 1), [x, y, z] = glass((j / (cols - 1)) * 2 - 1, v);
+      uv.push(x, v * height);
+      return [x, y + 0.004, z];
     });
     // The surface colour is not needed here: its place carries the coordinates on the glass
     uv.forEach((x, k) => { b.surfaces[Math.floor(k / 2) * 4 + (k % 2)] = x; });

@@ -299,8 +299,8 @@ export class MapScreen extends Screen {
   draw(dash: Dashboard, map: MapView, night: boolean) {
     const { g } = this;
     const { nav } = dash;
-    this.clear(night ? '#0b1014' : '#dfe5e2');
-    const ink = night ? WHITE : '#12181d', soft = night ? GREY : '#59646c';
+    this.clear(night ? '#0b1014' : '#aab3b2');
+    const ink = WHITE, soft = GREY;
     g.save();
     g.beginPath();
     g.rect(0, 0, 470, 480);
@@ -308,7 +308,7 @@ export class MapScreen extends Screen {
     g.translate(235, 372);
     const scale = 0.62;
     // Fields
-    g.fillStyle = night ? '#101a17' : '#cfdccb';
+    g.fillStyle = night ? '#101a17' : '#9cac9b';
     for (let i = 0; i < 9; i++) g.fillRect(-300 + ((i * 157) % 520), -390 + ((i * 97) % 460), 120, 80);
     const trace = (points: number[]) => {
       g.beginPath();
@@ -342,7 +342,7 @@ export class MapScreen extends Screen {
     g.restore();
 
     const x = 494;
-    g.fillStyle = night ? '#12181d' : '#f4f6f5';
+    g.fillStyle = night ? '#12181d' : '#1a2026';
     g.fillRect(470, 0, 298, 480);
     const fit = (text: string, y: number, size: number, color: string, weight = 600) => {
       let s = size;
@@ -367,7 +367,7 @@ export class MapScreen extends Screen {
     if (nav.caution) fit(nav.caution, 236, 34, '#d9780f');
     fit(dash.weatherName, 292, 32, ink);
     fit(dash.wiperMode === 'AUTO' ? 'Wipers automatic' : `Wipers ${dash.wiperMode.toLowerCase()}`, 328, 28, soft);
-    g.fillStyle = night ? '#27323a' : '#d5dbd8';
+    g.fillStyle = '#27323a';
     g.fillRect(x, 352, 250, 2);
     fit(dash.radioTitle ? (dash.radioPlaying ? 'Now playing' : 'Paused') : 'Radio off', 396, 28, soft);
     fit(dash.radioTitle || this.carName, 438, 36, ink);

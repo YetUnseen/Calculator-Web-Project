@@ -101,8 +101,10 @@ export class CameraRig implements Turnable {
       look.pitch *= Math.exp(-3.2 * dt);
     }
     look.pitch = inside ? clamp(look.pitch, -0.75, 0.6) : clamp(look.pitch, -0.3, 1.05);
-    if (inside) look.yaw = clamp(wrap(look.yaw), -2.5, 2.5);
-    const wanted = this.stick === null ? look.yaw : inside ? clamp(this.stick, -2.5, 2.5) : -this.stick;
+    // From the bonnet there is only the windscreen to see behind
+    const most = mode === CAMERA_HOOD ? 1.5 : 2.5;
+    if (inside) look.yaw = clamp(wrap(look.yaw), -most, most);
+    const wanted = this.stick === null ? look.yaw : inside ? clamp(this.stick, -most, most) : -this.stick;
     const k = snap ? 1 : damp(this.stick === null ? 18 : 9, dt);
     this.yaw = wrap(this.yaw + wrap(wanted - this.yaw) * k);
     this.tilt += (look.pitch - this.tilt) * k;

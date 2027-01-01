@@ -1,5 +1,6 @@
 import { Color, DoubleSide, Matrix4, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { lit } from '../render/shared';
+import { BONES } from './CabinBuilder';
 
 /** What a surface inside the car is made of; the fourth number of `aSurface`. */
 export const STUFF = { plain: 0, soft: 1, leather: 2, carbon: 3, suede: 4, wood: 5, brushed: 6 } as const;
@@ -12,6 +13,8 @@ export const cabinUniforms = () => ({
   uSunIn: { value: new Vector3(0, 1, 0) },
   /** From the world to the car's own space. */
   uToCar: { value: new Matrix4() },
+  /** Where the things that move are. */
+  uBones: { value: Array.from({ length: BONES }, () => new Matrix4()) },
   /** Foot of the windscreen, foot of the rear window, height of the window sills, and of the roof. */
   uHouse: { value: new Vector4() },
   /** Where the roof begins, half the width at the sills, half the width of the roof, and where the door pillar is. */
@@ -66,13 +69,14 @@ const OUTSIDE = /* glsl */`
   }`;
 
 export function cabinMaterial(uniforms: CabinUniforms) {
-  const material = lit(new MeshStandardMaterial({ vertexColors: true, side: DoubleSide }), {
+  const material = lit(new MeshStandardMaterial({ side: DoubleSide }), {
     key: 'cabin',
     uniforms,
-    vertexPars: 'attribute vec4 aSurface; attribute vec3 aSkyA, aSkyB; varying vec4 vSurface; varying vec3 vP, vN, vCar, vSkyA, vSkyB; uniform mat4 uToCar;',
-    vertex: 'vSurface=aSurface; vP=position; vN=normal; vSkyA=aSkyA*aSkyA; vSkyB=aSkyB*aSkyB; vCar=(uToCar*(modelMatrix*vec4(position,1.))).xyz;',
+    vertexPars: `attribute vec4 aSurface, aColour, aSkyA, aSkyB; varying vec4 vSurface, vTint; varying vec3 vP, vN, vCar, vSkyA, vSkyB; uniform mat4 uBones[${BONES}];`,
+    vertexNormal: 'mat4 bone=uBones[int(aSkyA.w*255.+.5)]; objectNormal=mat3(bone)*objectNormal;',
+    vertex: 'vSurface=aSurface; vTint=vec4(aColour.rgb*aColour.rgb,aColour.a); vP=position; vN=normal; vSkyA=aSkyA.xyz*aSkyA.xyz; vSkyB=aSkyB.xyz*aSkyB.xyz; vCar=transformed=(bone*vec4(position,1.)).xyz;',
     fragmentPars: /* glsl */`
-      varying vec4 vSurface; varying vec3 vP, vN, vCar, vSkyA, vSkyB; uniform mat4 uToCar; uniform vec3 uSunIn, uAccent, uDeck; uniform vec4 uHouse, uHouse2, uWells; uniform float uWellSide, uInside;
+      varying vec4 vSurface, vTint; varying vec3 vP, vN, vCar, vSkyA, vSkyB; uniform mat4 uToCar; uniform vec3 uSunIn, uAccent, uDeck; uniform vec4 uHouse, uHouse2, uWells; uniform float uWellSide, uInside;
       uniform vec4 uLampsIn[${LAMPS_INSIDE}]; uniform vec2 uScreens[2];
       vec2 gGrain, gBump, gAt; float gR, gM;
       float h2(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -101,12 +105,13 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     color: /* glsl */`
     {
       if(abs(vCar.x)>uWellSide&&min(distance(vCar.zy,uWells.xw),distance(vCar.zy,uWells.yw))<uWells.z) discard;
+      diffuseColor.rgb*=vTint.rgb;
       vec3 up=abs(vN); vec2 q=up.y>.6?vP.xz:up.x>.6?vP.zy:vP.xy; float stuff=vSurface.w; gGrain=vec2(0.); gBump=vec2(0.); gAt=q; gR=vSurface.x; gM=vSurface.y;
       // Nothing in a real cabin is blacker than dark grey
-      if(gM<.5&&(stuff<2.5||(stuff>3.5&&stuff<4.5))) diffuseColor.rgb=diffuseColor.rgb*2.1+(stuff<.5?.012:.026);
+      if(gM<.5&&(stuff<2.5||(stuff>3.5&&stuff<4.5))) diffuseColor.rgb=diffuseColor.rgb*mix(2.1,1.12,smoothstep(.02,.16,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))))+(stuff<.5?.012:.026);
       float dist=length(vWorld-cameraPosition); float fine=smoothstep(1.6,.5,dist);
       if(stuff>.5&&stuff<2.5){
-        gAt=q*(stuff<1.5?11.:7.5); vec4 k=relief(LEATHER,gAt); vec3 kf=finish(LEATHER,gAt).xyz;
+        gAt=q*(stuff<1.5?22.:17.); vec4 k=relief(LEATHER,gAt); vec3 kf=finish(LEATHER,gAt).xyz;
         diffuseColor.rgb*=mix(.92,.62+.6*k.z,fine); gBump=slope(k)*fine*(stuff<1.5?.55:.8); gR=mix(gR,gR*(.55+.8*kf.y),fine); gOpen=mix(1.,kf.x,fine*.8);
         #ifndef LITE
           diffuseColor.rgb*=.92+.16*n2(q*9.);
@@ -118,11 +123,12 @@ export function cabinMaterial(uniforms: CabinUniforms) {
         float n=n2(q*900.)*.5+n2(q*330.)*.3+n2(q*14.)*.4; diffuseColor.rgb*=.78+.36*n; gR=.97;
       } else if(stuff>4.5&&stuff<5.5){
         float n=n2(vec2(q.x*6.,q.y*150.)+n2(q*8.)*5.); float ring=.5+.5*sin((q.y+n2(q*vec2(3.,18.))*.05)*330.); diffuseColor.rgb=mix(vec3(.1,.035,.012),vec3(.3,.13,.045),n*.5+ring*.4); gR=.16;
-      } else if(stuff>5.5){ float n=n2(vec2(q.x*14.,q.y*1900.)); diffuseColor.rgb*=.75+.45*n; gGrain=vec2(0.,(n-.5)*.35)*fine; gAt=q*4.; gR*=.7+.6*relief(STEEL,gAt).z; }
+      } else if(stuff>5.5){ float n=n2(vec2(q.x*14.,q.y*1900.)); diffuseColor.rgb*=.92+.14*n; gGrain=vec2(0.,(n-.5)*.045)*fine; gAt=q*4.; gR*=.8+.4*relief(STEEL,gAt).z; }
+      gOpen*=vTint.a;
     }`,
     surface: 'roughnessFactor=clamp(gR,.04,1.); metalnessFactor=gM;',
     normal: '{ normal=tilted(normal,gAt,gBump); vec3 t=normalize(cross(normal,vec3(.31,.9,.29))); normal=normalize(normal+t*gGrain.x+cross(normal,t)*gGrain.y); }',
-    emissive: 'totalEmissiveRadiance+=vSurface.z>0.?vColor.rgb*vSurface.z:uAccent*(-vSurface.z*(.05+uNight));',
+    emissive: 'totalEmissiveRadiance+=vSurface.z>0.?vTint.rgb*vSurface.z:uAccent*(-vSurface.z*(.05+uNight));',
     lit: /* glsl */`
     {
       vec3 world=normalize((vec4(normal,0.)*viewMatrix).xyz), n=normalize(mat3(uToCar)*world), matt=diffuseColor.rgb*(1.-metalnessFactor);

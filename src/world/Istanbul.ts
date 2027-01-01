@@ -6,6 +6,7 @@ import { ORDER } from '../render/shared';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
 import { layered, thinGeometry } from './detail';
+import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
@@ -149,7 +150,7 @@ export class IstanbulBlock {
     const random = randomFrom(block * 7919 + 17);
     const plan = Plan.around(map, this.strand, from, to);
     yield;
-    const facades = new Facades(), houses = new Houses(facades, this.props, this.small);
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt((from + to) / 2));
     const { strand, small, origin } = this;
     const grounds = new Grounds({ strand, map, plan, facades, small, origin, height: (x, z) => this.height(x, z) });
     this.trees = grounds.trees;
