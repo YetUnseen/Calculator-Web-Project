@@ -4338,7 +4338,7 @@ var WEATHER_PRESETS = [
 ];
 
 // src/sim/flow.ts
-var TRAFFIC_LEVELS = ["Light", "Normal", "Heavy", "Rush hour"];
+var TRAFFIC_LEVELS = ["Light", "Normal", "Heavy", "Rush hour", "Empty", "Live"];
 
 // src/data/styling.ts
 var FACTORY = { id: "stock", label: "Factory" };
@@ -4610,6 +4610,7 @@ var ACTIONS = [
   { id: "shiftDown", group: "Driving & Shifting", label: "Shift Down", key: "KeyQ" },
   { id: "clutch", group: "Driving & Shifting", label: "Clutch (Manual)", key: "ShiftLeft", held: true },
   { id: "transmission", group: "Driving & Shifting", label: "Change Transmission", key: "KeyM" },
+  { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
   { id: "assistDown", group: "Driving & Shifting", label: "Cruise / Limit \u22125", key: "Minus", alternates: ["BracketLeft", "NumpadSubtract"], repeat: true },
@@ -4638,6 +4639,37 @@ var ACTIONS = [
 ];
 var DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));
 
+// src/data/driveModes.ts
+var NORMAL = {
+  name: "Normal",
+  power: 1,
+  pedalRate: Infinity,
+  pedalCurve: 1,
+  up: 0.66,
+  late: 0.25,
+  down: 0.35,
+  shiftTime: 1,
+  steering: 1,
+  grip: 1,
+  springs: 1,
+  slide: 1,
+  loose: 0,
+  rearHold: 1,
+  rearOnly: false,
+  pops: 0,
+  noise: 0
+};
+var DRIVE_MODE_TUNING = {
+  // Shifts early, pulls gently and floats over the road
+  COMFORT: { ...NORMAL, name: "Comfort", power: 0.84, pedalRate: 2.2, pedalCurve: 1.35, up: 0.52, late: 0.3, down: 0.29, shiftTime: 1.35, steering: 0.84, springs: 0.72, slide: 0.8 },
+  NORMAL,
+  // Holds its gears and answers at once
+  SPORT: { ...NORMAL, name: "Sport", power: 1.06, pedalCurve: 0.75, up: 0.73, late: 0.2, down: 0.45, shiftTime: 0.7, steering: 1.14, grip: 1.02, springs: 1.25, slide: 1.3, pops: 0.6, noise: 1 },
+  TRACK: { ...NORMAL, name: "Track", power: 1.1, pedalCurve: 0.65, up: 0.8, late: 0.14, down: 0.5, shiftTime: 0.5, steering: 1.25, grip: 1.05, springs: 1.55, slide: 1.8, loose: 0.2, pops: 1, noise: 2 },
+  // The tail comes round under power and stays there
+  DRIFT: { ...NORMAL, name: "Drift", power: 1.12, pedalCurve: 0.7, up: 0.8, late: 0.14, down: 0.42, shiftTime: 0.6, steering: 1.3, springs: 1.15, slide: 2, loose: 0.75, rearHold: 0.86, rearOnly: true, pops: 0.8, noise: 1 }
+};
+
 // src/save/saveData.ts
 var STORAGE_KEY = "highway_drive_save_v1";
 var BACKUP_KEY = STORAGE_KEY + "_unreadable";
@@ -4663,7 +4695,7 @@ var GEARBOXES = ["ANY", "SHIFT", "MANUAL"];
 var DAMAGES = [0, 50, 100, 150];
 var CHANGES = [0, 3, 5, 10, 20, 30];
 var FLAG = { brake: 1, left: 2, right: 4, lights: 8, highBeams: 16, crashed: 32, away: 64 };
-var MAX_TRAFFIC = 90;
+var MAX_TRAFFIC = 200;
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 var whole = (value, from, to, fallback) => isNumber(value) ? clamp(Math.round(value), from, to) : fallback;
@@ -4683,6 +4715,7 @@ var DEFAULT_ROOM = {
   weather: 0,
   change: 0,
   traffic: 1,
+  freeLane: -1,
   grip: 100,
   damage: 100,
   contact: true,
@@ -4706,6 +4739,7 @@ function cleanRoom(raw) {
     weather: whole(from.weather, 0, WEATHER_PRESETS.length - 1, def.weather),
     change: oneOf(from.change, CHANGES, def.change),
     traffic: whole(from.traffic, -1, TRAFFIC_LEVELS.length - 1, def.traffic),
+    freeLane: whole(from.freeLane, -1, 3, def.freeLane),
     grip: whole(from.grip, 80, 110, def.grip),
     damage: oneOf(from.damage, DAMAGES, def.damage),
     contact: yes(from.contact, def.contact),
