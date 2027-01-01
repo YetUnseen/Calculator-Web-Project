@@ -307,6 +307,7 @@ export class View {
 
   /** The camera jumps to its place on the next frame instead of gliding there. */
   snapCamera() {
+    this.rig.release();
     this.snap = true;
   }
 

@@ -436,6 +436,7 @@ export class RoomHud {
 
   show(session: Session | null) {
     this.panel.classList.toggle('hidden', !session);
+    document.documentElement.classList.toggle('in-room', session !== null);
     this.since = 1;
     if (!session) for (const tag of this.pool) tag.hidden = true;
   }

@@ -33,6 +33,8 @@ export interface Settings {
   metric: boolean;
   camera: number;
   mirror: boolean;
+  /** The map in the corner. */
+  minimap: boolean;
   weather: number;
   quality: QualityMode;
   road: RoadChoice;
@@ -78,6 +80,7 @@ function makeDefaultSettings(): Settings {
     metric: true,
     camera: 0,
     mirror: true,
+    minimap: true,
     weather: 0,
     quality: 'AUTO',
     road: 'D100',
@@ -157,6 +160,7 @@ function sanitizeSettings(raw: unknown): Settings {
     metric: bool(raw.metric, def.metric),
     camera: clamp(Math.floor(finite(raw.camera, 0)), 0, CAMERA_COUNT - 1),
     mirror: bool(raw.mirror, def.mirror),
+    minimap: bool(raw.minimap, def.minimap),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),

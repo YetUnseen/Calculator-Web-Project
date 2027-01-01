@@ -4,6 +4,7 @@ import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { WEATHER_PRESETS } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
 import { Keyboard } from '../input/Keyboard';
+import { LookControls } from '../input/LookControls';
 import { TouchControls } from '../input/TouchControls';
 import { keyName } from '../input/actions';
 import { TRAFFIC_LEVELS } from '../sim/flow';
@@ -25,6 +26,7 @@ import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
 import { KeySettings } from '../ui/KeySettings';
+import { Minimap } from '../ui/Minimap';
 import { Modal } from '../ui/Modal';
 import { RoomHud, Rooms } from '../ui/Rooms';
 import { SettingsPanels, SetupDrawer, type Toggle } from '../ui/SettingsPanels';
@@ -94,6 +96,8 @@ export class Game {
   private keyboard: Keyboard;
   private gamepad: Gamepad;
   private touch: TouchControls;
+  private look: LookControls;
+  private minimap: Minimap;
   private keySettings: KeySettings;
   private radio: Radio;
 
@@ -181,6 +185,8 @@ export class Game {
     this.applyWeather(economy.settings.weather);
     view.setDrive(this.drive);
     this.dashboard = new Dashboard(this.drive, economy);
+    this.minimap = new Minimap(view.world);
+    this.minimap.visible = economy.settings.minimap;
     this.loop = new GameLoop({ step: (dt) => this.step(dt), frame: (dt, alpha) => this.frame(dt, alpha) });
   }
 
@@ -406,6 +412,7 @@ export class Game {
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
     this.hud.update(dt, dashboard, this.hudOptions);
+    this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
     if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
   }
 
@@ -720,6 +727,7 @@ export class Game {
     this.gamepad = new Gamepad({
       inMenu: () => this.state !== 'driving',
       drive: (steer, throttle, brake) => this.readPad(steer, throttle, brake),
+      look: (direction) => view.rig.point(direction),
       press: (id) => this.press(id),
       release: (id) => this.release(id),
       menu: (id) => this.pressMenu(id)
@@ -732,6 +740,7 @@ export class Game {
         this.updateSteer();
       }
     });
+    this.look = new LookControls(byId('game-canvas'), view.rig, () => this.state === 'driving');
     this.keySettings = new KeySettings(economy.settings.bindings, this.keyboard, (bindings) => {
       economy.changeSetting('bindings', bindings);
       this.keyboard.setBindings(bindings);
@@ -847,6 +856,7 @@ export class Game {
   private releaseControls() {
     this.keyboard.releaseAll();
     this.touch.releaseAll();
+    this.look.releaseAll();
     this.gamepad.releaseAll();
     this.padSteer = 0;
     this.padThrottle = 0;
@@ -1131,6 +1141,11 @@ export class Game {
         this.placeMirror();
         this.changed(settings.mirror ? 'Mirror on' : 'Mirror off');
         break;
+      case 'minimap':
+        economy.changeSetting('minimap', !settings.minimap);
+        this.minimap.visible = settings.minimap;
+        this.changed(settings.minimap ? 'Map on' : 'Map off');
+        break;
       case 'blur':
         economy.changeSetting('motionBlur', !settings.motionBlur);
         this.changed(!settings.motionBlur ? 'Motion blur off' : this.view.quality.tier.motionBlur ? 'Motion blur on' : 'Motion blur needs low graphics or higher');
@@ -1184,6 +1199,7 @@ export class Game {
       metric: settings.metric,
       analog,
       mirror: settings.mirror,
+      minimap: settings.minimap,
       muted: settings.muted,
       motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
       quality: view.quality.label,

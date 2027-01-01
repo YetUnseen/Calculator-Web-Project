@@ -14,7 +14,7 @@ const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number)
   fov: { scale: 1, text: (v) => `${v}°` }
 };
 
-export type Toggle = 'gauges' | 'units' | 'mirror' | 'mute' | 'quality' | 'blur';
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur';
 
 /** What each control does. */
 export interface SettingsActions {
@@ -44,6 +44,7 @@ export interface SettingsState {
   metric: boolean;
   analog: boolean;
   mirror: boolean;
+  minimap: boolean;
   muted: boolean;
   motionBlur: boolean;
   quality: string;
@@ -98,7 +99,7 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, weather, traffic, road, start, assist, metric, analog, mirror, muted, motionBlur, quality, seat }: SettingsState) {
+  sync({ camera, transmission, weather, traffic, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-weather', weather);
@@ -115,6 +116,7 @@ export class SettingsPanels {
       gauges: analog ? 'Analog' : 'Digital',
       units: speedUnit(metric),
       mirror: mirror ? 'On' : 'Off',
+      minimap: minimap ? 'On' : 'Off',
       mute: muted ? 'Off' : 'On',
       blur: motionBlur ? 'On' : 'Off',
       quality
