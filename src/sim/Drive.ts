@@ -83,6 +83,8 @@ export class Drive {
   trafficLevel = 1;
   /** How busy the real road is at the moment, in per cent, for the level that follows it. */
   liveIndex = 39;
+  /** The same, but without jumps while driving. */
+  _live = 39;
   /** Seconds until the next ticket for reckless driving. */
   _ticketPause = 0;
   /** Share of the ordinary grip that a room gives its road. */
@@ -200,6 +202,7 @@ export class Drive {
     this._updateBeams();
     this.economy.resetSession();
     this._seenLevel = this.trafficLevel;
+    this._live = this.liveIndex;
     this._updateFlow();
     this.traffic.reset(this.player.s, this.player.getLaneIndex(), this.weather);
   }
@@ -289,7 +292,8 @@ export class Drive {
   /** How busy the road is here. A level that was just chosen shows at once, at some distance. */
   _updateFlow() {
     const { traffic, trafficLevel } = this;
-    flowAt(this.player.s, trafficLevel, this._flowSeed, this.route.map, this.flow, this.liveIndex);
+    this._live = trafficLevel === this._seenLevel ? this._live + clamp(this.liveIndex - this._live, -0.01, 0.01) : this.liveIndex;
+    flowAt(this.player.s, trafficLevel, this._flowSeed, this.route.map, this.flow, this._live);
     traffic.on = trafficLevel >= 0;
     if (trafficLevel === this._seenLevel) return;
     this._seenLevel = trafficLevel;

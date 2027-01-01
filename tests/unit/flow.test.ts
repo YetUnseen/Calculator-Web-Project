@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Ghost, crowd, overlaps } from './crowd.ts';
+import { Ghost, crowd, inLane, overlaps } from './crowd.ts';
 import { EMPTY } from '../../src/sim/flow.ts';
+import { LANE_CENTERS } from '../../src/sim/traffic.ts';
 
 const DT = 1 / 60;
 const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
@@ -97,6 +98,39 @@ test('the others never drive through each other, at any level and in any weather
       }
     }
   }
+});
+
+test('the lane that is to stay free does, at every level', () => {
+  for (const road of ['D100', 'COAST'] as const) {
+    for (const level of [EMPTY, 0, 2, 3]) {
+      for (const freeLane of road === 'D100' ? [0, 1, 2, 3] : [0, 3]) {
+        const drive = crowd({ level, seed: 20 + level, road, freeLane, start: 40000 });
+        const ghost = new Ghost(drive);
+        // In the lane that nobody else uses, as fast as it likes
+        ghost.car.d = LANE_CENTERS[freeLane];
+        let inside = 0;
+        for (let i = 0; i < 70 * 60; i++) {
+          ghost.follow(DT, 36);
+          // Beside an exit people cross the right lane to get there
+          for (const { d, s, wantsExit, mergeEndS, laneState } of drive.traffic.vehicles) {
+            if (inLane(d, freeLane) && Math.abs(s - ghost.car.s) < 300 && !(freeLane === 3 && (wantsExit || mergeEndS !== null || laneState !== 'KEEP'))) inside++;
+          }
+        }
+        assert.ok(inside < 60, `${road}, level ${level}, lane ${freeLane}: ${inside}`);
+        assert.ok(road === 'COAST' || ghost.top > 115, `level ${level}, lane ${freeLane}: ${ghost.top} km/h`);
+      }
+    }
+  }
+});
+
+test('a lane that is set free during a drive empties', () => {
+  const drive = crowd({ level: 2, seed: 9 });
+  const ghost = new Ghost(drive);
+  for (let i = 0; i < 20 * 60; i++) ghost.follow(DT);
+  drive.traffic.freeLane = 1;
+  for (let i = 0; i < 40 * 60; i++) ghost.follow(DT);
+  const left = drive.traffic.vehicles.filter(({ d }) => inLane(d, 1)).length;
+  assert.ok(left <= 1, `${left} still there`);
 });
 
 test('choosing another level in the middle of a drive changes what is ahead, and not what is close', () => {
