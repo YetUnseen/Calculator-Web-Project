@@ -125,6 +125,8 @@ export interface Design {
   /** How far back from the nose, and from the tail, their pictures reach over the top. */
   reach?: readonly [number, number];
   wheels: RimDesign;
+  /** From the middle of the car to the middle of its wheels, where they stand further out than usual. */
+  track?: number;
   /** Side windows as outlines, [metres from the front, height]. */
   glass: readonly (readonly Corner[])[];
   paint(pen: DesignPen): void;
@@ -305,7 +307,8 @@ export function bodyOf(id: ArchetypeId): Body {
   for (const t of TRAILERS[id] ?? []) axles.push({ z: -size.length / 2 + t * size.length, twin: true, steers: false });
   body = {
     id, shape, length: size.length, width: size.width, height: shape.tall ?? size.height, clearance: size.clearance, z0, z1,
-    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles, track: size.width / 2 - size.wheelWidth / 2 - 0.03
+    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles,
+    track: shape.design?.track ?? size.width / 2 - size.wheelWidth / 2 - 0.03
   };
   bodies.set(id, body);
   return body;
