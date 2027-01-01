@@ -43,15 +43,15 @@ const LIGHT = /* glsl */`
     vec3 ahead=-vec3(uToCar[0][2],uToCar[1][2],uToCar[2][2]);
     vec3 sky=outside(normalize(vec3(world.x,max(world.y,-.1)+.25,world.z)+ahead*.45));
     // Mostly the brightness: white balance follows the light
-    sky=mix(vec3(dot(sky,vec3(.2126,.7152,.0722))),sky,.62);
+    sky=mix(vec3(dot(sky,vec3(.2126,.7152,.0722))),sky,.5);
     return sky*share(n)*mix(mix(1.1,4.6,uInside),mix(.6,1.3,uInside),uNight);
   }
   /** At night: the strips of light on dash and doors, and the glow of instruments and screen. */
   vec3 ownLight(vec3 n){
     if(uNight<=0.) return vec3(0.);
     float below=uDeck.x-.16-vCar.y; float strip=below>-.01?exp(-max(below,0.)*9.)*(.35+.65*clamp(.5-n.y*.5+abs(n.z)*.5,0.,1.)):0.;
-    vec3 sum=uAccent*(strip*.055+.006)+vec3(.006,.007,.009);
-    for(int i=0;i<2;i++){ vec3 v=vec3(uScreens[i],uDeck.y+.03)-vCar; v.y+=uDeck.x; float d2=dot(v,v); sum+=vec3(.75,.85,1.)*(max(dot(n,v)*inversesqrt(d2),0.)*.0022/(d2+.012)); }
+    vec3 sum=uAccent*(strip*.16+.014)+vec3(.014,.015,.018);
+    for(int i=0;i<2;i++){ vec3 v=vec3(uScreens[i],uDeck.y+.03)-vCar; v.y+=uDeck.x; float d2=dot(v,v); sum+=vec3(.75,.85,1.)*(max(dot(n,v)*inversesqrt(d2),0.)*.009/(d2+.02)); }
     return sum*uNight*(.3+.7*uInside);
   }`;
 
@@ -126,9 +126,11 @@ export function cabinMaterial(uniforms: CabinUniforms) {
     lit: /* glsl */`
     {
       vec3 world=normalize((vec4(normal,0.)*viewMatrix).xyz), n=normalize(mat3(uToCar)*world), matt=diffuseColor.rgb*(1.-metalnessFactor);
+      // Eyes used to the shade make more of dark things than of a light headlining
+      vec3 seen=matt/(1.+2.4*dot(matt,vec3(.2126,.7152,.0722)));
       // The sun, where it finds a way in
       float sun=through(vCar,uSunIn,.0)*mix(1.,2.2,uInside*(1.-uNight)); reflectedLight.directDiffuse*=sun; reflectedLight.directSpecular*=sun;
-      reflectedLight.indirectDiffuse=matt*gOpen*(windowLight(n,world)+ownLight(n));
+      reflectedLight.indirectDiffuse=seen*gOpen*(windowLight(n,world)+ownLight(n));
       // Street lamps that pass by
       for(int i=0;i<${LAMPS_INSIDE};i++){
         vec4 L=uLampsIn[i]; if(L.w<=0.) continue;
@@ -137,12 +139,12 @@ export function cabinMaterial(uniforms: CabinUniforms) {
       }
       // Glossy things mirror the windows; dull ones only get a sheen
       vec3 mirrored=reflect(normalize(vWorld-cameraPosition),world); float dull=smoothstep(.3,.8,roughnessFactor);
-      float seen=mix(through(vCar,normalize(mat3(uToCar)*mirrored),.01+roughnessFactor*.22),share(n)*.55,dull);
-      reflectedLight.indirectSpecular*=(.02+seen)*mix(1.,mix(2.,1.2,uNight),uInside);
+      float clear=mix(through(vCar,normalize(mat3(uToCar)*mirrored),.01+roughnessFactor*.22),share(n)*.55,dull);
+      reflectedLight.indirectSpecular*=(.02+clear)*mix(1.,mix(2.,1.2,uNight),uInside);
     }`,
     liteLit: /* glsl */`
       vec3 n=normalize(mat3(uToCar)*N);
-      light=windowLight(n,N)*gOpen+ownLight(n)+uSunlight*(max(dot(N,uSunDir),0.)*through(vCar,uSunIn,.0)*mix(1.,2.2,uInside*(1.-uNight)));
+      light=(windowLight(n,N)*gOpen+ownLight(n))/(1.+2.4*dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)))+uSunlight*(max(dot(N,uSunDir),0.)*through(vCar,uSunIn,.0)*mix(1.,2.2,uInside*(1.-uNight)));
       for(int i=0;i<${LAMPS_INSIDE};i++) light+=uLampColor*(uLampsIn[i].w*max(dot(n,normalize(uLampsIn[i].xyz-vCar)),0.)*share(n));
       if(gR<.5){ vec3 mirrored=reflect(normalize(vWorld-cameraPosition),N); extra=mix(vec3(.04),diffuseColor.rgb,gM)*mirrorOf(mirrored,gR)*((1.-gR)*(.05+through(vCar,mat3(uToCar)*mirrored,.1))*mix(1.,1.8,uInside)); }`,
     fog: false,
