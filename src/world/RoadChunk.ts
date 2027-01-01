@@ -6,6 +6,7 @@ import { ORDER } from '../render/shared';
 import { LAMP_SPACING, MEDIAN_D, OPPOSING_INNER, OPPOSING_OUTER, type Row, type Strand } from './RoadNetwork';
 import type { Frame } from './RoadPath';
 import type { Tunnel } from '../sim/route';
+import { layered, thinGeometry } from './detail';
 import { biomeAt } from './Land';
 import { groundTint } from './Terrain';
 
@@ -207,9 +208,9 @@ export class RoadChunk {
       surface.strip(stretch, a, b, 6, 1, (_, t) => OPPOSING_OUTER + (OPPOSING_INNER - OPPOSING_OUTER) * t, gain);
     });
 
-    const props = new Builder();
-    this.barriers(props);
-    this.rails(props);
+    const props = new Builder(), small = new Builder();
+    this.barriers(props, small);
+    this.rails(props, small);
     this.lampPosts(props);
     this.kerbs(props, surface);
     const verge = this.verges();
@@ -217,7 +218,11 @@ export class RoadChunk {
 
     this.add(new Mesh(surface.build(), materials.road), false, ORDER.road);
     if (verge.position.length) this.add(new Mesh(verge.build(), materials.ground), false, ORDER.ground);
-    if (props.vertexCount) this.add(new Mesh(props.build(), materials.prop), true, ORDER.prop);
+    if (props.vertexCount) {
+      const { geometry, ends } = layered([props, small]), mesh = new Mesh(geometry, materials.prop);
+      thinGeometry(mesh, ends);
+      this.add(mesh, true, ORDER.prop);
+    }
   }
 
   private add(mesh: Mesh, casts: boolean, order: number) {
@@ -227,35 +232,43 @@ export class RoadChunk {
     this.group.add(mesh);
   }
 
-  private barriers(b: Builder) {
+  /** A profile drawn along some rows. The road never bends so fast that every row would be needed. */
+  private along(b: Builder, outline: readonly Point2[], first: number, last: number, place: (row: number, x: number, y: number) => readonly number[]) {
+    const rows: number[] = [];
+    for (let i = first; i < last; i += 3) rows.push(i);
+    rows.push(last);
+    b.sweep(outline, rows.length, (i, x, y) => place(rows[i], x, y));
+  }
+
+  private barriers(b: Builder, small: Builder) {
     const { stretch } = this;
     const shape: Point2[] = [[-0.33, -0.05], [-0.29, 0.09], [-0.12, 0.34], [-0.08, 0.84], [0.08, 0.84], [0.12, 0.34], [0.29, 0.09], [0.33, -0.05]];
     stretch.runs((row) => row.opposing && !row.tunnel, (first, last) => {
-      b.use(CONCRETE).sweep(shape, last - first + 1, (i, x, y) => stretch.at(first + i, MEDIAN_D + x, y));
+      this.along(b.use(CONCRETE), shape, first, last, (i, x, y) => stretch.at(i, MEDIAN_D + x, y));
       for (let i = first; i <= last; i += 6) {
         for (const side of [-1, 1]) {
-          b.use({ color: side > 0 ? 0xffb347 : 0xffffff, rough: 0.3, glow: -0.9 });
+          small.use({ color: side > 0 ? 0xffb347 : 0xffffff, rough: 0.3, glow: -0.9 });
           const [x, y, z] = stretch.at(i, MEDIAN_D + side * 0.1, 0.7);
-          b.at(x, y, z, (n) => n.box(0.04, 0.07, 0.1), 0, -stretch.frames[i].heading);
+          small.at(x, y, z, (n) => n.box(0.04, 0.07, 0.1), 0, -stretch.frames[i].heading);
         }
       }
     });
   }
 
-  private rails(b: Builder) {
+  private rails(b: Builder, small: Builder) {
     const { stretch } = this;
     // The two waves of a steel beam, seen from the end
     const beam: Point2[] = [[0.05, 0.46], [0, 0.49], [0, 0.545], [0.06, 0.585], [0.06, 0.645], [0, 0.685], [0, 0.74], [0.05, 0.77], [0.075, 0.77], [0.075, 0.46]];
     const run = (first: number, last: number, d: (row: Row) => number, side: 1 | -1) => {
       const outline = side > 0 ? beam : beam.map(([x, y]): Point2 => [-x, y]).reverse();
-      b.use(STEEL).sweep(outline, last - first + 1, (i, x, y) => stretch.at(first + i, d(stretch.rows[first + i]) + x, y));
+      this.along(b.use(STEEL), outline, first, last, (i, x, y) => stretch.at(i, d(stretch.rows[i]) + x, y));
       for (let i = first; i <= last; i += 2) {
         const turn = -stretch.frames[i].heading;
         const [x, y, z] = stretch.at(i, d(stretch.rows[i]) + side * 0.15, 0.3);
-        b.use(DARK_STEEL).at(x, y, z, (n) => n.box(0.1, 0.95, 0.12), 0, turn);
+        small.use(DARK_STEEL).at(x, y, z, (n) => n.box(0.1, 0.95, 0.12), 0, turn);
         if (i % 6 === 0) {
           const [px, py, pz] = stretch.at(i, d(stretch.rows[i]) - side * 0.02, 0.615);
-          b.use({ color: side > 0 ? 0xffffff : 0xffb347, rough: 0.3, glow: -1.1 }).at(px, py, pz, (n) => n.box(0.03, 0.07, 0.09), 0, turn);
+          small.use({ color: side > 0 ? 0xffffff : 0xffb347, rough: 0.3, glow: -1.1 }).at(px, py, pz, (n) => n.box(0.03, 0.07, 0.09), 0, turn);
         }
       }
     };
@@ -268,10 +281,10 @@ export class RoadChunk {
       for (const [open, d] of [[row.openRight, row.right - 0.5], [row.openLeft, OPPOSING_OUTER + 0.4]]) {
         if (!open || i === stretch.rows.length - 1) continue;
         const [x, y, z] = stretch.at(i, d, 0);
-        b.at(x, y, z, () => {
-          b.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
-          b.use({ color: 0xc9420f, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
-          b.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
+        small.at(x, y, z, () => {
+          small.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
+          small.use({ color: 0xc9420f, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
+          small.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
         });
       }
     });

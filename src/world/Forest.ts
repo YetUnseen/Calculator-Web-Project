@@ -8,6 +8,7 @@ import { send } from '../render/buffers';
 import { clamp, smoothstep } from '../core/math';
 import { lit, shared } from '../render/shared';
 import type { Tier } from '../render/quality';
+import { shadowsNearby } from './detail';
 import type { Ground, Land } from './Land';
 import { SEA_LEVEL } from './Land';
 import type { Strand } from './RoadNetwork';
@@ -207,6 +208,7 @@ export class Forest {
       mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(NEAR_CAPACITY * 3).fill(1), 3);
       mesh.customDepthMaterial = depth;
       mesh.castShadow = true;
+      shadowsNearby(mesh);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.count = 0;

@@ -3,6 +3,7 @@ import {
 } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { lit } from '../render/shared';
+import { shadowsNearby } from './detail';
 import { SEA_LEVEL, type Ground, type Land } from './Land';
 import { fbm, noise } from './noise';
 
@@ -396,6 +397,8 @@ export class Terrain {
       node.mesh.position.set(node.x, 0, node.z);
       node.mesh.receiveShadow = true;
       node.mesh.castShadow = size <= 256;
+      // In the city there are houses enough to throw long shadows
+      if (this.land.map) shadowsNearby(node.mesh);
       node.mesh.visible = false;
       this.group.add(node.mesh);
     }

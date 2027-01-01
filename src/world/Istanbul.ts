@@ -118,8 +118,9 @@ export class IstanbulBlock {
   private readonly spotted: Place = { s: 0, d: 0 };
   private readonly edge = { x: 0, y: 0, z: 0 };
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
-  /** What is left to be made. */
+  /** What is left to be made, and when the present part of it was begun. */
   private readonly work: Iterator<void>;
+  private began = 0;
 
   constructor(
     private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
@@ -133,7 +134,13 @@ export class IstanbulBlock {
 
   /** Makes the next part. All at once would make the picture stutter. Returns whether that was the last. */
   advance() {
+    this.began = performance.now();
     return this.work.next().done === true;
+  }
+
+  /** Whether this part has taken its time, so that the rest has to wait for the next frame. */
+  private get late() {
+    return performance.now() - this.began > 1.5;
   }
 
   private * build(): Generator<void> {
@@ -147,24 +154,21 @@ export class IstanbulBlock {
     const grounds = new Grounds({ strand, map, plan, facades, small, origin, height: (x, z) => this.height(x, z) });
     this.trees = grounds.trees;
     const f = this.strand.path.frame((from + to) / 2), cos = Math.cos(f.heading), sin = Math.sin(f.heading);
-    const buildings = map.buildings(block), some = Math.max(10, Math.ceil(buildings.length / 2));
-    for (let i = 0; i < buildings.length; i += some) {
-      for (const building of buildings.slice(i, i + some)) this.building(houses, grounds, building, (building.x - f.x) * cos + (building.z - f.z) * sin, cos, sin, random);
-      yield;
+    for (const building of map.buildings(block)) {
+      this.building(houses, grounds, building, (building.x - f.x) * cos + (building.z - f.z) * sin, cos, sin, random);
+      if (this.late) yield;
     }
-    grounds.verge(1, from, to, random);
-    grounds.verge(-1, from, to, random);
+    for (const way of [1, -1] as const) {
+      grounds.verge(way, from, to, random);
+      if (this.late) yield;
+    }
     const mesh = facades.build(materials.facade);
     if (mesh) this.group.add(mesh);
     yield;
-    const { length } = map.streetsAt(block);
-    const share = Math.max(12, Math.ceil(length / 3));
-    for (let i = 0; i < length; i += share) {
-      this.streets(block, i, i + share, random);
-      yield;
-    }
+    yield* this.streets(block, random);
     this.ownBridge();
     this.mouths();
+    yield;
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place, i) => {
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
@@ -220,13 +224,14 @@ export class IstanbulBlock {
   }
 
   /** The real streets around the D-100, laid on the land. */
-  private streets(block: number, first: number, end: number, random: () => number) {
+  private * streets(block: number, random: () => number): Generator<void> {
     const { map, land, origin, pavement, props, small } = this;
     const { path } = this.strand;
     const LIFT = 0.24;
     const middle = path.frame((this.from + this.to) / 2);
     const cos = Math.cos(middle.heading), sin = Math.sin(middle.heading);
-    for (const street of map.streetsAt(block).slice(first, end)) {
+    for (const street of map.streetsAt(block)) {
+      if (this.late) yield;
       const { width, main, bridge, points } = street;
       const last = points.length / 2 - 1;
       // Places every few metres, so the street follows the ground
