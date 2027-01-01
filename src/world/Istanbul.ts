@@ -190,9 +190,9 @@ export class IstanbulBlock {
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place) => {
       const i = place.sign;
-      this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
+      this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.beyond(i)));
       this.when(place.s - 30, (s) => this.nameBoard(s, signs.name(i)));
-      this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
+      if (i < map.raw.places.length - 1) this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
     });
 
     for (const { from: end, joins } of map.turnings) {
