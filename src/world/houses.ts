@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, InstancedBufferAttribute, InstancedMesh, type Material } from 'three';
+import { BoxGeometry, Color, InstancedBufferAttribute, InstancedMesh, MeshDepthMaterial, type Material } from 'three';
 import type { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { BuildingKind, type Building } from '../sim/d100';
@@ -18,6 +18,9 @@ const TINTS = [0x5f7f92, 0x6f8790, 0x4a6677, 0x6a7f7e, 0x53707c, 0x7a7568, 0x3f5
 const CLOTHS = [0x7c2d22, 0x2b4a3e, 0x2f456b, 0xa8432e, 0x4a4a4a, 0xb58a3a, 0x7d2436];
 /** How far a house reaches into the ground, so that it stands firm on a slope. */
 const BELOW = 3.5;
+
+/** Three.js looks up the shader again whenever one material draws now a mesh, now an instanced one, so these have their own. */
+const depth = new MeshDepthMaterial();
 
 const color = new Color();
 const pick = <T>(list: readonly T[], at: number) => list[Math.min(list.length - 1, Math.floor(at * list.length))];
@@ -54,6 +57,7 @@ export class Facades {
     mesh.computeBoundingSphere();
     mesh.renderOrder = ORDER.building;
     mesh.castShadow = true;
+    mesh.customDepthMaterial = depth;
     mesh.receiveShadow = true;
     if (ends[0] < count) thinInstances(mesh, ends);
     return mesh;
