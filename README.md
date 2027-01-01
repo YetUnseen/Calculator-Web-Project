@@ -25,9 +25,12 @@ grip and how far the car may slide. Normal is the car as the garage describes it
 
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
 on, size, visibility and sensitivity, which buttons are shown, and Move the controls, which lets you drag every part
-elsewhere. The garage's Style tab changes how a
-car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number plate with your own text in the
-style of several countries.
+elsewhere.
+
+The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number
+plate with your own text in the style of several countries.
+
+Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
 ## Online rooms
 
@@ -86,8 +89,9 @@ minutes.
 
 Each car you can drive is drawn after a real one, named in the garage and in `src/vehicles/designs/`. A design gives the
 car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
-into a body. Those with a file in `data/cars/` are modelled in Blender instead, measured from photographs: see below. `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have
-nothing to do with this game, and their badges are left out.
+into a body. Those with a file in `data/cars/` are modelled in Blender instead, measured from photographs: see below.
+`src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
+with this game, and their badges are left out.
 
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
@@ -105,8 +109,8 @@ car is driven or shown. `node tools/look.mjs` takes pictures of cars and places 
 holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
 `src/world/Istanbul.ts` draws them.
 
-The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and buildings that reached into a street
-are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
+The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and
+buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented, and the 500T bus is drawn from imagination.
 
 The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
