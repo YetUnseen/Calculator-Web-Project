@@ -117,7 +117,7 @@ const COLOUR = /* glsl */`
     if(top<.5){ vec4 d2=texture2D(tDecal,P.x<0.?sideAt:vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-v))); decal=mix(d2,decal,decal.a); }
     }
     if(uLook.x>.5&&m.r<.5&&m.g<.1&&m.b>.5&&max(l.r,max(l.g,l.b))<.1) m.b=.4;
-    if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&m.g<.1){
+    if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&P.y>mix(uCabin.z,uCabin.w,.6)&&m.g<.1){
       m.rb=vec2(1.); if(uRoof.w<2.5) paint=uRoof.rgb;
       if(uRoof.w>1.5&&uRoof.w<2.5){ vec2 weave=P.xz*90.; float k=step(.5,fract((floor(weave.x)+floor(weave.y))*.25)); paint*=mix(1.,.55+.9*k,smoothstep(12.,4.,close)); }
     }
@@ -246,7 +246,7 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
     uTint: { value: new Color(0.34, 0.38, 0.38) },
     uStripe: { value: new Vector4(1, 1, 1, 0) },
     uFinish: { value: new Vector4(...FINISHES.stock) },
-    uRoof: { value: new Vector4(0, 0, 0, 0) },
+    uRoof: { value: shape.design?.carbonRoof ? new Vector4(0.018, 0.02, 0.024, 2) : new Vector4(0, 0, 0, 0) },
     uRoofSpan: { value: new Vector2(lines.z(brow), lines.z(crown)) },
     uLook: { value: new Vector4(0, 0, 0, 0) },
     uHeadlight: { value: new Vector3(1, 0.95, 0.86) }

@@ -21,7 +21,7 @@ const TINTS: Record<string, [number, number, number]> = {
 };
 /** How far the body sits below or above where it was built, in metres. */
 const RIDE: Record<string, number> = { low: -0.022, slammed: -0.042, high: 0.045 };
-const ROOF_KIND: Record<string, number> = { stock: 0, carbon: 2, paint: 3 };
+const ROOF_KIND: Record<string, number> = { carbon: 2, paint: 3 };
 
 const colorOf = (field: StyleField, id: string) => {
   const hex = styleHex(field, id);
@@ -35,7 +35,7 @@ export function dress(uniforms: BodyUniforms, custom: CustomStyle, ownRim: numbe
   if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
   uniforms.uFinish.value.fromArray(FINISHES[custom.finish as keyof typeof FINISHES] ?? FINISHES.stock);
   const roof = colorOf('roof', custom.roof) ?? new Color();
-  uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
+  if (custom.roof !== 'stock') uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
   uniforms.uLook.value.set(
     custom.trim === 'black' ? 1 : 0, custom.taillights === 'smoke' ? 1 : custom.taillights === 'clear' ? 2 : 0,
     Math.max(0, STYLING.stripeForm.options.findIndex(({ id }) => id === custom.stripeForm)), custom.finish === 'flip' ? 2 : custom.finish === 'pearl' ? 1 : 0
