@@ -345,7 +345,8 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
   }
   const { id: spot, list: spots } = patches(), shown = new Float64Array(part.count), shows = new Float64Array(spots.length);
   const lamp = new Uint8Array(part.count);
-  G.forEach((g, t) => { shown[part.id[t]] += seen[t] * area[t]; shows[spot[t]] += seen[t] * area[t]; if (lit(g)) lamp[part.id[t]] = 1; });
+  // Lamps and letters may be smaller than other things
+  G.forEach((g, t) => { shown[part.id[t]] += seen[t] * area[t]; shows[spot[t]] += seen[t] * area[t]; if (lit(g) || name(g) === 'ink') lamp[part.id[t]] = 1; });
   const enough = shown.map((s, i) => (s > rules.part * (lamp[i] ? 0.2 : 1) && solid[i] >= rules.solid * (lamp[i] ? 0.15 : 1) ? 1 : 0));
   const on = G.map((_, t) => enough[part.id[t]] && (shows[spot[t]] > 0.01 * spots[spot[t]].area || spots[spot[t]].area > 0.5));
   let open = Array.from(seen.filter((_, t) => on[t]));

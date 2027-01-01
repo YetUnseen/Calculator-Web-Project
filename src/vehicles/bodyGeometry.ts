@@ -4,7 +4,7 @@ import type { Body, Curve, Design } from './shapes';
 
 /** What a fragment of a vehicle is, in the fourth number of `aSurface`. */
 export const PART = {
-  plain: 0, tail: 1, head: 2, left: 3, right: 4, beaconRed: 5, beaconBlue: 6, paint: 7, reverse: 8, sign: 9, redLens: 10,
+  plain: 0, tail: 1, head: 2, left: 3, right: 4, beaconRed: 5, beaconBlue: 6, paint: 7, reverse: 8, sign: 9, redLens: 10, plate: 12,
   /** The body shell: 20 on its sides, 21 on top, with everything in between. */
   shell: 20,
   /** Bodies made in Blender: paint, windows, and the clear covers of lamps. */

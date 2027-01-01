@@ -250,11 +250,11 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
   sedan: {
     id: 'sedan',
     label: 'Midsize Sedan',
-    length: 4.65,
-    width: 1.84,
-    height: 1.44,
-    wheelRadius: 0.33,
-    wheelWidth: 0.22,
+    length: 4.53,
+    width: 1.79,
+    height: 1.5,
+    wheelRadius: 0.316,
+    wheelWidth: 0.205,
     clearance: 0.16,
     minSpeedKmh: 88,
     maxSpeedKmh: 132
@@ -322,11 +322,11 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
   taxi: {
     id: 'taxi',
     label: 'City Cab',
-    length: 4.66,
-    width: 1.84,
-    height: 1.46,
-    wheelRadius: 0.33,
-    wheelWidth: 0.22,
+    length: 4.53,
+    width: 1.79,
+    height: 1.5,
+    wheelRadius: 0.316,
+    wheelWidth: 0.205,
     clearance: 0.16,
     minSpeedKmh: 86,
     maxSpeedKmh: 122

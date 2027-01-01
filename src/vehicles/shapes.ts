@@ -147,16 +147,18 @@ const FLOOR: Curve = [[0, 1.5], [0.06, 1.12], [0.16, 1], [0.84, 1], [0.93, 1.2],
 const PLAN: Curve = [[0, 0.9], [0.06, 0.955], [0.17, 0.99], [0.34, 0.972], [0.6, 0.975], [0.79, 1], [0.92, 0.97], [1, 0.9]];
 const PLAN_BOX: Curve = [[0, 0.93], [0.05, 0.975], [0.15, 1], [0.85, 1], [0.96, 0.985], [1, 0.96]];
 
+// Most of the traffic is modelled in Blender (tools/blender). What is written here places wheels, lamps, and what one sees
+// through the windows, and draws a plain likeness should the models be missing.
 const sedan: Shape = {
   top: [[0, 0.5], [0.02, 0.53], [0.12, 0.605], [0.255, 0.672], [0.278, 0.688], [0.355, 0.845], [0.435, 0.962], [0.52, 1], [0.62, 0.995], [0.72, 0.94], [0.80, 0.84], [0.862, 0.752], [0.885, 0.742], [0.97, 0.73], [1, 0.69]],
   belt: [[0, 0.5], [0.05, 0.545], [0.2, 0.615], [0.3, 0.645], [0.6, 0.672], [0.85, 0.7], [1, 0.67]],
   plan: PLAN, floor: FLOOR, roof: 0.76,
-  cabin: [0.268, 0.435, 0.695, 0.872],
+  cabin: [0.256, 0.43, 0.722, 0.876],
   windows: [[0.31, 0.505], [0.52, 0.70], [0.712, 0.80]],
   doors: [0.292, 0.513, 0.72],
-  axles: [0.19, 0.795],
+  axles: [0.191, 0.7733],
   nose: 0.17, tail: 0.13, bow: 0.13, rake: 0.05, flare: 0.012, waist: 0.03,
-  head: 'sweep', headAt: 0.49, headWrap: 0.42, tailLamp: 'bar', tailAt: 0.615, tailWrap: 0.3, grille: 'wide', exhausts: 2
+  head: 'sweep', headAt: 0.472, headWrap: 0.42, tailLamp: 'bar', tailAt: 0.6, tailWrap: 0.3, grille: 'wide', exhausts: 2
 };
 
 const suv: Shape = {

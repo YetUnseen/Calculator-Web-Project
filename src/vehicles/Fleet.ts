@@ -9,7 +9,8 @@ import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
 import { blankSheets, paintBody, type BodySheets } from './bodyPaint';
 import { buildParts, type Looks } from './bodyParts';
 import { paintDesign } from './designPaint';
-import { addModel, hasFullModel, MODEL, modelInfo } from './models';
+import { addModel, hasFullModel, MODEL, modelInfo, type Info } from './models';
+import { addPlates, plateSheet } from './plates';
 import { bodyOf } from './shapes';
 import { bodyUniforms, vehicleMaterial, type BodyUniforms } from './vehicleMaterial';
 import { rimStyle, Wheels } from './wheels';
@@ -89,6 +90,8 @@ export class BodyModel {
   private readonly plain: boolean;
   /** Made in Blender, rather than from curves and pictures. */
   readonly modelled: boolean;
+  /** Where the number plates of a car among the traffic go: one's own car has them as things of their own. */
+  private readonly plates: Info['plates'] | null;
   /** Whether nothing finer can be had: a full model that is still on its way is stood in for by its light version. */
   readonly whole: boolean;
 
@@ -98,7 +101,9 @@ export class BodyModel {
     this.plain = detail === 'plain';
     const fine = detail !== 'traffic';
     const [sections, around] = DETAIL[detail];
-    this.modelled = modelInfo(id) !== null;
+    const info = modelInfo(id);
+    this.modelled = info !== null;
+    this.plates = fine ? null : info?.plates ?? null;
     this.whole = detail !== 'full' || hasFullModel(id);
     if (this.modelled) addModel(b, id, detail === 'full' ? MODEL.full : MODEL.light, lines.body.z0, looks);
     else {
@@ -106,9 +111,11 @@ export class BodyModel {
       buildWells(b, lines, detail === 'full' ? 28 : 14);
     }
     buildParts(b, lines, looks, fine, this.modelled);
+    if (this.plates) addPlates(b, this.plates, lines.body.z0, id === 'taxi');
     this.sheets = this.modelled ? blankSheets() : lines.body.shape.design ? paintDesign(lines, sheetSize, looks) : paintBody(lines, sheetSize);
     this.uniforms = bodyUniforms(lines, this.sheets);
     if (this.modelled) this.uniforms.uReal.value = 1;
+    if (this.plates) this.uniforms.tDecal.value = plateSheet();
     this.near = new Batch(b.build(), vehicleMaterial(this.uniforms), capacity);
     this.mesh = this.near.mesh;
   }
@@ -153,6 +160,7 @@ export class BodyModel {
     if (this.modelled) addModel(b, this.id, MODEL.far, lines.body.z0, this.looks);
     else buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
     buildParts(b, lines, this.looks, false, this.modelled);
+    if (this.plates) addPlates(b, this.plates, lines.body.z0, this.id === 'taxi');
     this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
     mesh.parent?.add(this.far.mesh);
     return this.far;

@@ -14,7 +14,8 @@ const MODELS: Partial<Record<ArchetypeId, string>> = {
   jdm_coupe: 'r34', drift_coupe: 's15', sport_pickup: 'raptor', sport_suv: 'trackhawk', muscle: 'gt500', police: 'charger',
   gt_v8: 'amggt', supercar: 'huracan', gt3: 'gt3rs', hypercar: 'agerars', prototype: 'valkyrie', ev_hyper: 'plaid',
   big_rig: 'truck379',
-  sahin: 'sahin'
+  sahin: 'sahin',
+  sedan: 'egea', taxi: 'egeataxi'
 };
 /** Which version of a model to draw. */
 export const MODEL = { full: 0, light: 1, far: 2 } as const;
@@ -23,7 +24,7 @@ export type ModelLevel = (typeof MODEL)[keyof typeof MODEL];
 export interface PlateSpot { y: number; z: number; tilt: number }
 /** Parts that are not always there, by what the kind of their material says above its first five bits. */
 const ONLY = { wing: 1, right: 2, left: 3 } as const;
-interface Info {
+export interface Info {
   /** Colour, roughness, metal and kind of every material, and how bright a lamp is beside others if it is not as they are. */
   materials: [number, number, number, number, number?][];
   plates?: { front?: PlateSpot; rear?: PlateSpot };
@@ -51,8 +52,10 @@ function decode(text: string) {
 function open(id: ArchetypeId): File | null {
   const scope = globalThis as Scripts;
   for (const [name, text] of Object.entries(scope.HIGHWAY_CARS ?? {})) {
-    const bytes = decode(text), start = 4 + new DataView(bytes.buffer).getUint32(0, true);
-    files.set(name, { info: JSON.parse(new TextDecoder().decode(bytes.subarray(4, start))) as Info, light: bytes.subarray(start), full: null });
+    const bytes = decode(text), start = 4 + new DataView(bytes.buffer).getUint32(0, true), light = bytes.subarray(start);
+    const info = JSON.parse(new TextDecoder().decode(bytes.subarray(4, start))) as Info;
+    // What only drives among the traffic has nothing finer than its light version
+    files.set(name, { info, light, full: info.parts[0] ? null : light });
   }
   delete scope.HIGHWAY_CARS;
   return files.get(MODELS[id] ?? '') ?? null;

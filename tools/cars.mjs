@@ -70,12 +70,14 @@ function pack({ p, n, ao, m, index }) {
 const wanted = process.argv.slice(2);
 for (const file of readdirSync(from).filter((name) => name.endsWith('.mesh') && (!wanted.length || wanted.includes(name.slice(0, -5))))) {
   const raw = readFileSync(`${from}/${file}`);
-  const headSize = raw.readUInt32LE(0), { points, triangles, materials, ...rest } = JSON.parse(raw.toString('utf8', 4, 4 + headSize));
+  const headSize = raw.readUInt32LE(0), { points, triangles, materials, traffic, ...rest } = JSON.parse(raw.toString('utf8', 4, 4 + headSize));
   let next = 4 + headSize;
   const take = (Type, count) => { const size = count * Type.BYTES_PER_ELEMENT, a = new Type(raw.buffer.slice(raw.byteOffset + next, raw.byteOffset + next + size)); next += size; return a; };
   const mesh = { points, p: take(Float32Array, points * 3), n: take(Float32Array, points * 3), f: take(Uint32Array, triangles * 3), m: take(Uint8Array, points), ao: take(Uint8Array, points) };
   materials.push(...DISTANT);
-  const versions = [fullVersion(mesh, materials), simpleVersion(mesh, materials, LIGHT), simpleVersion(mesh, materials, FAR)].map(pack);
+  const versions = [simpleVersion(mesh, materials, LIGHT), simpleVersion(mesh, materials, FAR)].map(pack);
+  // Nobody can drive or buy what is only among the traffic, so it has no full version
+  versions.unshift(traffic ? { bytes: Buffer.alloc(0), says: 'only for traffic' } : pack(fullVersion(mesh, materials)));
   const head = Buffer.from(JSON.stringify({ ...rest, facing: FACING, parts: versions.map(({ bytes }) => bytes.length), materials: materials.map(([, ...r]) => r) }));
   const size = Buffer.alloc(4);
   size.writeUInt32LE(head.length);

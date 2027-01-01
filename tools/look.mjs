@@ -5,7 +5,7 @@
  *
  * Every shot is `garage:<car id>[:<angle>[:<height>]]`, `traffic:<archetype>[@far][:<angle>[:<height>]]` for a car as it looks among
  * the others and from far away, or `<road>:<metres along it>[:key=value,...]`, with the keys
- * camera 0-3 | weather 0-5 | car | cars=0 for an empty road | d (metres to the right) | yaw, pitch, up, back, side: a free
+ * camera 0-3 | weather 0-5 | car | cars=0 for an empty road | near=taxi+van for traffic of these kinds only | d (metres to the right) | yaw, pitch, up, back, side: a free
  * camera beside the car. Options: --tier=HIGH --size=1280x720 --scale=1 --measure. Prints one line for every shot.
  */
 import { mkdirSync } from 'node:fs';
@@ -96,7 +96,9 @@ for (const shot of shots) {
         showroom.car.model.dispose = () => { for (const m of [showroom.car.model.mesh, ...showroom.car.model.windows]) m.visible = false; return []; };
         for (const m of [showroom.car.model.mesh, ...showroom.car.model.windows]) m.removeFromParent();
         model.dispose = () => [];
-        Object.assign(showroom.car, { model, setInside() {}, plates: showroom.car.plates });
+        Object.assign(showroom.car, { model, setInside() {} });
+        // Those of the traffic have plates of their own
+        if (model.plates) showroom.car.plates.clear();
         if (far) { const add = model.add; model.add = (m, p, l, s) => add.call(model, m, p, l, s, true); }
       }
       const makeMs = Math.round(performance.now() - t);
@@ -118,6 +120,11 @@ for (const shot of shots) {
     g.chooseRoad();
     view.route.startS = Number(a);
     economy.settings.camera = Number(more.camera ?? 0);
+    // All traffic of these kinds, in turns
+    const list = more.near?.split('+');
+    let turn = 0;
+    if (list) drive.traffic.pickArchetypeForLane = () => list[turn++ % list.length];
+    else delete drive.traffic.pickArchetypeForLane;
     g.restartDrive();
     g.applyWeather(Number(more.weather ?? 0));
     const { player, traffic } = drive;

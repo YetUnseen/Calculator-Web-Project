@@ -1,6 +1,8 @@
 """More tools for cars: things that keep one profile along a path, patches of ribbed glass, slats, wings, pipes."""
+import os
 from carlib import *
 import finish
+import mathutils.geometry
 
 
 def made_of(**looks):
@@ -296,3 +298,39 @@ def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='p
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
     kit.wells(wheels, sizes, reach)
+
+
+def words(text, high, wide=1.0, font='/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'):
+    """Writing as a shape round (0, 0), `high` the height of its capital letters. Without the font Blender's own does."""
+    c = bpy.data.curves.new('words', 'FONT'); c.body = text; c.align_x = 'CENTER'; c.resolution_u = 2
+    if os.path.exists(font): c.font = bpy.data.fonts.load(font, check_existing=True)
+    o = bpy.data.objects.new('words', c); bpy.context.scene.collection.objects.link(o); me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); me.calc_loop_triangles()
+    p = np.array([v.co[:2] for v in me.vertices]); area = shapely.union_all([Polygon(p[list(t.vertices)]) for t in me.loop_triangles if t.area > 1e-9])
+    bpy.data.objects.remove(o); bpy.data.curves.remove(c); k = high / .716; lo = .358
+    return shapely.transform(area, lambda q: np.stack([q[:, 0] * k * wide, (q[:, 1] - lo) * k], 1))
+
+
+def flat(car, poly, material, place, way):
+    """A flat drawn shape as triangles that face `way`: `place(u, v)` puts its points into the car."""
+    for g in getattr(poly, 'geoms', [poly]):
+        if g.is_empty or g.geom_type != 'Polygon': continue
+        rings = [np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)]; f = np.array(mathutils.geometry.tessellate_polygon([[Vector((*q, 0)) for q in r] for r in rings]))
+        p = place(*np.vstack(rings).T); p = np.stack(np.broadcast_arrays(*p), -1).astype(float); n = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]]); back = n @ np.asarray(way, float) < 0
+        f[back] = f[back][:, ::-1]; car.mesh(p, np.tile(np.asarray(way, float), (len(p), 1)), f, material)
+
+
+def write(car, poly, material, place, way):
+    """Writing across the middle of the car. Its left half is no mirror of the right one, so each is a part of its own. `place(x, v)`: x from the middle outwards;
+    `way`: (0, 0, -1) to be read from the front, (0, 0, 1) from behind, (1, 0, 0) on both sides of the car: then x runs towards the rear."""
+    big = box(0, -9, 99, 9); turn = lambda p: shapely.transform(p, lambda q: q * [-1, 1])
+    if way[0]: flat(car, poly, material + ':right', place, way); flat(car, turn(poly), material + ':left', place, way); return
+    near, far_ = poly.intersection(big), turn(poly).intersection(big)
+    for p, side in ((near, 'right'), (far_, 'left')) if way[2] > 0 else ((near, 'left'), (far_, 'right')): flat(car, p, f'{material}:{side}', place, way)
+
+
+def half_box(car, size, at, material, bevel=0.003, segments=2, rot=None):
+    """A box across the middle of the car, of which only the right half is made."""
+    b = bmesh.new(); bmesh.ops.create_cube(b, size=1); bmesh.ops.scale(b, vec=size, verts=b.verts)
+    if bevel: bmesh.ops.bevel(b, geom=b.edges[:], offset=bevel, segments=segments, affect='EDGES', profile=0.5)
+    bmesh.ops.bisect_plane(b, geom=b.verts[:] + b.edges[:] + b.faces[:], plane_co=(0, 0, 0), plane_no=(1, 0, 0), clear_inner=True)
+    car.bm(b, material, 50, Matrix.Translation(at) @ (rot.to_4x4() if rot else Matrix.Identity(4)))

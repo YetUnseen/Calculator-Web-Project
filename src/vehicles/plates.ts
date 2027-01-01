@@ -1,5 +1,7 @@
 import { CanvasTexture, Group, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import type { CustomStyle } from '../data/styling';
+import type { Builder } from '../render/Builder';
+import { PART } from './bodyGeometry';
 import type { G } from './bodyPaint';
 import type { PlateSpot } from './models';
 
@@ -98,4 +100,50 @@ export function buildPlates(spots: { front?: PlateSpot; rear?: PlateSpot }, z0: 
     group.add(mesh);
   }
   return group;
+}
+
+/** So many different plates the cars among the traffic have: in rows of four, those of taxis last. */
+const PLATES = 32, TAXIS = 4;
+/** Most are from Istanbul, others from the provinces around it. */
+const PROVINCES = [34, 34, 34, 34, 34, 34, 34, 41, 34, 34, 59, 34, 34, 34, 16, 34, 34, 54, 34, 34, 34, 6, 34, 34, 77, 34, 34, 34];
+const EDGE = 0.016;
+let sheet: CanvasTexture | null = null;
+
+/** All of them in one picture, for `addPlates()`. */
+export function plateSheet() {
+  if (sheet) return sheet;
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1024, height: 512 }), g = canvas.getContext('2d')!;
+  g.fillStyle = '#0b0c0d';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  const letter = (i: number) => 'ABCDEFGHJKLMNPRSTUVYZ'[i % 21], { w, h } = EU;
+  for (let i = 0; i < PLATES; i++) {
+    const number = (i * 367 + 211) % 900, taxi = i >= PLATES - TAXIS;
+    const text = taxi ? `34 T${letter(i * 5)}${letter(i * 11 + 3)} ${10 + (number % 90)}` : `${String(PROVINCES[i]).padStart(2, '0')} ${letter(i * 13 + 2)}${letter(i * 8 + 5)}${i % 3 ? letter(i * 5 + 1) : ''} ${100 + number}`;
+    g.setTransform(256 / (w + EDGE), 0, 0, -64 / (h + EDGE), ((i % 4) + 0.5) * 256, (Math.floor(i / 4) + 0.5) * 64);
+    drawPlate(g, 0, text);
+  }
+  sheet = new CanvasTexture(canvas);
+  sheet.colorSpace = SRGBColorSpace;
+  sheet.flipY = false;
+  sheet.minFilter = LinearMipmapLinearFilter;
+  sheet.anisotropy = 8;
+  return sheet;
+}
+
+/** Plates as part of a body that is drawn many times. Which one of the sheet a car has comes from its own number. */
+export function addPlates(b: Builder, spots: { front?: PlateSpot; rear?: PlateSpot }, z0: number, taxi: boolean) {
+  const [wide, high] = [(EU.w + EDGE) / 2, (EU.h + EDGE) / 2];
+  for (const side of [-1, 1]) {
+    const spot = side < 0 ? spots.front : spots.rear;
+    if (!spot) continue;
+    const from = b.vertexCount, [sin, cos] = [Math.sin(spot.tilt), Math.cos(spot.tilt)];
+    for (const [u, v] of [[0, 1], [1, 1], [1, 0], [0, 0]]) {
+      const up = (1 - 2 * v) * high;
+      b.positions.push(side * (2 * u - 1) * wide, spot.y + up * cos, z0 + spot.z + side * 0.004 - up * sin);
+      b.normals.push(0, side * sin, side * cos);
+      b.colors.push(u, v, 0);
+      b.surfaces.push(taxi ? PLATES - TAXIS : 0, taxi ? TAXIS : PLATES - TAXIS, side > 0 ? 0.5 : 0, PART.plate);
+    }
+    b.index.push(from, from + 1, from + 2, from, from + 2, from + 3);
+  }
 }

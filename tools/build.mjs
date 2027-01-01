@@ -27,6 +27,8 @@ for (const file of readdirSync('data/cars').filter((name) => name.endsWith('.bin
   const name = file.slice(0, -4), bytes = readFileSync(`data/cars/${file}`);
   const start = 4 + bytes.readUInt32LE(0), end = start + JSON.parse(bytes.toString('utf8', 4, start)).parts[0];
   cars[name] = Buffer.concat([bytes.subarray(0, start), bytes.subarray(end)]).toString('base64');
+  // Those that only drive among the traffic have none
+  if (start === end) continue;
   writeFileSync(`dist/cars/${name}.js`, `(window.HIGHWAY_CARS_FULL??={})[${JSON.stringify(name)}]=${JSON.stringify(bytes.subarray(start, end).toString('base64'))};\n`);
   full.add(`${name}.js`);
 }
