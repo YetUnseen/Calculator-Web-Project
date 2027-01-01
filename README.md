@@ -55,6 +55,9 @@ sets how much a short tap or a little of the stick does, for every way to steer.
 The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number
 plate with your own text in the style of several countries.
 
+Speed cameras stand in other places on every drive, and on some drives there are none: about one in five on the D-100, nearly half on
+the motorway (`RoadFeatures` in `src/sim/roadFeatures.ts`). In an online room they are the same for everyone.
+
 Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
 ## Online rooms
