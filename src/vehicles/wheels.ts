@@ -95,7 +95,8 @@ const WHEEL_STYLES: Record<string, number> = {
   coupe: RIM.twin, semi: RIM.truck, bus: RIM.truck, big_rig: RIM.truck, supercar: RIM.twin, hypercar: RIM.multi, prototype: RIM.multi, gt3: RIM.twin,
   ev_hyper: RIM.sport, rally_hatch: RIM.sport, jdm_coupe: RIM.sport, muscle: RIM.sport, player_gt: RIM.twin, gt_v8: RIM.multi, drift_coupe: RIM.multi,
   sport_suv: RIM.twin, sport_pickup: RIM.sport,
-  sahin: RIM.steel
+  sahin: RIM.steel,
+  supra: RIM.twin
 };
 export const rimStyle = (id: string) => WHEEL_STYLES[id] ?? 0;
 

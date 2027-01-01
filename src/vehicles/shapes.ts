@@ -23,6 +23,7 @@ import { trackhawk } from './designs/trackhawk';
 import { truck379 } from './designs/truck379';
 import { v70r } from './designs/v70r';
 import { valkyrie } from './designs/valkyrie';
+import { supra } from './designs/supra';
 
 /** [share of the length from the front, share of the height or width] */
 export type Curve = readonly (readonly [number, number])[];
@@ -269,7 +270,8 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   city_bus: cityBus,
   semi: cabOver,
   big_rig: truck379,
-  sahin
+  sahin,
+  supra
 };
 
 /** A wheel's middle, counted from the middle of the car, its radius and its width. */
