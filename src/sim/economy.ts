@@ -1,5 +1,6 @@
 import { CHASSIS } from '../data/chassis';
 import { clamp } from '../core/math';
+import { goalOf, type Goal, type GoalId } from '../data/goals';
 import type { CarSpecs, TransmissionMode } from './types';
 import {
   makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
@@ -395,6 +396,26 @@ export class HighwayEconomy {
   onCollision() {
     this.streakMult = 1.0;
     this.cleanMeters = 0;
+  }
+
+  /** Pays a toll, as far as there is money. It is no fault, so it costs nothing else. Returns what was paid. */
+  payToll(amount: number) {
+    const paid = Math.min(Math.floor(this.state.bank), Math.max(0, Math.round(amount)));
+    this.state.bank -= paid;
+    this.save();
+    return paid;
+  }
+
+  /** Counts towards a goal: `amount` more, or for a speed as much as that. Returns the step that this completes, which is paid at once. */
+  countGoal(id: GoalId, amount = 1): { goal: Goal; target: number; reward: number } | null {
+    const goal = goalOf(id), state = this.state.goals[id], step = goal.steps[state.paid];
+    state.have = goal.unit === 'kmh' ? Math.max(state.have, amount) : state.have + amount;
+    this._unsaved = true;
+    if (!step || state.have < step[0]) return null;
+    state.paid++;
+    this._earn(step[1]);
+    this.save();
+    return { goal, target: step[0], reward: step[1] };
   }
 
   applyFine(amount: number) {

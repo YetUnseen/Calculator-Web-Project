@@ -60,7 +60,8 @@ export class RoadFeatures {
       this.route.isInsideAnyVisit(s, 140, 140) ||
       this.route.getHighwayTunnelAt(s) ||
       this.route.map?.bridgeAt(s) ||
-      this.route.stopNear(s, 90)
+      this.route.stopNear(s, 90) ||
+      this.route.gateNear(s, 560)
     );
   }
 

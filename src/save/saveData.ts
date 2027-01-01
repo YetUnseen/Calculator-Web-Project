@@ -5,6 +5,7 @@ import {
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
+import { GOAL_IDS, goalOf, type GoalId, type GoalState } from '../data/goals';
 import type { TransmissionMode } from '../sim/types';
 import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
@@ -42,6 +43,8 @@ export interface Settings {
   /** Whether the display shows how fast the game is drawn. */
   frameRate: boolean;
   weather: number;
+  /** Whether the day goes by and the weather changes while one drives. */
+  weatherChanges: boolean;
   quality: QualityMode;
   road: RoadChoice;
   /** Which place on the D-100 a drive starts from. */
@@ -71,6 +74,7 @@ export interface SaveState {
   totalDistanceKm: number;
   crashStreak: number;
   stats: { citiesVisited: number };
+  goals: Record<GoalId, GoalState>;
   settings: Settings;
 }
 
@@ -93,6 +97,7 @@ function makeDefaultSettings(): Settings {
     minimap: true,
     frameRate: false,
     weather: 0,
+    weatherChanges: true,
     quality: 'AUTO',
     road: 'D100',
     start: 0,
@@ -121,8 +126,20 @@ export function createDefaultState(): SaveState {
     totalDistanceKm: 0,
     crashStreak: 0,
     stats: { citiesVisited: 0 },
+    goals: sanitizeGoals(null, 0),
     settings: makeDefaultSettings()
   };
+}
+
+/** @param km what was driven before there were goals, which counts too */
+function sanitizeGoals(raw: unknown, km: number) {
+  return Object.fromEntries(GOAL_IDS.map((id): [GoalId, GoalState] => {
+    const one = isObject(raw) && isObject(raw[id]) ? raw[id] : {};
+    return [id, {
+      have: Math.max(0, finite(one.have, id === 'distance' ? km : 0)),
+      paid: clamp(Math.floor(finite(one.paid, 0)), 0, goalOf(id).steps.length)
+    }];
+  })) as Record<GoalId, GoalState>;
 }
 
 export function sanitizeUpgrades(raw: unknown) {
@@ -165,7 +182,7 @@ function sanitizeSettings(raw: unknown): Settings {
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
     // These came later: a player who already uses their keys for something else keeps that
-    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2']]) {
+    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2'], ['photo', 'F9']]) {
       const taken = Object.keys(bindings).some((action) => action !== late && bindings[action] === bindings[late]);
       if (taken && raw.bindings[late] === undefined) bindings[late] = spare;
     }
@@ -177,6 +194,8 @@ function sanitizeSettings(raw: unknown): Settings {
     minimap: bool(raw.minimap, def.minimap),
     frameRate: bool(raw.frameRate, def.frameRate),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
+    // Before there was this choice, whoever had picked a weather wanted that one
+    weatherChanges: bool(raw.weatherChanges, finite(raw.weather, 0) === 0),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
@@ -236,6 +255,7 @@ export function migrateSave(parsed: unknown): SaveState {
       ...(isObject(parsed.stats) ? parsed.stats : {}),
       citiesVisited: Math.max(0, Math.floor(finite(isObject(parsed.stats) ? parsed.stats.citiesVisited : 0, 0)))
     },
+    goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
     settings: sanitizeSettings(parsed.settings)
   };
 }

@@ -1,12 +1,13 @@
 import { Group, Matrix4, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { Sun } from '../render/SunShadows';
-import type { Weather } from '../data/weather';
+import { lerp } from '../core/math';
+import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
 import type { D100Map, Way } from '../sim/d100';
 import type { CityRouteController } from '../sim/route';
-import { LOOKS, type Look } from './looks';
+import { LOOKS, mixLooks, type Look } from './looks';
 import { CityBlock, type CityMaterials } from './City';
 import { facadeMaterial } from './facade';
 import { Forest } from './Forest';
@@ -20,6 +21,8 @@ import { Water } from './Water';
 import { IstanbulBlock, IstanbulSkyline, type RealMaterials } from './Istanbul';
 import { IstanbulSigns } from './istanbulSigns';
 import { propMaterial, roadMaterial, streetMaterial } from './materials';
+import { Planes } from './planes';
+import { TollBarriers } from './tollPlaza';
 import { signMaterial } from './signs';
 
 const REBASE_DISTANCE = 2048;
@@ -45,12 +48,17 @@ export class World {
   private readonly roadsides = new Map<string, Roadside>();
   private readonly blocks = new Map<string, CityBlock | IstanbulBlock>();
   private unfinished: IstanbulBlock[] = [];
+  /** Those beside a road that is not shown yet, whose trees are not either. */
+  private readonly unplanted = new Set<IstanbulBlock>();
   /** What is still to be put beside new parts of the road, one thing a frame. */
   private readonly waiting: { key: string; make: () => void }[] = [];
   private readonly skylines = new Map<D100Map, IstanbulSkyline>();
   private readonly boards = { [1]: new Map<D100Map, IstanbulSigns>(), [-1]: new Map<D100Map, IstanbulSigns>() };
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
+  /** The barriers of the toll plaza that is nearest. */
+  readonly barriers: TollBarriers;
+  readonly planes: Planes;
   /** How busy the road is. */
   flow: Flow = newFlow();
 
@@ -61,7 +69,9 @@ export class World {
     this.sky = new Sky(renderer, tier.cloudWidth, tier.cloudSteps);
     this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial(), street: streetMaterial() };
     this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
-    scene.add(this.sky.dome, this.sun, this.group);
+    this.barriers = new TollBarriers(this.materials.prop);
+    this.planes = new Planes(this.materials.prop, (mesh) => scene.add(mesh));
+    scene.add(this.sky.dome, this.sun, this.group, this.barriers.mesh);
     this.applyTier();
   }
 
@@ -87,28 +97,48 @@ export class World {
   }
 
   setWeather(index: number, weather: Weather, instantly = false) {
-    const look = this.look = LOOKS[index];
-    this.sky.setLook(look, instantly);
+    this.look = LOOKS[index];
+    this.sky.setLook(this.look, instantly);
     this.scene.environment = this.sky.environment;
+    this.light(weather.isNight ? 1 : 0, weather.wetRoad ? 1 : 0, weather.snowy ? 1 : 0, weather.precip === 'rain' ? 1 : 0);
+  }
+
+  /** Lets one weather go over into another, `t` from 0 to 1. The light from the sky takes some work, so it is renewed now and then. */
+  blendWeather(from: number, to: number, t: number, renew: boolean) {
+    const a = WEATHER_PRESETS[from], b = WEATHER_PRESETS[to];
+    const share = (is: (weather: Weather) => boolean) => lerp(is(a) ? 1 : 0, is(b) ? 1 : 0, t);
+    this.look = mixLooks(LOOKS[from], LOOKS[to], t, a.isNight, b.isNight);
+    this.sky.tint(this.look);
+    if (renew) {
+      this.sky.renewEnvironment();
+      this.scene.environment = this.sky.environment;
+    }
+    this.light(share((weather) => weather.isNight), share((weather) => weather.wetRoad), share((weather) => weather.snowy), share((weather) => weather.precip === 'rain'));
+  }
+
+  private light(night: number, wet: number, snow: number, rain: number) {
+    const { look } = this;
     this.scene.environmentIntensity = look.ambient;
     this.sun.position.copy(shared.uSunDir.value).multiplyScalar(100);
     this.sun.color.setRGB(...look.sunColor);
     this.sun.intensity = look.sunPower;
     shared.uSunlight.value.set(...look.sunColor).multiplyScalar(look.sunPower / Math.PI);
-    shared.uNight.value = weather.isNight ? 1 : 0;
-    shared.uWet.value = weather.wetRoad ? 1 : 0;
-    shared.uSnow.value = weather.snowy ? 1 : 0;
-    shared.uWind.value = weather.precip === 'rain' ? 1.8 : 1;
+    shared.uNight.value = night;
+    shared.uWet.value = wet;
+    shared.uSnow.value = snow;
+    shared.uWind.value = 1 + rain * 0.8;
     this.scene.updateMatrixWorld();
   }
 
   /** Starts over at the beginning of the road. */
   reset() {
+    this.planes.reset();
     for (const chunk of this.chunks.values()) chunk.dispose();
     this.chunks.clear();
     for (const block of this.blocks.values()) block.dispose();
     this.blocks.clear();
     this.unfinished = [];
+    this.unplanted.clear();
     this.waiting.length = 0;
     for (const roadside of this.roadsides.values()) roadside.dispose();
     this.roadsides.clear();
@@ -223,7 +253,7 @@ export class World {
     // Behind a fork the chunks still belong to the road the car came from
     for (const [key, chunk] of chunks) {
       if (keep.has(key)) continue;
-      const parentPart = chunk.strand === network.current.parent && chunk.from < network.current.from + CHUNK_LENGTH && chunk.to > playerS - BEHIND;
+      const parentPart = chunk.strand === network.current.parent && !chunk.strand.gone && chunk.from < network.current.from + CHUNK_LENGTH && chunk.to > playerS - BEHIND;
       if (parentPart) continue;
       chunk.dispose();
       chunks.delete(key);
@@ -232,6 +262,7 @@ export class World {
       const block = this.blocks.get(key);
       if (block) {
         this.blocks.delete(key);
+        this.unplanted.delete(block as IstanbulBlock);
         this.forest.plant(block, null);
         block.dispose();
         this.unfinished = this.unfinished.filter((other) => other !== block);
@@ -246,7 +277,8 @@ export class World {
     // Houses that were begun come first, a part at a time
     for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) {
       const done = this.unfinished.shift()!;
-      this.forest.plant(done, done.trees);
+      if (done.from < done.strand.waits) this.forest.plant(done, done.trees);
+      else this.unplanted.add(done);
     }
     if (this.unfinished.length && budget === 1) return wanted.length + 1;
     for (const { key, strand, from, to } of wanted.slice(0, budget)) {
@@ -261,6 +293,19 @@ export class World {
       } }, { key, make: () => this.build(key, strand, from, to) });
     }
     return Math.max(0, wanted.length - budget) + this.waiting.length + this.unfinished.length;
+  }
+
+  /** Shows what was built in advance, once its road is there. */
+  private showWaiting() {
+    for (const [key, { strand, from, group }] of this.chunks) {
+      const shown = from < strand.waits;
+      if (group.visible === shown && shown) continue;
+      for (const part of [group, this.roadsides.get(key)?.group, this.blocks.get(key)?.group]) if (part) part.visible = shown;
+    }
+    for (const block of this.unplanted) if (block.from < block.strand.waits) {
+      this.unplanted.delete(block);
+      this.forest.plant(block, block.trees);
+    }
   }
 
   private readonly names = new WeakMap<Strand, number>();
@@ -288,6 +333,8 @@ export class World {
     }
     this.terrain.update(at.x, at.y + 2, at.z, 0);
     const busy = this.updateChunks(playerS, 1) > 0;
+    network.settled = !busy;
+    this.showWaiting();
     this.updateSkylines(playerS, !busy);
     this.forest.update(at, network.current, playerS, 1);
 
@@ -311,7 +358,7 @@ export class World {
     lamps.length = 0;
     if (night) {
       for (const chunk of this.chunks.values()) {
-        for (const lamp of chunk.lamps) {
+        if (chunk.group.visible) for (const lamp of chunk.lamps) {
           const dist = Math.hypot(lamp.x - origin.x - eye.x, lamp.z - origin.z - eye.z);
           if (dist < 130) lamps.push(lamp);
         }
@@ -325,6 +372,12 @@ export class World {
       shared.uLamps.value[i].set(lamp.x - origin.x, lamp.y, lamp.z - origin.z, lamp.power);
     }
     shared.uLampCount.value = count;
+  }
+
+  /** Opens the barriers of a toll plaza near the player, for whoever comes. */
+  moveBarriers(dt: number, playerS: number, others: Iterable<{ s: number; d: number }>, player: { s: number; d: number; speed: number }) {
+    const { current } = this.network, gate = current.route.gateNear(playerS, 900);
+    this.barriers.update(dt, gate, gate ? [...others, player] : [], (s, d, up, out) => this.toScene(current, s, d, up, out), gate ? current.route.getHeading(gate.s) : 0);
   }
 
   /** Turns a place on a road into one in the scene. */

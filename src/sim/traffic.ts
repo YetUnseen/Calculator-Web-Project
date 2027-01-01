@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import type { Weather } from '../data/weather';
 import { ARCHETYPES, type ArchetypeId, EVERYDAY_PALETTE, VAN_PALETTE, BUS_PALETTE } from '../data/archetypes';
 import { BUS_LINES, busAt, isBus, lineOf } from '../data/buses';
+import { besideGate, KEEP_LANE, speedBefore } from './tolls';
 import { BAY, BAY_D, bayWidth, besideIsland, NOSE, nextStop, PLATFORM, STOP_LINE } from './busStops';
 import { newFlow, Wave, type Flow } from './flow';
 import type { HighwayPlayer } from './player';
@@ -373,6 +374,7 @@ export class HighwayTraffic {
       maxD: 20,
       shoulderD: SHOULDER_D,
       shoulderOpen: true,
+      gated: false,
       mergeEndS: null,
       clearS: -Infinity,
       stop: this.nextStop(typeKey, s + 30),
@@ -457,6 +459,7 @@ export class HighwayTraffic {
   /** How far from the middle of a lane someone drives. Those on the shoulder and those beside it leave each other room. */
   private aside(npc: Npc, lane: number) {
     const { packed, jam } = this.flow;
+    if (npc.gated) return 0;
     const d = lerp(npc.laneOffsetBias, npc.queueOffset, packed * (1 - smoothstep(12, 21, npc.v)));
     return lane === SHOULDER ? Math.max(d, -0.1) : lane === 3 && jam > 0 ? Math.min(d, 0.3) : d;
   }
@@ -504,7 +507,7 @@ export class HighwayTraffic {
     for (const other of this.others) if (Math.abs(other.s - s) < 12 + this.flow.density * 1e3 && Math.abs(other.d - this.centre(lane)) < 2.6) return null;
     if (lane === SHOULDER) {
       for (const car of this.parked) if (s > car.s - 45 && s < car.s + 9) return null;
-      if (this.route.stopNear(s, 130)) return null;
+      if (this.route.stopNear(s, 130) || this.route.gateNear(s, 460)) return null;
     }
     const { zone } = this.route.getZoneInfo(s);
     const npc = this.createNPC(s, lane, v, this.pickType(lane, zone === 'city', room));
@@ -900,9 +903,12 @@ export class HighwayTraffic {
       npc.shoulderD = npc.laneState === 'MERGING' ? Math.min(BAY_D, npc.maxD - 0.1) : lerp(npc.shoulderD, BAY_D, bayWidth(s - stop.s));
       if (npc.lane === SHOULDER) npc.clearS = s > stop.s + BAY.island[0] - NOSE ? stop.s + BAY.island[1] + NOSE + npc.length / 2 : -Infinity;
     }
+    const gate = route.gateNear(s, 900), before = gate ? s - gate.s : 0;
+    npc.gated = gate !== null && before > KEEP_LANE[0] && before < KEEP_LANE[1];
+    if (gate && npc.gated) besideGate(npc, gate, s, npc.d, npc.width / 2);
     // People go by the limit of the real road, more or less
     npc.local = route.map ? lerp(1, route.map.limitAt(s) / 100, 0.45) : 1;
-    let cap = 99;
+    let cap = gate ? speedBefore(gate, s, 10.2 + (npc.id % 5) * 0.5) : 99;
 
     const curve = Math.max(Math.abs(route.getCurvature(s)), Math.abs(route.getCurvature(s + Math.max(25, v * 1.4))), Math.abs(route.getCurvature(s + Math.max(50, v * 2.8))) * 0.85);
     if (curve > 0.0015) {
@@ -932,7 +938,7 @@ export class HighwayTraffic {
         cap = Math.min(cap, 28);
         if (end < 45) npc.dodge = -0.45;
       }
-      npc.shoulderOpen = npc.laneState !== 'MERGING' && this.isUsed(SHOULDER) && end > 130 && !stop;
+      npc.shoulderOpen = npc.laneState !== 'MERGING' && this.isUsed(SHOULDER) && end > 130 && !stop && !(gate && before > -450 && before < 60);
     }
     npc.cap = cap;
   }
@@ -1126,7 +1132,7 @@ export class HighwayTraffic {
   }
 
   private mayUse(npc: Npc, lane: number) {
-    if (lane < 0 || lane > SHOULDER || lane === this.freeLane) return false;
+    if (lane < 0 || lane > SHOULDER || lane === this.freeLane || npc.gated) return false;
     if (lane === SHOULDER) return npc.shoulderOpen && npc.lane === 3 && !npc.isHeavy && npc.width < 2 && this.isUsed(SHOULDER) && (npc.temper === 'spirited' || npc.temper === 'brisk' || (npc.temper === 'commuter' && npc.id % 3 === 0));
     if (npc.isHeavy && lane === 0) return false;
     return lane > 1 || (npc.typeKey !== 'semi' && !isBus(npc.typeKey));
@@ -1270,6 +1276,7 @@ export class HighwayTraffic {
   /** On with a lane change that has begun. */
   private change(npc: Npc, dt: number) {
     const { rng } = this;
+    if (npc.gated && npc.laneState === 'SIGNALING' && npc.lane !== SHOULDER) this.stay(npc, 4);
     if (npc.laneState === 'SIGNALING' || npc.laneState === 'MERGING') {
       npc.signalTimer -= dt;
       if (npc.signalTimer > 0 || (npc.lane === SHOULDER && npc.s < npc.clearS)) return;

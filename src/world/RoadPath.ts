@@ -90,7 +90,7 @@ export class RoadPath {
     let own = clamp(this.route.getCurvature(s) * 4, -0.055, 0.055);
     // It is level where it comes to lie beside the road that it joins
     const turn = this.route.map?.turnAt(s);
-    if (turn?.joins) own *= clamp((turn.to - s - 260) / 80, 0, 1);
+    if (turn?.joins) own *= clamp((turn.to - s - turn.beside.level + 80) / 80, 0, 1);
     if (!this.parent) return own;
     const t = clamp((s - this.splitS - 96) / 60, 0, 1);
     if (t >= 1) return own;

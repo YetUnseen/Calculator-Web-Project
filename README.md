@@ -12,6 +12,17 @@ highway with exits into cities. An exit just after Güzelyalı leads from the D-
 (O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
 a lane that the traffic leaves free.
 
+The weather changes by itself unless one is picked: a day goes by with afternoon, sunset, night and sunrise, now and then rain, and
+seldom snow (`WeatherCycle` in `src/data/weather.ts`). One goes over into the other within 45 seconds: light, clouds, wetness, grip and
+pay (`View.changeWeather`, `mixLooks`). A save with a weather other than the first one keeps it.
+
+Photo mode (O, or in the pause menu) lets the scene stand still while the camera goes round the car, with a choice of lens, place,
+tilt and weather (`PhotoCamera`, `PhotoBar`). The picture is saved as a file, or shared on a phone.
+
+The garage has a list of goals (`src/data/goals.ts`): distance, clean and close passes, driving without a scratch, crossing the
+Bosphorus, toll gates and more, each in steps that pay at once. Progress is kept in the save; older saves start with the distance they
+already have.
+
 `Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
@@ -135,6 +146,20 @@ comes onto the D-100 again where the exit left it, towards İstanbul, and the ne
 has been carried on goes on counting its metres, and is made of stretches of the two maps with a bend (`src/sim/bend.ts`) between
 them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
 and there is no exit to the motorway; that is only on the way from Tuzla.
+
+On the way back from Akyazı, an exit at Kurtköy leads over the motorway on a bridge and towards Akyazı again, so the motorway can be
+driven as a loop. Straight on is still the way to the D-100. The loop road and its bridge are made up (`LOOP` in `src/sim/d100.ts`).
+
+Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
+the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı
+in July 2026 according to news sites; the official table was not checked. Above 70 km/h the barrier is not open in time, it breaks and
+costs 250. The real plazas are on the junctions beside the road; these were moved onto it. Traffic slows down for them and keeps its lane.
+
+Beside both real roads stand posts with the kilometre of the map and a sign wherever the speed limit changes. The motorway also has
+emergency phones every two kilometres and noise barriers where houses are near (`src/world/motorwayDetails.ts`); their places are made up.
+
+Where the link road comes out of the tunnel below Sabiha Gökçen airport, planes that land there fly over the road, as they do on the real
+approach to runway 24. The runway's position is from memory and the planes carry no airline's colours.
 
 The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
 Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.

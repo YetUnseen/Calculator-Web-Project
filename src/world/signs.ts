@@ -17,6 +17,9 @@ const cell = (index: number, part?: [number, number, number, number]): SignCell 
   return [(c + x0) / COLUMNS, (r + y0) / ROWS, (c + x1) / COLUMNS, (r + y1) / ROWS];
 };
 
+/** Limits that no speed camera in the made up highway has. */
+const LOW_LIMITS = [60, 50, 40];
+
 const cityIndex = (id: string) => Math.max(0, CITIES.findIndex((city) => city.id === id));
 const small = (index: number, k: number) => cell(index, [(k % 4) / 4, Math.floor(k / 4) / 2, (k % 4) / 4 + 0.25, Math.floor(k / 4) / 2 + 0.5]);
 
@@ -25,7 +28,7 @@ export const SIGNS = {
   exit: (id: string) => cell(5 + cityIndex(id)),
   welcome: (id: string) => cell(10 + cityIndex(id)),
   through: cell(15),
-  limit: (kmh: number) => small(16, Math.max(0, RADAR_LIMITS_KMH.indexOf(kmh))),
+  limit: (kmh: number) => (LOW_LIMITS.includes(kmh) ? small(17, 4 + LOW_LIMITS.indexOf(kmh)) : small(16, Math.max(0, RADAR_LIMITS_KMH.indexOf(kmh)))),
   camera: small(17, 0),
   merge: small(17, 1),
   curve: small(17, 2),
@@ -231,7 +234,7 @@ function paintSheet() {
     g.translate((k % 4) * 128, Math.floor(k / 4) * 128);
     draw();
   });
-  RADAR_LIMITS_KMH.forEach((limit, k) => quarter(16, k, () => {
+  for (const [index, limits] of [[16, RADAR_LIMITS_KMH], [17, [0, 0, 0, 0, ...LOW_LIMITS]]] as const) limits.forEach((limit, k) => limit && quarter(index, k, () => {
     g.fillStyle = '#f6f6f2';
     g.fillRect(0, 0, 128, 128);
     g.strokeStyle = '#c4161c';

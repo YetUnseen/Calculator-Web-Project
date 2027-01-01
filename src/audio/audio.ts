@@ -100,6 +100,8 @@ interface BurstOptions {
   q?: number;
   volume: number | VolumePoint[];
   length: number;
+  /** For sounds that are longer than the recorded noise. */
+  loop?: boolean;
 }
 
 export interface AudioScene {
@@ -549,10 +551,11 @@ export class GameAudio {
   }
 
   /** A burst of filtered noise. */
-  _burst({ at = 0, filter = 'bandpass', frequency, slideTo, q = 1, volume, length }: BurstOptions) {
+  _burst({ at = 0, filter = 'bandpass', frequency, slideTo, q = 1, volume, length, loop = false }: BurstOptions) {
     const start = this.ctx.currentTime + at;
     const source = this.ctx.createBufferSource();
     source.buffer = this._effectNoise;
+    source.loop = loop;
     const node = this._filter(filter, frequency, q, this._envelope(start, Array.isArray(volume) ? volume : [[0, volume]], length));
     if (slideTo) {
       node.frequency.setValueAtTime(frequency, start);
@@ -638,6 +641,14 @@ export class GameAudio {
       frequency: 1050 + strength * 350, slideTo: [240, 0.26], q: 1.15,
       volume: [[0, QUIET], [0.065, 0.062 * strength]], length: 0.26
     });
+  }
+
+  /** A plane that flies low over the road: loudest after two and a half seconds. */
+  playPlane(strength: number) {
+    if (!this._mayPlay('plane', 8)) return;
+    const k = clamp(strength, 0.02, 1);
+    this._burst({ filter: 'lowpass', frequency: 1500, slideTo: [170, 6.5], q: 0.5, loop: true, length: 9, volume: [[0, QUIET], [1.4, 0.05 * k], [2.6, 0.34 * k], [3.6, 0.26 * k], [5.5, 0.08 * k]] });
+    this._burst({ frequency: 3100, slideTo: [900, 4.2], q: 5, loop: true, length: 4.6, volume: [[0, QUIET], [1.6, 0.02 * k], [2.5, 0.07 * k], [3.1, 0.02 * k]] });
   }
 
   playHeadlights(on: boolean) {

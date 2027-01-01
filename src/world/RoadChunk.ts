@@ -48,6 +48,7 @@ export function lampPower(strand: Strand, slot: number): number {
   if (route.map) {
     const { raw, s: at } = route.map.where(s);
     if (route.map.turnings.some(({ from, to }) => s > from - 480 && s < to + 480)) return 1;
+    if (route.gateNear(s, 420)) return 1;
     if (raw.motorway) return at < LINK_LIGHTS_END || raw.places.some((place) => Math.abs(place.s - at) < 1100) ? 1 : 0;
     return at < CITY_LIGHTS_END || hash01(Math.floor(at / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
   }
@@ -352,6 +353,8 @@ export class RoadChunk {
       const s = k * LAMP_SPACING;
       const row = strand.row(s);
       if (row.tunnel || strand.route.getHighwayTunnelAt(s + 14) || strand.route.getHighwayTunnelAt(s - 14)) continue;
+      // At a toll plaza the lamps are below its roof
+      if (strand.route.gateNear(s, 30)) continue;
       if (row.opposing) {
         if (lampPower(strand, k) > 0 || row.urban > 0) lamp(s, MEDIAN_D, [MEDIAN_D + 3.4, MEDIAN_D - 3.4], LAMP_HEIGHT);
       } else if (k % 1 === 0) lamp(s, row.right + 0.9, [row.right - 1.6], LAMP_HEIGHT);

@@ -17,6 +17,9 @@ export const ROUND: readonly Turn[] = [[0, 0.3, 0.75], [0.18, 0.82, -4.64], [0.7
 /** From one road to the side of another. */
 export const ASIDE: readonly Turn[] = [[0, 0.42, 0], [0.3, 0.8, 1.2], [0.72, 1, 0]];
 
+/** Off to the right, round to the left over the road that it leaves, and onto the other side of that from the right. */
+export const OVER: readonly Turn[] = [[0, 0.18, 0.7], [0.1, 0.68, -4.5], [0.62, 0.84, 0.7]];
+
 const STEP = 2;
 /** How much of a curve it takes to reach its full sharpness. */
 const EASE = 0.3;

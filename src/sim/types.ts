@@ -176,6 +176,8 @@ export interface Npc extends RoadUser {
   /** Where the hard shoulder is driven on here, and whether it can go on being used. */
   shoulderD: number;
   shoulderOpen: boolean;
+  /** At a toll plaza, where everyone keeps to a lane. */
+  gated: boolean;
   /** Where the lane ends that they come from. */
   mergeEndS: number | null;
   /** On a side road: where its island ends, so that they can change lanes again. */

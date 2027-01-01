@@ -497,6 +497,23 @@ check('turns the camera, changes the drive mode and shows the map', async (page)
   assert.notEqual(await text(page, '#guide-next'), '');
 }, { viewport: { width: 960, height: 540 }, allow: /readback/ });
 
+check('lets the weather change, pays a goal, and takes a picture', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  assert.equal(await game(page, 'g => g.economy.settings.weatherChanges'), true);
+  await game(page, 'g => { g.view.changeWeather(3, 0.5); g.economy.state.goals.passes.have = 24; g.drive._count("passes"); }');
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.weather.name === 'Rain');
+  assert.equal(await game(page, 'g => g.economy.state.goals.passes.paid'), 1);
+  await page.keyboard.press('o');
+  await inState(page, 'photo');
+  await page.locator('[data-photo-weather="1"]').click();
+  const [picture] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-photo-save').click()]);
+  assert.match(picture.suggestedFilename(), /\.jpg$/);
+  await page.keyboard.press('Escape');
+  await inState(page, 'paused');
+  assert.equal(await game(page, 'g => g.drive.weather.name'), 'Afternoon');
+});
+
 check('meets somebody in an online room', async (page) => {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const rooms = spawn(process.execPath, [join(ROOT, 'server/room-server.cjs')], { env: { ...process.env, PORT: String(port) } });

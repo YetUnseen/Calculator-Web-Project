@@ -10,6 +10,8 @@ import { layered, thinGeometry } from './detail';
 import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
 import { drawStop } from './busStop';
+import { drawToll } from './tollPlaza';
+import { drawRoadside } from './motorwayDetails';
 import { bosphorusBridge, onBosphorusBridge } from './bosphorus';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
@@ -135,8 +137,8 @@ export class IstanbulBlock {
   private readonly stop: BusStop | null;
 
   constructor(
-    private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
-    private readonly from: number, private readonly to: number, private readonly materials: RealMaterials
+    readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
+    readonly from: number, private readonly to: number, private readonly materials: RealMaterials
   ) {
     const middle = strand.path.frame((from + to) / 2);
     this.origin.set(middle.x, 0, middle.z);
@@ -187,7 +189,13 @@ export class IstanbulBlock {
         drawStop(stop, signs.stop(BUS_STOPS.findIndex(({ name }) => name === stop.name)), { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) });
       }
     });
-    for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
+    for (const gate of map.tolls) {
+      const { s: at, entry, index } = gate;
+      this.when(at, () => drawToll(gate, { name: signs.toll(4 + index), lane: signs.toll(3) }, { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) }));
+      this.when(at - 1000, (s) => this.gantry(s, signs.toll(0), signs.toll(2)));
+      this.when(at - 340, (s) => this.gantry(s, signs.toll(1), signs.toll(entry ? 2 : 1)));
+    }
+    for (const [s, turn, width, own] of map.meta.over) if (!own && s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place) => {
       const i = place.sign;
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.beyond(i)));
@@ -195,7 +203,7 @@ export class IstanbulBlock {
       if (i < map.raw.places.length - 1) this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
     });
 
-    for (const { from: end, joins } of map.turnings) {
+    for (const { from: end, joins, over } of map.turnings) if (!over) {
       this.when(end - 1000, (s) => this.gantry(s, signs.turning(0), signs.turning(0)));
       this.when(end - 330, (s) => this.gantry(s, signs.turning(1), signs.turning(1)));
       if (!joins) this.when(end - 36, (s) => this.nameBoard(s, signs.turning(1)));
@@ -204,10 +212,15 @@ export class IstanbulBlock {
       const exitS = map.branch.s - 40;
       this.when(exitS - 1000, (s) => this.gantry(s, signs.link(0), signs.link(1)));
       this.when(exitS - 375, (s) => this.gantry(s, signs.link(2), signs.link(1)));
-      this.when(exitS - 45, (s) => this.gantry(s, signs.link(2), signs.distances(1)));
+      this.when(exitS - 45, (s) => this.gantry(s, signs.link(2), map.motorway ? signs.link(1) : signs.distances(1)));
       this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(2)));
     }
 
+    drawRoadside({
+      strand, map, from, to, signs, small, props: this.props, boards: this.boards, place: (s, d, up) => this.place(s, d, up),
+      isTaken: (s) => [-8, 8].some((k) => map.bridgeAt(s + k) || map.tunnelAt(s + k)) || map.turnAt(s) !== null || strand.route.gateNear(s, 70) !== null || !!strand.route.isNearInterchange(s, 200, 500)
+        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26)
+    });
     yield;
     if (this.props.vertexCount + this.small.vertexCount) {
       const { geometry, ends } = layered([this.props, this.small]);
@@ -442,10 +455,12 @@ export class IstanbulBlock {
     const rows: number[] = [];
     const flush = () => {
       if (rows.length > 1) {
-        const outline: Point2[] = [[-27.2, 0.9], [-27.2, -1.1], [-21, -2.6], [4, -2.6], [11.6, -1.1], [11.6, 0.9]];
+        // A ramp has only our direction
+        const left = map.turnAt(rows[0]) ? -11.2 : -27.2;
+        const outline: Point2[] = [[left, 0.9], [left, -1.1], [left + 6.2, -2.6], [4, -2.6], [11.6, -1.1], [11.6, 0.9]];
         const list = [...rows];
         b.use(CONCRETE).sweep(outline, list.length, (i, x, y) => this.place(list[i], x, y));
-        b.sweep([...outline].reverse(), list.length, (i, x, y) => this.place(list[i], x + (x < -10 ? 0.35 : -0.35) * (y > 0 ? 1 : 0), y));
+        b.sweep([...outline].reverse(), list.length, (i, x, y) => this.place(list[i], x + (x < 0 ? 0.35 : -0.35) * (y > 0 ? 1 : 0), y));
       }
       rows.length = 0;
     };
@@ -459,8 +474,9 @@ export class IstanbulBlock {
     for (let s = Math.ceil(this.from / 48) * 48; s < this.to; s += 48) {
       if (!map.bridgeAt(s) || (s > a + 10 && s < z - 10)) continue;
       const f = strand.path.frame(s);
-      for (const d of [-20, 3]) {
+      for (const d of map.turnAt(s) ? [0] : [-20, 3]) {
         const p = strand.point(s, d, -2.4, { x: 0, y: 0, z: 0 });
+        if (map.turnAt(s) && map.inRoad(p.x, p.z, s)) continue;
         const foot = Math.max(this.height(p.x, p.z), SEA_Y - 4) - 1.5;
         if (p.y - foot < 3) continue;
         b.use(CONCRETE).at(p.x - this.origin.x, (p.y + foot) / 2, p.z - this.origin.z, () => b.box(5.4, p.y - foot, 2.2, 0.25), 0, -f.heading);

@@ -7,7 +7,8 @@ import { plateNumber } from '../vehicles/bodyPaint';
 import type { HighwayEconomy } from '../sim/economy';
 import type { CarSpecs } from '../sim/types';
 import { all, byId, create, setUpTabs } from './dom';
-import { formatMoney, formatSpeed } from './format';
+import { GOALS } from '../data/goals';
+import { formatMoney, formatSpeed, goalAmount, goalTask } from './format';
 
 const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 export const repairCost = (damage: number) => Math.max(20, Math.round(Math.round(damage) * 4));
@@ -119,6 +120,7 @@ export class Garage {
     this.renderUpgrades();
     this.renderPaints();
     this.renderStyles();
+    this.renderGoals();
   }
 
   /** Rebuilds a list, keeping keyboard focus on the same choice. */
@@ -207,6 +209,29 @@ export class Garage {
       repair.textContent = `Repair for ${formatMoney(repairCost(damage))}`;
       repair.disabled = economy.getBank() < repairCost(damage);
     }
+  }
+
+  private renderGoals() {
+    const { state, settings } = this.economy, { metric } = settings;
+    const all = GOALS.reduce((sum, { steps }) => sum + steps.length, 0), done = GOALS.reduce((sum, { id }) => sum + state.goals[id].paid, 0);
+    byId('garage-goals-sum').textContent = `${done} of ${all} done. They count while you drive, and pay at once.`;
+    byId('garage-goals').replaceChildren(...GOALS.map((goal) => {
+      const { have, paid } = state.goals[goal.id], step = goal.steps[paid], [target, reward] = step ?? goal.steps[goal.steps.length - 1];
+      const row = create('div', { className: step ? 'goal' : 'goal done' });
+      const share = step ? Math.min(1, have / target) : 1;
+      const bar = create('i');
+      bar.style.width = `${Math.round(share * 1000) / 10}%`;
+      const pips = create('span', { className: 'pips' }, goal.steps.map((_, i) => create('i', { className: i < paid ? 'on' : '' })));
+      pips.setAttribute('aria-label', `${paid} of ${goal.steps.length} steps done`);
+      pips.setAttribute('role', 'img');
+      row.append(
+        create('div', { className: 'goal-head' }, [create('strong', { text: goal.name }), create('b', { text: step ? formatMoney(reward) : 'Done' })]),
+        create('p', { text: goalTask(goal, target, metric) }),
+        create('div', { className: 'goal-bar' }, [bar]),
+        create('div', { className: 'goal-foot' }, [create('span', { text: step ? `${goalAmount(goal, have, metric)} of ${goalAmount(goal, target, metric)}` : goalAmount(goal, have, metric) }), pips])
+      );
+      return row;
+    }));
   }
 
   private renderUpgrades() {
