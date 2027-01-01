@@ -141,6 +141,7 @@ export class World {
     while (this.terrain.update(at.x, at.y, at.z, 14) > 0) yield;
     while (this.updateChunks(playerS, 3)) yield;
     while (this.forest.update(at, this.network.current, playerS, 24)) yield;
+    while (this.skyline?.update(playerS, true)) yield;
   }
 
   private updateLand(playerS: number) {
@@ -251,7 +252,8 @@ export class World {
       this.group.position.copy(origin).negate();
     }
     this.terrain.update(at.x, at.y + 2, at.z, 0);
-    this.updateChunks(playerS, 1);
+    const busy = this.updateChunks(playerS, 1) > 0;
+    this.skyline?.update(playerS, !busy);
     this.forest.update(at, network.current, playerS, 1);
 
     this.water.mesh.position.set(at.x, this.water.mesh.position.y, at.z);

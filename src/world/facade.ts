@@ -16,6 +16,8 @@ export const SHED = 13;
  * nothing if they have glass in front.
  */
 export const SHOPS_BELOW = 1, BLIND_SIDES = 2, PUBLIC_HOUSE = 4, NEW_FLATS = 8, RAW_SIDES = 16, ESTATE = 32;
+/** Houses far away have no roof of their own, only the colour of one. */
+export const TILED_TOP = 64;
 /** How high the shops are, or the foot of a house without any, and how wide rooms and shops are at about. */
 export const SHOP_HIGH = 4.2, FOOT_HIGH = 0.9, ROOM_WIDE = 3.2, SHOP_WIDE = 5.2;
 
@@ -251,6 +253,7 @@ void facade(inout vec3 c){
       else { bool tiny=sort<.5; vec2 q=(p+40.)/(tiny?vec2(.2,.1):vec2(.6)); if(tiny) q.x+=.5*mod(floor(q.y),2.); vec2 f=abs(fract(q)-.5); c=(tiny?mix(vec3(.25,.235,.22),vec3(.27,.18,.145),step(.5,pick)):vec3(.29,.285,.27))*(.55+.75*k.b)*(.78+.44*m.r)*(.93+.14*h21(floor(q))); c*=1.-.35*smoothstep(.45,.5,max(f.x,f.y))*near; }
       if(rim<.22) c=vec3(.34,.33,.31)*(.6+.6*k.b);
     } else if(green) c=paint*(.35+1.5*k.b)*(.7+.6*m.b);
+    else if(has(sort,64.)) c=mix(vec3(.24,.085,.045),vec3(.33,.15,.085),h11(seed*29.))*(.55+.8*m.r);
     else if(small>4.5&&kind<13.5){
       // Flat roofs: felt, screed or paint against the rain, behind a low wall that shades one side
       vec3 felt=pick<.34?vec3(.12,.12,.125):pick<.62?vec3(.33,.32,.3):pick<.74?vec3(.27,.13,.09):pick<.82?vec3(.15,.21,.16):vec3(.42,.41,.39);
