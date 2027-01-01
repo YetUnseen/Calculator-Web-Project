@@ -45,7 +45,8 @@ export const VOICES: Record<string, Voice> = {
   apex_prototype: voice('v12', 1200, 11000, 1.2, 1.45, { whine: 0.5, whineRatio: 19 }),
   colossus_truck: voice('diesel6', 600, 2100, 1.1, 0.9, { diesel: true }),
   atmaca_sl: voice('corolla', 780, 6100, 0.95, 1.3, { crackle: 0.35 }),
-  celestia_turbo: voice('sixTurbo', 760, 7100, 1.04, 1.22, { crackle: 0.9 })
+  celestia_turbo: voice('sixTurbo', 760, 7100, 1.04, 1.22, { crackle: 0.9 }),
+  terrain_v8: voice('v8turbo', 680, 6900, 1.14, 1.2, { crackle: 0.9 })
 };
 
 export const voiceOf = (id: CarDef['id']) => VOICES[id] ?? VOICES.starter_hatch;

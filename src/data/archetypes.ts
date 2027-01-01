@@ -2,7 +2,7 @@ export type ArchetypeId =
   | 'corolla' | 'super_saloon' | 'stern_coupe' | 'sport_saloon' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
   | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police'
-  | 'sahin' | 'supra';
+  | 'sahin' | 'supra' | 'g63';
 
 /** Size on the road, in metres, and the speeds traffic of this kind drives at. */
 export interface Archetype {
@@ -402,6 +402,18 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     wheelRadius: 0.338,
     wheelWidth: 0.275,
     clearance: 0.115,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 240
+  },
+  g63: {
+    id: 'g63',
+    label: 'Stern Terrain V8',
+    length: 4.873,
+    width: 1.984,
+    height: 1.966,
+    wheelRadius: 0.397,
+    wheelWidth: 0.295,
+    clearance: 0.24,
     minSpeedKmh: 0,
     maxSpeedKmh: 240
   }

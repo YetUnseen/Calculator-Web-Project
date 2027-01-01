@@ -15,7 +15,8 @@ const MODELS: Partial<Record<ArchetypeId, string>> = {
   gt_v8: 'amggt', supercar: 'huracan', gt3: 'gt3rs', hypercar: 'agerars', prototype: 'valkyrie', ev_hyper: 'plaid',
   big_rig: 'truck379',
   sahin: 'sahin',
-  supra: 'supra'
+  supra: 'supra',
+  g63: 'g63'
 };
 /** Which version of a model to draw. */
 export const MODEL = { full: 0, light: 1, far: 2 } as const;

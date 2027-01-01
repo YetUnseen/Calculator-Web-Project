@@ -165,6 +165,11 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
   supra: {
     ...PLAIN, leather: 0x7c1418, insert: BLACK, lining: 0x1f2023, stitch: 0xc9ccd0, accent: 'carbon', screen: { form: 'float', w: 0.25, up: 0.015, turn: -0.04 },
     wheel: { form: 'round', spokes: 3, r: 0.182 }, lever: 'selector', seats: 'sport', seat: 0.25, cluster: { face: '#08090b', ink: '#f2f4f6', needle: '#ff4a3a', accent: '#ff4a3a', centre: true }
+  },
+  // Mercedes-AMG G 63: an upright dash with one wide screen, round vents, brown leather
+  g63: {
+    ...PLAIN, leather: 0x6f3a20, insert: 0x6f3a20, lining: 0x242528, stitch: 0xd6b48c, accent: 'carbon', screen: { form: 'float', w: 0.33, up: 0, turn: 0 }, vents: 'round',
+    wheel: { form: 'flat', spokes: 3, r: 0.186 }, lever: 'none', seats: 'sport', seat: 0.52, cluster: { ...MODERN, needle: '#ff5a2a', accent: '#ffb05a' }
   }
 };
 

@@ -293,7 +293,23 @@ def oval(car, material, place, at, a, b, nu=33, nv=5, flip=False):
 def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint', down=None):
     """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there.
     `down`: how low the housings behind reach, straight down from the end of the arch."""
+    # The body's floor does not go on under the wheels
+    for i, (v, m, f, name) in enumerate(car.parts):
+        q = v[f]; mid = q.mean(1); way = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); under = way[:, 1] < -.6 * np.linalg.norm(way, axis=1); keep = np.ones(len(f), bool)
+        for (x, y, z, r, w), (rx, _) in zip(wheels, sizes): keep &= ~(under & (np.abs(mid[:, 2] - z) < rx * .97) & (mid[:, 0] > x - w / 2 - .11) & (mid[:, 1] < y))
+        if not keep.all(): car.parts[i] = (v, m, f[keep], name)
     n = len(car.parts); car.sink(skin, 'arch', (-deep, 0, 0), None, material)
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
     kit.wells(wheels, sizes, reach, down)
+
+
+def turned(car, since, at, angle):
+    """Turns the parts from number `since`, made round the origin, by degrees about the upright axis, from the rear (+z) towards the side (+x), and moves them to `at`."""
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle)); m = np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])
+    for i in range(since, len(car.parts)): v, n, f, name = car.parts[i]; car.parts[i] = (v @ m + np.array(at, float), n @ m, f, name)
+
+
+def halved(car, since, x=-1e-4):
+    """Keeps the right half of parts that were made whole, such as a wheel on a tail door: the game adds the left one. They need corners at x = 0."""
+    for i in range(since, len(car.parts)): v, n, f, name = car.parts[i]; car.parts[i] = (v, n, f[(v[f][:, :, 0] > x).all(1)], name)

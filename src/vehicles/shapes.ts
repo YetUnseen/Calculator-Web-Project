@@ -24,6 +24,7 @@ import { truck379 } from './designs/truck379';
 import { v70r } from './designs/v70r';
 import { valkyrie } from './designs/valkyrie';
 import { supra } from './designs/supra';
+import { g63 } from './designs/g63';
 
 /** [share of the length from the front, share of the height or width] */
 export type Curve = readonly (readonly [number, number])[];
@@ -137,8 +138,8 @@ export interface Design {
   /** Where the number plates go: height, and for the front whether there is room for one. */
   plates: readonly [number | null, number];
   plateText?: string;
-  /** Ends of the exhaust, the same on both sides unless `side` says on which one: 1 is the right. */
-  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number; side?: 1 | -1 }[];
+  /** Ends of the exhaust, the same on both sides unless `side` says on which one: 1 is the right. `z`: where they end, if not at the tail. */
+  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number; side?: 1 | -1; z?: number }[];
   /** Colour and place of the door mirrors. */
   mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean; glass?: readonly [x: number, y: number, z: number, w: number, h: number] };
   aerial?: boolean;
@@ -269,7 +270,8 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   semi: cabOver,
   big_rig: truck379,
   sahin,
-  supra
+  supra,
+  g63
 };
 
 /** A wheel's middle, counted from the middle of the car, its radius and its width. */

@@ -313,6 +313,25 @@ export const PLAYER_CARS: readonly CarDef[] = [
     desc: 'Hand-built 4.0 litre biturbo V8 in a flowing two-door body. Loud, wide and rear-driven.'
   },
   {
+    id: 'terrain_v8',
+    name: 'Stern Terrain V8',
+    category: 'Off-Roader',
+    group: 'special',
+    price: 23000,
+    archetype: 'g63',
+    baseTopSpeedKmh: 262,
+    baseAccel: 9.2,
+    baseBrake: 18.0,
+    baseGrip: 1.08,
+    weatherGrip: 1.36,
+    durability: 1.50,
+    engineTone: 'v8',
+    turboLevel: 1.0,
+    defaultColor: 0x3b4a3c,
+    after: 'Mercedes-AMG G 63 (W463A)',
+    desc: 'A box on a ladder frame with a biturbo V8 and pipes along its sides. Nothing on the road is tougher, and rain or snow is all the same to it.'
+  },
+  {
     id: 'm5_v8',
     name: 'Bavaria V8 Saloon',
     category: 'Super Saloon',
