@@ -18,6 +18,7 @@ import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
 import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
 import type { Place } from './RoadPath';
+import { LandWalls } from './landWalls';
 import { FarShore } from './shores';
 import { randomFrom } from './noise';
 import { SignBuilder, type SignCell } from './signs';
@@ -579,6 +580,7 @@ export class IstanbulBlock {
 export class IstanbulSkyline {
   readonly group = new Group();
   private readonly shores: FarShore[] = [];
+  private readonly landWalls: LandWalls;
 
   constructor(map: D100Map, strand: Strand, materials: RealMaterials) {
     const facades = new Map<string, { origin: Vector3; facades: Facades; props: Builder }>();
@@ -612,7 +614,8 @@ export class IstanbulSkyline {
     const at = (map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2;
     this.shores.push(new FarShore(map, strand, { at, from: at - 2300, to: at + 2300, ships: true }, materials));
     this.shores.push(new FarShore(map, strand, { at: GOLDEN_HORN, from: GOLDEN_HORN - 1500, to: GOLDEN_HORN + 1500, ships: false }, materials));
-    for (const shore of this.shores) this.group.add(shore.group);
+    this.landWalls = new LandWalls(map, materials.prop);
+    for (const { group } of [...this.shores, this.landWalls]) this.group.add(group);
     for (const { origin, facades: walls, props } of facades.values()) {
       const mesh = walls.build(materials.facade);
       if (mesh) this.add(mesh, origin);
@@ -638,10 +641,10 @@ export class IstanbulSkyline {
     });
   }
 
-  /** Draws what is seen across the water when it comes near. Returns whether something is still missing. */
+  /** Draws the walls of the old city, and what is seen across the water, when they come near. Returns whether something is still missing. */
   update(playerS: number, idle: boolean) {
-    let busy = false;
-    for (const shore of this.shores) busy = shore.update(playerS, idle) || busy;
+    let busy = this.landWalls.update(playerS, idle);
+    for (const shore of this.shores) busy = shore.update(playerS, idle && !busy) || busy;
     return busy;
   }
 
