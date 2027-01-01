@@ -59,14 +59,7 @@ export function propMaterial(side?: Side, key = 'prop') {
   });
 }
 
-/** For streets that lie on the land: drawn as if a little nearer, so the coarse ground does not show through. */
-export function streetMaterial() {
-  const material = propMaterial();
-  material.polygonOffset = true;
-  material.polygonOffsetFactor = -3;
-  material.polygonOffsetUnits = -6;
-  return material;
-}
+export { streetMaterial } from './streets';
 
 export const doubleSidedPropMaterial = () => propMaterial(DoubleSide, 'prop2');
 

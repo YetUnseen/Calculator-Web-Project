@@ -264,12 +264,13 @@ export class RoadChunk {
     stretch.runs((row) => row.opposing && row.urban < 0.5 && !row.tunnel && !row.openLeft, (a, z) => run(a, z, () => OPPOSING_OUTER + 0.4, -1));
     // Where streets join, a row of bendy posts keeps cars apart
     stretch.rows.forEach((row, i) => {
+      if (i % 3) return;
       for (const [open, d] of [[row.openRight, row.right - 0.5], [row.openLeft, OPPOSING_OUTER + 0.4]]) {
         if (!open || i === stretch.rows.length - 1) continue;
         const [x, y, z] = stretch.at(i, d, 0);
         b.at(x, y, z, () => {
           b.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
-          b.use({ color: 0xff5a12, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
+          b.use({ color: 0xc9420f, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
           b.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
         });
       }
@@ -470,6 +471,8 @@ export class RoadChunk {
   }
 }
 
+const GRAVEL = [0.2, 0.18, 0.15], CITY_GRAVEL = [0.12, 0.112, 0.1];
+
 /** Ground whose shape follows the road. Drawn like the open land it runs into. */
 class GroundStrip {
   readonly position: number[] = [];
@@ -496,11 +499,10 @@ class GroundStrip {
         const slope = ((after[1] - before[1]) / (after[0] - before[0])) * side;
         const length = Math.hypot(slope, 1);
         this.normal.push((-slope * right[0]) / length, 1 / length, (-slope * right[1]) / length);
-        const gravel = Math.max(0, 1 - out / 1.6);
-        const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome, !!map), out);
-        for (let k = 0; k < 3; k++) this.color.push(colour[k] + ([0.2, 0.18, 0.15][k] - colour[k]) * gravel);
-        const paved = map ? smoothstep(0.12, 0.5, map.built(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z)) : 0;
-        this.ground.push(-0.4 * gravel, 0, -paved * 0.7, 0);
+        const gravel = Math.max(0, 1 - out / (map ? 0.8 : 1.6));
+        const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome, !!map), out, !!map);
+        for (let k = 0; k < 3; k++) this.color.push(colour[k] + ((map ? CITY_GRAVEL : GRAVEL)[k] - colour[k]) * gravel);
+        this.ground.push(-0.4 * gravel, 0, map ? -0.25 : 0, 0);
         if (i > first && c > 0) {
           const v = base + (i - first) * width + c;
           const b = v - width;
