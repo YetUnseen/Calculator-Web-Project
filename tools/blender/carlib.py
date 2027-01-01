@@ -313,14 +313,14 @@ class Car:
         if floor: self.mesh(move(p), skin.normals(p), back.reshape(-1, 3), floor)
         if wall:
             e = skin.rim(*names); a, b = skin.v[e[:, 0]], skin.v[e[:, 1]]; c, d = move(b), move(a)
-            n = np.cross(b - a, d - a); n = -n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            n = np.cross(b - a, d - a); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
             # Neighbouring walls share their light
             acc = np.zeros_like(skin.v); np.add.at(acc, e[:, 0], n); np.add.at(acc, e[:, 1], n)
             sm = acc / np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-9)
             na = np.where((sm[e[:, 0]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 0]], n); nb = np.where((sm[e[:, 1]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 1]], n)
             m = len(e); i = np.arange(m)
             v = np.vstack([a, b, c, d]); nn = np.vstack([na, nb, nb, na])
-            self.mesh(v, nn, np.vstack([np.stack([i, i + 2 * m, i + m], 1), np.stack([i, i + 3 * m, i + 2 * m], 1)]), wall)
+            self.mesh(v, nn, np.vstack([np.stack([i, i + m, i + 2 * m], 1), np.stack([i, i + 2 * m, i + 3 * m], 1)]), wall)
 
     def bm(self, bm, material, smooth_angle=35, matrix=None, mirror=False):
         """Takes over something made with Blender's tools."""
