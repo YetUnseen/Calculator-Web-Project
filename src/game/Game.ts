@@ -29,6 +29,7 @@ import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
 import { KeySettings } from '../ui/KeySettings';
+import { FrameRate } from '../ui/FrameRate';
 import { Minimap } from '../ui/Minimap';
 import { Modal } from '../ui/Modal';
 import { RoomHud, Rooms } from '../ui/Rooms';
@@ -103,6 +104,9 @@ export class Game {
   private touchPanel: TouchPanel;
   private look: LookControls;
   private minimap: Minimap;
+  private frameRate = new FrameRate();
+  /** Milliseconds spent on the steps since the last frame. */
+  private stepMs = 0;
   private keySettings: KeySettings;
   private radio: Radio;
 
@@ -203,6 +207,7 @@ export class Game {
     this.dashboard = new Dashboard(this.drive, economy);
     this.minimap = new Minimap(view.world);
     this.minimap.visible = economy.settings.minimap;
+    this.frameRate.visible = economy.settings.frameRate;
     this.loop = new GameLoop({ step: (dt) => this.step(dt), frame: (dt, alpha) => this.frame(dt, alpha) });
   }
 
@@ -412,9 +417,11 @@ export class Game {
   private step(dt: number) {
     if (this.state === 'garage') return;
     if (this.usesTouch && this.economy.settings.touch.autoGas) this.updatePedals();
+    const began = performance.now();
     this.session?.before(dt);
     this.drive.step(dt);
     this.session?.after(dt);
+    this.stepMs += performance.now() - began;
     if (this.roadEnded) {
       this.roadEnded = false;
       this.restart('End of the road, back to the start');
@@ -434,7 +441,10 @@ export class Game {
     }
     if (this.state === 'driving') view.quality.reportFrame(elapsed);
     this.alpha = alpha;
+    const began = performance.now();
     this.draw(dt);
+    this.frameRate.update(elapsed, performance.now() - began + this.stepMs, view.canvas, view.quality.tier.name);
+    this.stepMs = 0;
     const throttle = drive.assist.mode === 'cruise' ? Math.max(drive.input.throttle, 0.25) : drive.input.throttle;
     const scene = this.audioScene;
     scene.throttle = throttle;
@@ -1253,6 +1263,11 @@ export class Game {
         economy.changeSetting('motionBlur', !settings.motionBlur);
         this.changed(!settings.motionBlur ? 'Motion blur off' : this.view.quality.tier.motionBlur ? 'Motion blur on' : 'Motion blur needs low graphics or higher');
         break;
+      case 'rate':
+        economy.changeSetting('frameRate', !settings.frameRate);
+        this.frameRate.visible = settings.frameRate;
+        this.changed(settings.frameRate ? 'Frame rate shown' : 'Frame rate hidden');
+        break;
       case 'mute':
         economy.changeSetting('muted', !settings.muted);
         this.audio.setMuted(settings.muted);
@@ -1314,6 +1329,7 @@ export class Game {
       minimap: settings.minimap,
       muted: settings.muted,
       motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
+      frameRate: settings.frameRate,
       quality: view.quality.label,
       seat: economy.getSeatConfig()
     });

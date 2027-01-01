@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { send } from '../render/buffers';
 import { clamp, smoothstep } from '../core/math';
+import { LAYERS } from '../render/Mirrors';
 import { lit, shared } from '../render/shared';
 import type { Tier } from '../render/quality';
 import { shadowsNearby } from './detail';
@@ -247,6 +248,8 @@ export class Forest {
     this.sowing = null;
     if (tier.grass === 0) return;
     const mesh = this.grass = new Mesh(tuft(tier.grass), grassMaterial(this.sheet));
+    // Too small to be seen in a mirror
+    mesh.layers.set(LAYERS.straight);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     this.group.add(mesh);

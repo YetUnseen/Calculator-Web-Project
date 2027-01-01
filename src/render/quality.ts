@@ -45,10 +45,10 @@ export interface Tier {
 
 export const TIERS = {
   ULTRA: {
-    name: 'Ultra', pixelRatio: 2, shadowSize: 4096, shadowReach: [28, 130, 700], ambientOcclusion: 'full', antialias: 'smaa', bloomLevels: 8,
-    air: { scale: 0.5, shadows: true, sunSteps: 40, beamSteps: 16, lampSteps: 6, cars: 6, soft: true },
-    motionBlur: 15, roadReflections: true, surfaceSize: 1024, cloudWidth: 4096, cloudSteps: 64, viewDistance: 1700,
-    terrainDetail: 1.15, trees: 1, treeDistance: 1100, grass: 26000, lamps: 10, rain: 9000, mirrorEvery: 1
+    name: 'Ultra', pixelRatio: 2, shadowSize: 3072, shadowReach: [28, 130, 700], ambientOcclusion: 'full', antialias: 'smaa', bloomLevels: 8,
+    air: { scale: 0.5, shadows: true, sunSteps: 32, beamSteps: 14, lampSteps: 6, cars: 6, soft: true },
+    motionBlur: 12, roadReflections: true, surfaceSize: 1024, cloudWidth: 4096, cloudSteps: 64, viewDistance: 1700,
+    terrainDetail: 1.15, trees: 1, treeDistance: 1100, grass: 26000, lamps: 10, rain: 9000, mirrorEvery: 2
   },
   HIGH: {
     name: 'High', pixelRatio: 1.5, shadowSize: 2048, shadowReach: [26, 110, 560], ambientOcclusion: 'half', antialias: 'smaa', bloomLevels: 7,
@@ -80,17 +80,28 @@ export type TierName = keyof typeof TIERS;
 /** What AUTO may pick. The very lowest level gives up so much that only the player chooses it. */
 const ORDER: TierName[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
 
-/** Below about 50 frames a second something has to give. */
-const SLOW_FRAME = 1 / 50;
-const FRAMES_PER_CHECK = 60;
+/** What the game tries to keep up, and what counts as too slow: a little less, for screens are not exact. */
+const GOAL = 1 / 60;
+const SLOW_FRAME = 1 / 53;
+/** A check looks at so many frames, or at fewer of them after so many seconds. */
+const FRAMES_PER_CHECK = 50;
+const SECONDS_PER_CHECK = 0.9;
+const LEAST_FRAMES = 10;
 /** Shares of the full number of pixels across. Fewer pixels are hardly noticed at speed, a missing effect is. */
-const SHARPNESS = [1, 0.86, 0.74, 0.64];
+const SHARPNESS = [1, 0.9, 0.8, 0.71, 0.63, 0.56, 0.5];
+/** On AUTO a level is given up when this many steps were not enough. */
+const STEPS_BEFORE_LEVEL = 3;
+/** The fewest pixels for each of the screen's points, across. */
+const LEAST_RATIO = 0.6;
 /** A step that saves less than this share of the time was not worth it: something else holds the game back. */
 const WORTH_IT = 0.05;
+/** Good checks in a row before more pixels are tried, at first and at most. Every try that fails makes it wait longer. */
+const PATIENCE = 8, MOST_PATIENCE = 160;
 
 /**
- * Picks how much to draw. On AUTO it starts from what the device seems able to do. While the game runs slowly it
- * first draws fewer pixels, and only then goes down a level.
+ * Picks how much to draw. While the game runs slowly it draws fewer pixels, and more of them again when there is time
+ * to spare. That is so at every level; on AUTO it also starts from what the device seems able to do, and goes down
+ * a level when fewer pixels are not enough.
  */
 export class Quality {
   mode = 'AUTO';
@@ -99,15 +110,27 @@ export class Quality {
   onChange: (() => void) | null = null;
   /** Called after only the number of pixels changed. */
   onSharpness: (() => void) | null = null;
+  /** Pixels for each of the screen's points at full sharpness. */
+  ratio = 1;
   private step = 0;
-  private frames = 0;
+  private readonly times: number[] = [];
   private seconds = 0;
   private slowChecks = 0;
+  private goodChecks = 0;
+  private patience = PATIENCE;
+  /** Whether the last step was a try with more pixels. */
+  private trying = false;
   /** Average frame time before the last step down, to see whether it helped. */
   private before = 0;
+  /** Steps down do not help here: leave it at that. */
   private settled = false;
 
-  constructor(mode: string, private readonly best: TierName, readonly isPhone = false) {
+  private readonly best: TierName;
+  readonly isPhone: boolean;
+
+  constructor(mode: string, best: TierName, isPhone = false) {
+    this.best = best;
+    this.isPhone = isPhone;
     this.setMode(mode);
   }
 
@@ -125,57 +148,105 @@ export class Quality {
 
   setMode(mode: string) {
     this.mode = mode;
-    this.settled = false;
+    this.settled = this.trying = false;
     this.before = 0;
-    const wasSharp = this.step === 0;
-    this.step = 0;
-    if (!this.change(mode in TIERS ? (mode as TierName) : this.best) && !wasSharp) this.onSharpness?.();
+    this.patience = PATIENCE;
+    const name = mode in TIERS ? (mode as TierName) : this.best, { step } = this;
+    // A level that is a lot for this device starts with fewer pixels, rather than with a slow second or two
+    const above = ORDER.indexOf(name) - ORDER.indexOf(this.best);
+    this.step = name === 'VERY_LOW' || above <= 0 ? 0 : above === 1 ? 3 : 5;
+    if (!this.change(name) && step !== this.step) this.onSharpness?.();
+  }
+
+  /** Starts a new check. */
+  private rest() {
+    this.times.length = 0;
+    this.seconds = 0;
   }
 
   private change(name: TierName) {
-    this.frames = 0;
-    this.seconds = 0;
-    this.slowChecks = 0;
+    this.rest();
+    this.slowChecks = this.goodChecks = 0;
     if (name === this.tierName) return false;
     this.tierName = name;
     this.onChange?.();
     return true;
   }
 
+  private sharpen(step: number) {
+    this.step = step;
+    this.slowChecks = this.goodChecks = 0;
+    this.onSharpness?.();
+  }
+
+  /** The last step there is at this level. */
+  private get last() {
+    let last = 0;
+    while (last + 1 < SHARPNESS.length && this.ratio * SHARPNESS[last + 1] >= LEAST_RATIO - 0.005) last++;
+    return last;
+  }
+
   /** Tells it how long the last frame took. */
   reportFrame(seconds: number) {
-    if (this.mode !== 'AUTO' || this.settled || seconds > 0.5) return;
-    this.frames++;
+    if (seconds > 0.5) return;
+    this.times.push(seconds);
     this.seconds += seconds;
-    if (this.frames < FRAMES_PER_CHECK) return;
-    const average = this.seconds / this.frames;
-    this.frames = 0;
-    this.seconds = 0;
+    const count = this.times.length;
+    if (count < FRAMES_PER_CHECK && (this.seconds < SECONDS_PER_CHECK || count < LEAST_FRAMES)) return;
+    // A single hitch has other causes than the number of pixels
+    const list = this.times.sort((a, b) => a - b), kept = Math.ceil(count * 0.94);
+    let sum = 0;
+    for (let i = 0; i < kept; i++) sum += list[i];
+    this.rest();
+    this.check(sum / kept);
+  }
+
+  private check(average: number) {
     if (average <= SLOW_FRAME) {
       this.slowChecks = 0;
+      this.settled = false;
       this.before = 0;
+      this.goodChecks++;
+      // It held: the next try may come sooner again
+      if (this.trying && this.goodChecks > 6) {
+        this.trying = false;
+        this.patience = PATIENCE;
+      }
+      if (this.step > 0 && this.goodChecks >= this.patience) {
+        this.trying = true;
+        this.sharpen(this.step - 1);
+      }
       return;
     }
-    if (++this.slowChecks < 2) return;
+    this.goodChecks = 0;
+    // One slow second may be chance, unless it was very slow or came right after a try
+    if (++this.slowChecks < 2 && !this.trying && average < GOAL * 1.6) return;
     this.slowChecks = 0;
+    if (this.trying) {
+      this.trying = false;
+      this.patience = Math.min(MOST_PATIENCE, this.patience * 3);
+      this.sharpen(this.step + 1);
+      return;
+    }
+    if (this.settled) return;
     if (this.before && this.step > 0 && average > this.before * (1 - WORTH_IT)) {
       // Fewer pixels did not help, so give them back. A screen held at 30 frames a second ends up here
-      this.step = 0;
+      this.before = 0;
       this.settled = true;
-      this.onSharpness?.();
+      this.sharpen(0);
       return;
     }
-    this.before = average;
-    const at = ORDER.indexOf(this.tierName);
-    // The lowest level may go down to the fewest pixels, the others change level first
-    if (this.step < (at > 0 ? 2 : SHARPNESS.length - 1)) {
-      this.step++;
-      this.onSharpness?.();
-    } else if (at > 0) {
+    const at = ORDER.indexOf(this.tierName), auto = this.mode === 'AUTO' && at > 0, { last } = this;
+    const limit = auto ? Math.min(last, STEPS_BEFORE_LEVEL) : last;
+    if (this.step < limit) {
+      this.before = average;
+      // Two steps at once where one is surely not enough
+      this.sharpen(Math.min(limit, this.step + (average > GOAL * 1.5 ? 2 : 1)));
+    } else if (auto) {
       this.step = 0;
       this.before = 0;
       this.change(ORDER[at - 1]);
-    } else this.settled = true;
+    }
   }
 }
 

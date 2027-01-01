@@ -39,6 +39,8 @@ export interface Settings {
   mirror: boolean;
   /** The map in the corner. */
   minimap: boolean;
+  /** Whether the display shows how fast the game is drawn. */
+  frameRate: boolean;
   weather: number;
   quality: QualityMode;
   road: RoadChoice;
@@ -89,6 +91,7 @@ function makeDefaultSettings(): Settings {
     camera: 0,
     mirror: true,
     minimap: true,
+    frameRate: false,
     weather: 0,
     quality: 'AUTO',
     road: 'D100',
@@ -172,6 +175,7 @@ function sanitizeSettings(raw: unknown): Settings {
     camera: clamp(Math.floor(finite(raw.camera, 0)), 0, CAMERA_COUNT - 1),
     mirror: bool(raw.mirror, def.mirror),
     minimap: bool(raw.minimap, def.minimap),
+    frameRate: bool(raw.frameRate, def.frameRate),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),

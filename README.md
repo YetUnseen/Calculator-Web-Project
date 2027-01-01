@@ -147,7 +147,11 @@ Apart from the cars from Blender, all shapes and textures of the cars, plants an
 the game starts; there are no image files. The fonts are Barlow and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
-is chosen from the graphics card and lowered if the game runs slowly; it can be set by hand in Menu, Settings.
+is chosen from the graphics card; it can be set by hand in Menu, Settings. At every level the game draws fewer pixels while it
+runs below about 53 frames a second, sharpens that picture, and tries more pixels again once there is time to spare
+(`render/quality.ts`). Only on Auto does it also change the level. On dense screens the soft shadows in corners and the light in
+the air are worked out for fewer pixels. Frame rate in the settings shows frames a second, the slowest frame, the processor's share
+and the size of the picture.
 Very low is only ever set by hand and meant for computers without a real graphics card. It keeps the full resolution and
 everything on and along the road, but works out light in a much simpler way (`render/lite.ts`): no shadows, motion blur,
 bloom or light in the air, no rooms behind the windows, simple models for cars further than 24 m away, fewer trees, and
