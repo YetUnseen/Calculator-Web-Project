@@ -18,6 +18,7 @@ import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
+import { makeDefaultTouch, type TouchSettings } from '../save/touch';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
 import { LANE_CENTERS } from '../sim/traffic';
@@ -31,6 +32,7 @@ import { Modal } from '../ui/Modal';
 import { RoomHud, Rooms } from '../ui/Rooms';
 import { SettingsPanels, SetupDrawer, type Toggle } from '../ui/SettingsPanels';
 import { Toasts } from '../ui/Toasts';
+import { TouchPanel } from '../ui/TouchPanel';
 import { byId, setUpTabs } from '../ui/dom';
 import { loadFonts } from '../ui/fonts';
 import { formatMoney, formatSpeed } from '../ui/format';
@@ -96,6 +98,7 @@ export class Game {
   private keyboard: Keyboard;
   private gamepad: Gamepad;
   private touch: TouchControls;
+  private touchPanel: TouchPanel;
   private look: LookControls;
   private minimap: Minimap;
   private keySettings: KeySettings;
@@ -108,6 +111,7 @@ export class Game {
   /** The car on the road is not the one the player chose in the garage yet. */
   private carIsOld = false;
   private usesTouch = false;
+  private editsTouch = false;
   private keySteer = 0;
   private touchSteer = 0;
   private padSteer = 0;
@@ -209,6 +213,7 @@ export class Game {
 
   private setState(next: State) {
     if (next === this.state) return;
+    this.editTouch(false);
     const before = this.state;
     this.state = next;
     document.documentElement.dataset.state = next;
@@ -358,6 +363,7 @@ export class Game {
 
   private step(dt: number) {
     if (this.state === 'garage') return;
+    if (this.usesTouch && this.economy.settings.touch.autoGas) this.updatePedals();
     this.session?.before(dt);
     this.drive.step(dt);
     this.session?.after(dt);
@@ -738,7 +744,19 @@ export class Game {
       steer: (amount) => {
         this.touchSteer = amount;
         this.updateSteer();
-      }
+      },
+      noTilt: () => {
+        this.changeTouch({ steering: 'SLIDER' });
+        this.toasts.message('The phone does not tell how it is held, so the slider steers', 3.5);
+      },
+      moved: (shape, layout) => economy.changeSetting('touch', Object.assign(economy.settings.touch, { [shape]: layout }))
+    });
+    this.touch.apply(economy.settings.touch);
+    this.touchPanel = new TouchPanel({
+      current: () => economy.settings.touch,
+      change: (changes) => this.changeTouch(changes),
+      editLayout: () => this.editTouch(true),
+      reset: () => this.changeTouch(makeDefaultTouch())
     });
     this.look = new LookControls(byId('game-canvas'), view.rig, () => this.state === 'driving');
     this.keySettings = new KeySettings(economy.settings.bindings, this.keyboard, (bindings) => {
@@ -758,6 +776,8 @@ export class Game {
   private bindButtons() {
     const onClick = (id: string, action: () => void) => byId(id).addEventListener('click', action);
     onClick('btn-pause', () => this.setState('paused'));
+    onClick('btn-touch-done', () => this.editTouch(false));
+    onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
     onClick('btn-radio', () => this.radio.toggle());
     onClick('btn-rooms', () => this.openRooms());
@@ -824,6 +844,7 @@ export class Game {
     // Browsers may refuse sound until the page is tapped, for example if the game took a while to load
     const wakeAudio = () => {
       if (this.loop.running) this.audio.start();
+      if (this.usesTouch) this.touch.wake();
     };
     window.addEventListener('pointerup', wakeAudio);
     window.addEventListener('keydown', wakeAudio);
@@ -845,11 +866,31 @@ export class Game {
     }, { once: true });
   }
 
+  private changeTouch(changes: Partial<TouchSettings>) {
+    const touch = { ...this.economy.settings.touch, ...changes };
+    this.economy.changeSetting('touch', touch);
+    this.touch.apply(touch);
+    if (this.usesTouch) this.touch.wake();
+    this.updatePedals();
+    this.syncSettings();
+  }
+
+  /** The player moves the controls about, over the paused road. */
+  private editTouch(on: boolean) {
+    if (on && this.state === 'driving') this.setState('paused');
+    if (on === this.editsTouch || (on && this.state !== 'paused')) return;
+    this.editsTouch = on;
+    document.documentElement.classList.toggle('touch-editing', on);
+    this.hud.setActive(on);
+    this.touch.edit(on);
+  }
+
   private setTouch(on: boolean) {
     if (on === this.usesTouch) return;
     this.usesTouch = on;
     document.documentElement.classList.toggle('touch', on);
     this.resize();
+    this.touch.place();
     if (!this.loop.running) this._redraw();
   }
 
@@ -871,8 +912,11 @@ export class Game {
 
   private updatePedals() {
     const held = (id: string) => ((this.holds.get(id) ?? 0) > 0 ? 1 : 0);
-    this.drive.input.throttle = Math.max(held('throttle'), this.padThrottle);
-    this.drive.input.brake = Math.max(held('brake'), this.padBrake);
+    const { drive } = this;
+    drive.input.brake = Math.max(held('brake'), this.padBrake);
+    // The cruise control holds the speed better than a full throttle
+    const auto = this.usesTouch && this.economy.settings.touch.autoGas && this.state === 'driving' && !drive.input.brake && drive.assist.mode !== 'cruise';
+    drive.input.throttle = auto ? 1 : Math.max(held('throttle'), this.padThrottle);
   }
 
   private readPad(steer: number, throttle: number, brake: number) {
@@ -933,7 +977,8 @@ export class Game {
   }
 
   private pressPause() {
-    if (this.state === 'garage') this.setState(this.garageFrom);
+    if (this.editsTouch) this.editTouch(false);
+    else if (this.state === 'garage') this.setState(this.garageFrom);
     else if (this.state === 'rooms') this.setState(this.roomsFrom);
     else if (this.state === 'paused') this.setState('driving');
     else if (this.drawer.isOpen) this.drawer.toggle(false);
@@ -1188,6 +1233,7 @@ export class Game {
     classList.toggle('manual', transmission === 'MANUAL');
     classList.toggle('automatic', transmission === 'AUTO');
     classList.toggle('analog', analog);
+    this.touchPanel.sync(settings.touch);
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
