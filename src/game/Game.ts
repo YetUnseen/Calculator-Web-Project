@@ -447,6 +447,8 @@ export class Game {
     scene.inCity = drive.zone.zone === 'city';
     scene.inside = economy.settings.camera === CAMERA_INTERIOR;
     this.audio.update(dt, drive.player, scene);
+    const { overhead } = view.world.planes;
+    if (overhead > 0) this.audio.playPlane(overhead * (scene.inTunnel ? 0.12 : scene.inside ? 0.6 : 1));
 
     if (this.hintLeft > 0) {
       this.hintLeft -= dt;

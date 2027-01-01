@@ -136,6 +136,17 @@ has been carried on goes on counting its metres, and is made of stretches of the
 them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
 and there is no exit to the motorway; that is only on the way from Tuzla.
 
+On the way back from Akyazı, an exit at Kurtköy leads over the motorway on a bridge and towards Akyazı again, so the motorway can be
+driven as a loop. Straight on is still the way to the D-100. The loop road and its bridge are made up (`LOOP` in `src/sim/d100.ts`).
+
+Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
+the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı
+in July 2026 according to news sites; the official table was not checked. Above 70 km/h the barrier is not open in time, it breaks and
+costs 250. The real plazas are on the junctions beside the road; these were moved onto it. Traffic slows down for them and keeps its lane.
+
+Where the link road comes out of the tunnel below Sabiha Gökçen airport, planes that land there fly over the road, as they do on the real
+approach to runway 24. The runway's position is from memory and the planes carry no airline's colours.
+
 The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
 Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.
 

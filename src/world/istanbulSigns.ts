@@ -1,5 +1,6 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 import { BUS_STOPS } from '../sim/busStops';
+import { GATE_LIMIT_KMH, TOLL_GATES, tollBetween } from '../sim/tolls';
 import type { D100Map, Place, Way } from '../sim/d100';
 import { signSurface, type SignCell } from './signs';
 
@@ -24,7 +25,7 @@ export class IstanbulSigns {
 
   constructor(private readonly map: D100Map, private readonly way: Way) {
     this.places = way > 0 ? map.places : [...map.places].reverse();
-    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length + 3 : 0)) / COLUMNS);
+    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0) + 3 + (map.motorway ? 4 + TOLL_GATES.length : 0)) / COLUMNS);
     this.material = signSurface(this.paint());
   }
 
@@ -63,9 +64,18 @@ export class IstanbulSigns {
     return this.cell(this.places.length * EACH + 2 + index);
   }
 
-  /** The exit to the motorway: 0 a kilometre ahead of it, 2 right before it, 1 what the motorway leads to. */
+  /** The exit to the motorway: 0 a kilometre ahead of it, 2 right before it, 1 what the motorway leads to. On the motorway's way back the exit to turn round, and 1 is what lies straight ahead. */
   link(index: 0 | 1 | 2) {
-    return this.cell(this.places.length * EACH + 2 + BUS_STOPS.length + index);
+    return this.cell(this.links + index);
+  }
+
+  /** At a toll plaza: 0 a kilometre ahead of it, 1 right before it, 2 what the way costs, 3 over a lane, and from 4 on the plazas' names, in the upper half. */
+  toll(index: number) {
+    return this.cell(this.links + 3 + index);
+  }
+
+  private get links() {
+    return this.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0);
   }
 
   /** Where the road leads on at its end: 0 a kilometre ahead of that, 1 right before it. */
@@ -111,6 +121,21 @@ export class IstanbulSigns {
       g.fill();
       g.restore();
     };
+    /** Up, round to the left and down again. */
+    const roundAgain = () => {
+      g.lineWidth = 15;
+      g.beginPath();
+      g.moveTo(290, 132);
+      g.lineTo(290, 66);
+      g.arc(262, 66, 28, 0, Math.PI, true);
+      g.lineTo(234, 96);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(212, 92);
+      g.lineTo(234, 128);
+      g.lineTo(256, 92);
+      g.fill();
+    };
     places.forEach(({ name, s }, i) => {
       const fast = motorway && s > MOTORWAY_FROM, back = fast ? GREEN : BLUE, number = fast ? 'O - 7' : motorway ? '34-28' : 'D 100';
       board(i * EACH, back, '#ffffff', () => {
@@ -151,23 +176,68 @@ export class IstanbulSigns {
           arrow(266, 84, 0.75, 74);
           return;
         }
-        // Up, round to the left and down again
-        g.lineWidth = 15;
+        roundAgain();
+      });
+    }
+    if (motorway) {
+      const first = this.links + 3, [from, to] = TOLL_GATES;
+      for (const [index, far] of [[0, '1000 m'], [1, '300 m']] as const) board(first + index, GREEN, '#ffffff', () => {
+        g.textAlign = 'left';
+        text('Gişeler', 24, 52, 52, 190);
+        text(`${far}   HGS`, 24, 112, 36, 200, 600);
+        g.fillStyle = '#ffffff';
         g.beginPath();
-        g.moveTo(290, 132);
-        g.lineTo(290, 66);
-        g.arc(262, 66, 28, 0, Math.PI, true);
-        g.lineTo(234, 96);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(212, 92);
-        g.lineTo(234, 128);
-        g.lineTo(256, 92);
+        g.arc(262, 80, 44, 0, Math.PI * 2);
         g.fill();
+        g.lineWidth = 11;
+        g.strokeStyle = '#c4161c';
+        g.beginPath();
+        g.arc(262, 80, 38, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = '#15181b';
+        g.textAlign = 'center';
+        text(String(GATE_LIMIT_KMH), 262, 82, 42, 56, 800);
+      });
+      board(first + 2, GREEN, '#ffffff', () => {
+        g.textAlign = 'left';
+        text('Otomobil  1. sınıf', 24, 38, 30, 272, 600);
+        text(`${from.name} – ${to.name}`, 24, 80, 32, 272);
+        g.fillStyle = '#ffd33d';
+        text(`${tollBetween(from.s, to.s)}`, 24, 126, 46, 272, 800);
+      });
+      board(first + 3, '#0b6fb8', '#ffffff', () => {
+        g.textAlign = 'center';
+        text('HGS', 118, 82, 84, 190, 800);
+        arrow(262, 70, Math.PI, 84);
+      });
+      TOLL_GATES.forEach(({ name }, i) => {
+        g.save();
+        g.translate(((first + 4 + i) % COLUMNS) * CELL_W, Math.floor((first + 4 + i) / COLUMNS) * CELL_H);
+        g.fillStyle = GREEN;
+        g.fillRect(0, 0, CELL_W, CELL_H);
+        g.fillStyle = '#ffffff';
+        g.textAlign = 'center';
+        text(`${name.toLocaleUpperCase('tr')} GİŞELERİ`, CELL_W / 2, 41, 46, CELL_W - 30, 800);
+        g.restore();
+      });
+    }
+    if (motorway && way < 0) {
+      for (const [index, far] of [[0, '1000 m'], [2, '']] as const) board(this.links + index, GREEN, '#ffffff', () => {
+        g.textAlign = 'left';
+        text('Akyazı', 24, far ? 42 : 54, 46, 190);
+        text('U dönüşü', 24, far ? 86 : 108, 32, 180, 600);
+        text(far, 24, 128, 30, 150, 600);
+        roundAgain();
+      });
+      board(this.links + 1, BLUE, '#ffffff', () => {
+        g.textAlign = 'left';
+        text('İstanbul', 24, 54, 46, 210);
+        text('Sabiha Gökçen', 24, 108, 32, 210, 600);
+        arrow(272, 84, 0, 74);
       });
     }
     if (hasStops) {
-      const first = places.length * EACH + 2 + BUS_STOPS.length;
+      const first = this.links;
       for (const [index, way] of [[0, '1000 m'], [2, '']] as const) {
         board(first + index, BLUE, '#ffffff', () => {
           g.textAlign = 'left';

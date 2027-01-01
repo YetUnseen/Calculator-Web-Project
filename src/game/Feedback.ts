@@ -99,9 +99,9 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
   }
 
-  link() {
+  link({ city }: DriveEvents['link']) {
     this.parts.audio.playCityChime(false);
-    this.parts.toasts.message('Kurtköy link, on to the O-7 motorway', 3);
+    this.parts.toasts.message(city.id === 'kurtkoy' ? 'Kurtköy link, on to the O-7 motorway' : `Turning round at Kurtköy, back to ${city.name}`, 3);
   }
 
   turning({ towards, joins }: DriveEvents['turning']) {
@@ -115,6 +115,18 @@ export class Feedback implements DriveListener {
     this.parts.hud.flashScreen();
     this.parts.view.rig.addShake(0.14);
     this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);
+  }
+
+  toll({ name, entry, due, paid, broken, d }: DriveEvents['toll']) {
+    const { audio, toasts, view } = this.parts;
+    if (broken) {
+      audio.playCollision('contact');
+      view.rig.addShake(SHAKE.contact);
+      view.breakBarrier(d);
+      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}`);
+    } else audio.playCityChime(false);
+    if (entry) toasts.message(`${name} toll gate, you pay when you leave`, 2.6);
+    else toasts.message(paid < due ? `Toll ${formatMoney(due)}, you only had ${formatMoney(paid)}` : `${name} toll gate, ${formatMoney(paid)} paid`, 2.6);
   }
 
   recklessFine({ ticket, hitPolice }: DriveEvents['recklessFine']) {

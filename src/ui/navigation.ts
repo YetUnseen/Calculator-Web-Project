@@ -1,4 +1,5 @@
 import type { D100Map } from '../sim/d100';
+import { GATE_LIMIT_KMH } from '../sim/tolls';
 import type { UpcomingExit, ZoneInfo } from '../sim/types';
 import { toDisplaySpeed } from './format';
 
@@ -43,16 +44,17 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   // The road goes on beyond its end, but one has to know in time that it turns there
   const ahead = turn ?? map.turnAhead(s), end = ahead?.from ?? map.endS;
   if (turn || next.s > end || next.s < s) {
-    out.next = !ahead ? 'Turning' : ahead.joins ? 'On to the D-100' : `Back to ${ahead.towards}`;
+    out.next = !ahead ? 'Turning' : ahead.joins && !ahead.over ? 'On to the D-100' : `Back to ${ahead.towards}`;
     out.distance = turn ? '' : roughDistance(end - s);
   } else {
     out.next = next.name;
     out.distance = roughDistance(next.s - s);
   }
-  out.caution = ahead && !turn && ahead.from - s < 700 ? 'Slow, turn ahead' : Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
+  const gate = map.tolls.find((each) => each.s > s && each.s - s < 1000);
+  out.caution = gate ? `Toll ${roughDistance(gate.s - s)}, slow to ${GATE_LIMIT_KMH}` : ahead && !turn && ahead.from - s < 700 ? 'Slow, turn ahead' : Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
   const exit = map.branch ? map.branch.s - 40 - s : -1;
   if (exit > 0 && exit < ANNOUNCED) {
-    out.next = 'Kurtköy, O-7';
+    out.next = motorway ? 'Back to Akyazı' : 'Kurtköy, O-7';
     out.distance = exit < 280 ? 'keep right' : `exit ${roughDistance(exit)}`;
   }
 }

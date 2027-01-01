@@ -207,6 +207,13 @@ export class TrafficView {
     this.lit.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
   }
 
+  /** Everybody on the road, for what opens when someone comes. */
+  * everyone(): Generator<{ s: number; d: number }> {
+    yield* this.traffic.vehicles;
+    for (const car of this.oncoming) if (car.strand === this.strand) yield car;
+    for (const car of this.ghosts) if (car.strand === this.strand) yield car;
+  }
+
   /** The player took an exit: whoever stayed on the highway carries on there. */
   private changeRoad(current: Strand, playerS: number) {
     const before = this.strand;
@@ -322,6 +329,16 @@ export class TrafficView {
     for (let i = oncoming.length - 1; i >= 0; i--) {
       const car = oncoming[i];
       const { joins } = car.strand;
+      if (car.strand.gone) {
+        // The road it was on is now seen from its other side, and it goes the same way as we do
+        const at = car.strand.route.map!.where(car.s), { joins: to } = strand;
+        if (to && !at.turn) {
+          const s = to.other.route.map!.shift(at.raw.motorway, 1) + at.s;
+          this.ghosts.push({ ...car, strand: s < to.turn.to ? to.other : strand, s, d: -car.d - ACROSS, yaw: 0, way: 1 });
+        }
+        oncoming.splice(i, 1);
+        continue;
+      }
       if (turn && car.s < turn.to && car.s > turn.to - 60) {
         // It drives on along the road that we come to, or round the turning after us
         if (joins) car.strand = joins.other;
@@ -336,7 +353,7 @@ export class TrafficView {
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
+      } else car.s -= this.atGate(car) * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
       const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_ONE_WAY + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);
@@ -345,6 +362,12 @@ export class TrafficView {
       if (car.s > playerS + ONCOMING_AHEAD || car.s > car.strand.to - 20) continue;
       this.drawExtra(car, dt, headlights, night, eye, playerS);
     }
+  }
+
+  /** How fast someone who comes towards us drives, who has to slow down for a toll plaza too. */
+  private atGate({ strand, s, v }: Extra) {
+    const gate = strand.route.gateNear(s, 400);
+    return gate ? Math.min(v, Math.sqrt(169 + 2.4 * Math.max(0, Math.abs(s - gate.s) - 24))) : v;
   }
 
   /** Where the other direction leaves a town, by the first street that crosses ours: beyond it there is only the ramp. */

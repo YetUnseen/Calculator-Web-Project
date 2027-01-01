@@ -203,6 +203,11 @@ export class View {
     return this.fullRatio() * quality.sharpness;
   }
 
+  /** The barrier of a toll gate was driven through, in the lane at `d`. */
+  breakBarrier(d: number) {
+    this.world.barriers.break(d);
+  }
+
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
   setDrive(drive: Drive) {
     this.drive = drive;
@@ -492,8 +497,10 @@ export class View {
     car.shine(glow, camera.position, night, inside);
     // A flash has to be seen in broad daylight too
     this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
+    world.moveBarriers(dt, view.s, traffic.everyone(), drive.player);
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
     this.otherCars.update(this.others, dt, alpha, view.s, night, camera.position, traffic, tier.surfaceSize >= 512 ? 1024 : 512);
+    world.planes.update(dt, strand.route.map, view.s, view.speed, world.origin, camera.position, night, glow.glares);
     if (this.flash.time > 0) {
       this.flash.at.sub(world.shift);
       const k = this.flash.time / RADAR_FLASH_SECONDS;

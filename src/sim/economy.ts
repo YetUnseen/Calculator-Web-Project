@@ -397,6 +397,14 @@ export class HighwayEconomy {
     this.cleanMeters = 0;
   }
 
+  /** Pays a toll, as far as there is money. It is no fault, so it costs nothing else. Returns what was paid. */
+  payToll(amount: number) {
+    const paid = Math.min(Math.floor(this.state.bank), Math.max(0, Math.round(amount)));
+    this.state.bank -= paid;
+    this.save();
+    return paid;
+  }
+
   applyFine(amount: number) {
     const ticket = Math.max(0, Math.round(amount));
     const deducted = Math.min(Math.floor(this.state.bank), ticket);

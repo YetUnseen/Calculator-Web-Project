@@ -3,6 +3,7 @@ import { flowAt, newFlow, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
+import { BARRIER, BARRIER_COST, BARRIER_KMH, isTolled, tollBetween } from './tolls';
 import type { DriveMode } from '../data/driveModes';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { HighwayEconomy } from './economy';
@@ -57,14 +58,15 @@ export interface DriveEvents {
   /** A place on the real road. */
   placeReached: { name: string; bonus: number };
   /** The player took the exit to the other real road. */
-  link: void;
-  /** The end of the real road. */
+  link: { city: City };
   /** The road leads round to the other side here, or on to another road. */
   turning: { towards: string; joins: boolean };
   radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
   /** Hit something where the police could see it, or hit the police. */
   recklessFine: { ticket: number; hitPolice: boolean };
   radarPass: { speedKmh: number; limitKmh: number };
+  /** Through the gate of a toll plaza: what was due there and what was paid of it, nothing where one comes onto the toll road, and what a broken barrier cost. */
+  toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number };
   radarBeep: { urgency: number };
   blindSpotWarning: void;
 }
@@ -83,6 +85,8 @@ export class Drive {
   lastFine: number;
   _radarBeepPause: number;
   _lastRadarSlot: number;
+  /** Where the player came onto the toll road, in metres of the survey. */
+  _tollFrom: number | null = null;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
   /** How busy the real road is at the moment, in per cent, for the level that follows it. */
@@ -177,6 +181,7 @@ export class Drive {
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
     this._lastRadarSlot = -1;
+    this._tollFrom = null;
     this._flowSeed = this.traffic.rng();
     this._ticketPause = 0;
     this._placesOf = null;
@@ -394,6 +399,7 @@ export class Drive {
       this.blindSpot = NO_BLIND_SPOT;
     } else {
       this._checkRadars(startS);
+      this._checkTolls(startS);
       this._warnAboutRadar(dt);
       this._warnAboutBlindSpot(dt);
     }
@@ -487,12 +493,12 @@ export class Drive {
         this._emit('placeReached', { name: place.name, bonus: economy.awardPlace() });
       }
       const turn = map.turnAt(player.s);
-      if (turn && turn !== this._turn) this._emit('turning', { towards: turn.towards, joins: turn.joins });
+      if (turn && turn !== this._turn && !turn.over) this._emit('turning', { towards: turn.towards, joins: turn.joins });
       this._turn = turn;
     }
     this.route.checkExitCommit(player.s, player.d);
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
-      if (type === 'link') this._emit('link');
+      if (type === 'link') this._emit('link', { city });
       else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
       else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete() });
     }
@@ -521,6 +527,22 @@ export class Drive {
       } else {
         this._emit('radarPass', { speedKmh, limitKmh });
       }
+    }
+  }
+
+  /** Gates the car went through since `fromS`. */
+  _checkTolls(fromS: number) {
+    const { player, economy } = this, { map } = this.route;
+    if (!map?.tolls.length) return;
+    const { raw, way, s: at } = map.where(player.s);
+    if (this._tollFrom === null && raw.motorway && isTolled(at)) this._tollFrom = at;
+    for (const { name, s, entry } of map.tolls) {
+      if (fromS >= s + BARRIER || player.s < s + BARRIER) continue;
+      const broken = player.speedKmh > BARRIER_KMH ? economy.applyFine(BARRIER_COST).ticket : 0;
+      const gate = way * (s - map.shift(true, way));
+      const due = entry || this._tollFrom === null ? 0 : tollBetween(this._tollFrom, gate);
+      this._tollFrom = entry ? gate : null;
+      this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d });
     }
   }
 

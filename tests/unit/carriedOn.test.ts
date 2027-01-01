@@ -98,7 +98,7 @@ test('the way out and its copy on the next lap are the same', () => {
 
 test('no house stands on a turning', () => {
   const p = { x: 0, z: 0 };
-  for (const road of turned) {
+  for (const road of [...turned, motorway[1].branch!.map]) {
     const [{ from, to }] = road.turnings;
     for (const map of [road, ...road.scenery.map((each) => each.map)]) {
       for (let s = from - 100; s < to + 100; s += 8) {
@@ -160,9 +160,10 @@ test('a car that is steered gets round each turning in traffic, and the traffic 
   const { SaveFile } = await import('../../src/save/saveData');
   const { WEATHER_PRESETS } = await import('../../src/data/weather');
   const { STEP } = await import('./helpers');
-  for (const [first, from, towards] of [[d100, round[1].turnings[0].from, 'Tuzla'], [d100, round[2].turnings[0].from, 'Silivri'], [nma, motorway[1].turnings[0].from, 'İstanbul'], [nma, motorway[2].turnings[0].from, 'İstanbul']] as const) {
+  for (const [first, from, towards] of [[d100, round[1].turnings[0].from, 'Tuzla'], [d100, round[2].turnings[0].from, 'Silivri'], [nma, motorway[1].turnings[0].from, 'İstanbul'], [nma, motorway[2].turnings[0].from, 'İstanbul'], [nma, motorway[1].branch!.s, 'Akyazı']] as const) {
+    const exit = towards === 'Akyazı';
     const route = new CityRouteController(), said: string[] = [];
-    const drive = new Drive(route, new RoadFeatures(route), new HighwayEconomy(new SaveFile(null)), { turning: (event) => said.push(event.towards) }, 5);
+    const drive = new Drive(route, new RoadFeatures(route), new HighwayEconomy(new SaveFile(null)), { turning: (event) => said.push(event.towards), link: ({ city }) => said.push(city.name) }, 5);
     drive.setWeather(WEATHER_PRESETS[0]);
     drive.trafficLevel = 1;
     route.useMap(first, from - 900);
@@ -173,7 +174,7 @@ test('a car that is steered gets round each turning in traffic, and the traffic 
     while (player.s < from + 1700 && time < 400) {
       // In the second lane from the right, behind whoever is there
       const ahead = traffic.vehicles.filter((npc) => npc.s > player.s && Math.abs(npc.d - player.d) < 2.2).reduce((gap, npc) => Math.min(gap, npc.s - player.s - 8), 200);
-      const limit = Math.min((route.map!.limitAt(player.s + 60) + 12) / 3.6, 4 + ahead * 0.5), lane = wide(1.85);
+      const limit = Math.min((route.map!.limitAt(player.s + 60) + 12) / 3.6, 4 + ahead * 0.5), lane = exit && player.s > from - 300 && player.s < from + 60 ? wide(9.3) : wide(1.85);
       input.throttle = player.speed < limit ? 0.7 : 0;
       input.brake = player.speed > limit + 1.5 ? Math.min(1, (player.speed - limit) * 0.15) : 0;
       input.steer = Math.max(-1, Math.min(1, (lane - player.d) * 0.16 - player.yawRel * 2.4 + route.getCurvature(player.s + player.speed * 0.4) * 30));
@@ -192,7 +193,7 @@ test('a car that is steered gets round each turning in traffic, and the traffic 
 test('no speed trap and no broken-down car stands at the exit, whichever of the two roads one is on', async () => {
   const { CityRouteController } = await import('../../src/sim/route');
   const { RoadFeatures } = await import('../../src/sim/roadFeatures');
-  for (const on of [d100, round[2]]) {
+  for (const on of [d100, round[2], motorway[1]]) {
     const exit = on.branch!.s;
     for (const map of [on, on.branch!.map]) {
       const route = new CityRouteController();
@@ -203,4 +204,44 @@ test('no speed trap and no broken-down car stands at the exit, whichever of the 
       assert.ok(car.hazardS > exit + 430, `a car ${car.hazardS - exit} m from the exit`);
     }
   }
+});
+
+test('on the way back from Akyazı the exit at Kurtköy leads over the motorway and to Akyazı again', () => {
+  const back = motorway[1], { map, s: exit } = back.branch!, [turn] = map.turnings;
+  assert.ok(turn.over && turn.joins && turn.towards === 'Akyazı' && turn.from === exit);
+  const ahead = back.places.filter(({ s }) => s > exit).map(({ name }) => name);
+  assert.deepEqual(ahead, ['Sabiha Gökçen']);
+  assert.ok(back.places.some(({ name, s }) => name === 'Kurtköy' && exit - s > 300 && exit - s < 700));
+  // Up to the exit both are the same road, and after the turning it is the way there
+  for (const s of [exit - 3000, exit - 50]) assert.deepEqual(map.position(s, { x: 0, z: 0 }), back.position(s, { x: 0, z: 0 }));
+  assert.deepEqual(map.places.filter(({ s }) => s > turn.to).map(({ name }) => name), nma.places.slice(1).map(({ name }) => name));
+  const end = map.where(turn.to + 100);
+  assert.equal(end.way, 1);
+  assert.equal(end.raw, nma);
+  const p = { x: 0, z: 0 }, before = { x: 0, z: 0 };
+  map.position(exit - 400, before);
+  let heading = map.heading(exit - 400), y = map.elevation(exit - 400);
+  for (let s = exit - 396; s < turn.to + 400; s += 4) {
+    map.position(s, p);
+    const turned = map.heading(s) - heading, risen = map.elevation(s) - y;
+    assert.ok(Math.abs(Math.hypot(p.x - before.x, p.z - before.z) - 4) < 0.25);
+    assert.ok(Math.abs(turned) < 0.05 && Math.abs(risen) < 0.26, `turns ${turned}, rises ${risen} at ${s - exit}`);
+    assert.ok(Math.abs(map.slope(s) - risen / 4) < 0.02, `slope ${map.slope(s)}, rises ${risen / 4} at ${s - exit}`);
+    Object.assign(before, p);
+    heading += turned;
+    y += risen;
+  }
+  // High enough over the road below
+  let met = 0;
+  for (let s = turn.from + 340; s < turn.from + 510; s += 2) {
+    map.position(s, p);
+    if (!map.inRoad(p.x, p.z, s)) continue;
+    met++;
+    assert.ok(map.bridgeAt(s));
+    assert.ok(map.elevation(s) - nma.elevation(15881) > 7.2, `only ${map.elevation(s) - nma.elevation(15881)} m over it`);
+  }
+  assert.ok(met > 15);
+  // ... and round and round
+  const again = map.carriedOn(1e9);
+  assert.ok(again.branch!.map.turnings[0].over);
 });
