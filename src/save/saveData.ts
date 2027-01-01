@@ -5,6 +5,7 @@ import {
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
+import { GOAL_IDS, goalOf, type GoalId, type GoalState } from '../data/goals';
 import type { TransmissionMode } from '../sim/types';
 import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
@@ -71,6 +72,7 @@ export interface SaveState {
   totalDistanceKm: number;
   crashStreak: number;
   stats: { citiesVisited: number };
+  goals: Record<GoalId, GoalState>;
   settings: Settings;
 }
 
@@ -121,8 +123,20 @@ export function createDefaultState(): SaveState {
     totalDistanceKm: 0,
     crashStreak: 0,
     stats: { citiesVisited: 0 },
+    goals: sanitizeGoals(null, 0),
     settings: makeDefaultSettings()
   };
+}
+
+/** @param km what was driven before there were goals, which counts too */
+function sanitizeGoals(raw: unknown, km: number) {
+  return Object.fromEntries(GOAL_IDS.map((id): [GoalId, GoalState] => {
+    const one = isObject(raw) && isObject(raw[id]) ? raw[id] : {};
+    return [id, {
+      have: Math.max(0, finite(one.have, id === 'distance' ? km : 0)),
+      paid: clamp(Math.floor(finite(one.paid, 0)), 0, goalOf(id).steps.length)
+    }];
+  })) as Record<GoalId, GoalState>;
 }
 
 export function sanitizeUpgrades(raw: unknown) {
@@ -236,6 +250,7 @@ export function migrateSave(parsed: unknown): SaveState {
       ...(isObject(parsed.stats) ? parsed.stats : {}),
       citiesVisited: Math.max(0, Math.floor(finite(isObject(parsed.stats) ? parsed.stats.citiesVisited : 0, 0)))
     },
+    goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
     settings: sanitizeSettings(parsed.settings)
   };
 }

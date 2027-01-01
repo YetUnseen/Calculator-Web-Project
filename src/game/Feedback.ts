@@ -5,7 +5,7 @@ import type { DriveEvents, DriveListener } from '../sim/Drive';
 import type { AssistReason } from '../sim/SpeedAssist';
 import type { Hud } from '../ui/Hud';
 import type { Toasts } from '../ui/Toasts';
-import { formatMoney, formatSpeed, speedUnit, toDisplaySpeed } from '../ui/format';
+import { formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
 
@@ -115,6 +115,12 @@ export class Feedback implements DriveListener {
     this.parts.hud.flashScreen();
     this.parts.view.rig.addShake(0.14);
     this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);
+  }
+
+  goal({ goal, target, reward }: DriveEvents['goal']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message(`Goal done: ${goalTask(goal, target, this.parts.isMetric())}`, 4);
+    this.parts.toasts.bonus(`+${formatMoney(reward)} ${goal.name}`);
   }
 
   toll({ name, entry, due, paid, broken, d }: DriveEvents['toll']) {
