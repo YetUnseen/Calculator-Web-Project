@@ -1,9 +1,9 @@
-import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Material, type Texture } from 'three';
-import { clamp, damp } from '../core/math';
+import { Euler, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, Vector4, type Material, type Texture } from 'three';
+import { clamp, damp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
-import { ORDER } from '../render/shared';
+import { ORDER, shared } from '../render/shared';
 import { Builder, type Finish } from '../render/Builder';
 import type { Drive } from '../sim/Drive';
 import type { Dashboard } from '../ui/Dashboard';
@@ -11,13 +11,15 @@ import type { Lines } from '../vehicles/bodyGeometry';
 import { mirrorPlace } from '../vehicles/bodyParts';
 import { cabinOf, type CabinDesign } from './cabins';
 import { buildBench, buildDriver, buildSeat } from './seats';
-import { cabinMaterial, cabinUniforms, STUFF } from './cabinMaterial';
+import { cabinMaterial, cabinUniforms, LAMPS_INSIDE, STUFF } from './cabinMaterial';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
 import { rounded, sheet, tube, type P3 } from './sheet';
+import { addWindowLight, windowSpots, type Glasshouse } from './windowLight';
 import { Windscreen, type WiperPlan } from './Windscreen';
 
 const CLUSTER_SECONDS = 1 / 30;
 const MAP_SECONDS = 0.2;
+const LAMP = new Vector4();
 /** Seconds a wiper takes there and back, and how long it then rests. */
 const WIPERS = { slow: [1.5, 1.6], snow: [1.5, 1], rain: [1.25, 0.35], fast: [0.95, 0.05] } as const;
 
@@ -78,11 +80,16 @@ export class Cockpit {
     const deck = { y: Math.min(lines.belt(cowl) - (shape.design ? 0.035 : -0.005), this.eye.y - 0.2), z: seatZ - (truck ? 0.78 : 0.74), front: lines.z(cowl) + 0.03 };
     const half = this.wall(cowl + 0.03) - 0.02;
 
-    const { uHouse, uHouse2, uWells, uWellSide } = this.uniforms;
-    uHouse.value.set(lines.z(cowl), lines.z(Math.min(shape.cabin[3], 1)), belt, roof + 0.04);
+    const house: Glasshouse = {
+      foot: lines.z(cowl), brow: lines.z(brow), pillar: lines.z(shape.doors[1] ?? crown), crown: lines.z(Math.min(crown, 1)), back: lines.z(Math.min(shape.cabin[3], 1)),
+      floor: body.clearance + (truck ? 0.75 : 0.1), belt, roof: roof + 0.04, sill: lines.half(brow) - 0.03, top: lines.roofHalf(brow), deck: { y: deck.y, z: deck.z - 0.05 }
+    };
+    const { uHouse, uHouse2, uDeck, uWells, uWellSide, uScreens } = this.uniforms;
+    uHouse.value.set(house.foot, house.back, belt, house.roof);
+    uDeck.value.set(house.deck.y, house.deck.z, house.crown);
     uWells.value.set(body.axles[0].z, body.axles[1].z, lines.arch + 0.012, body.wheelRadius);
     uWellSide.value = truck ? 9 : lines.half(lines.t(body.axles[0].z)) - body.wheelWidth - 0.16;
-    uHouse2.value.set(lines.z(brow), lines.half(brow) - 0.03, lines.roofHalf(brow), lines.z(shape.doors[1] ?? crown));
+    uHouse2.value.set(house.brow, house.sill, house.top, house.pillar);
 
     const b = new Builder();
     this.buildDash(b, deck, half, driverX);
@@ -112,6 +119,8 @@ export class Cockpit {
     map.position.set(mapX + Math.sin(turn) * 0.0105, mapY + 0.0013, mapZ + 0.0105);
     map.rotation.set(tilt, turn, 0, 'YXZ');
     this.group.add(cluster, map);
+    uScreens.value[0].set(driverX, 0.012);
+    uScreens.value[1].set(mapX, mapY - deck.y);
 
     this.buildWheel(material, deck, driverX, truck);
     this.buildMirrors(material, brow, mirrors, truck);
@@ -127,10 +136,37 @@ export class Cockpit {
     this.buildWipers();
     this.group.add(this.own, this.others);
     this.look(false, false);
+    this.group.updateMatrixWorld(true);
+    const spots = windowSpots(house);
     this.group.traverse((part) => {
-      if (part instanceof Mesh && !part.material.transparent) part.renderOrder = ORDER.cabin;
+      if (!(part instanceof Mesh)) return;
+      if (!part.material.transparent) part.renderOrder = ORDER.cabin;
+      if (part.material !== material) return;
+      addWindowLight(part.geometry, part.matrixWorld, house, spots);
+      part.onBeforeRender = this.place;
     });
   }
+
+  /** Tells the material where the car stands, and which street lamps shine in, just before it is drawn. */
+  private readonly place = () => {
+    const { uToCar, uLampsIn } = this.uniforms;
+    uToCar.value.copy(this.group.matrixWorld).invert();
+    const lamps = uLampsIn.value;
+    for (const lamp of lamps) lamp.w = 0;
+    const { x, y, z } = this.eye;
+    for (let i = 0; i < shared.uLampCount.value; i++) {
+      const { w } = LAMP.copy(shared.uLamps.value[i]);
+      LAMP.setW(1).applyMatrix4(uToCar.value);
+      const dx = LAMP.x - x, dy = LAMP.y - y, dz = LAMP.z - z, far2 = dx * dx + dy * dy + dz * dz;
+      // As they light the road, and only those that stand high enough over the car
+      LAMP.w = ((w * smoothstep(0.1, 0.6, dy / Math.sqrt(far2)) * smoothstep(4900, 1600, far2) * 110) / (far2 + 18) / Math.PI) * 1.6;
+      let k = lamps.length;
+      while (k > 0 && lamps[k - 1].w < LAMP.w) k--;
+      if (k === lamps.length) continue;
+      for (let j = LAMPS_INSIDE - 1; j > k; j--) lamps[j].copy(lamps[j - 1]);
+      lamps[k].copy(LAMP);
+    }
+  };
 
   /** How far from the middle the inside of the body is, at the height of the window sills. */
   private wall(t: number) {
@@ -151,6 +187,7 @@ export class Cockpit {
   /** @param inside seen by the driver @param driven whether someone sits at the wheel */
   look(inside: boolean, driven: boolean) {
     this.own.visible = inside;
+    this.uniforms.uInside.value = inside ? 1 : 0;
     this.others.visible = !inside;
     this.person.visible = driven;
   }
