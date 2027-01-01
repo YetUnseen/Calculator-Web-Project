@@ -16,6 +16,9 @@ The weather changes by itself unless one is picked: a day goes by with afternoon
 seldom snow (`WeatherCycle` in `src/data/weather.ts`). One goes over into the other within 45 seconds: light, clouds, wetness, grip and
 pay (`View.changeWeather`, `mixLooks`). A save with a weather other than the first one keeps it.
 
+Photo mode (O, or in the pause menu) lets the scene stand still while the camera goes round the car, with a choice of lens, place,
+tilt and weather (`PhotoCamera`, `PhotoBar`). The picture is saved as a file, or shared on a phone.
+
 The garage has a list of goals (`src/data/goals.ts`): distance, clean and close passes, driving without a scratch, crossing the
 Bosphorus, toll gates and more, each in steps that pay at once. Progress is kept in the save; older saves start with the distance they
 already have.

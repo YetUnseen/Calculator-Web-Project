@@ -20,6 +20,7 @@ import { World } from '../world/World';
 import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
 import { LAYERS, Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
+import { PhotoCamera } from './PhotoCamera';
 import { Post } from './Post';
 import { Precipitation } from './Precipitation';
 import { refilter } from './filtering';
@@ -69,6 +70,9 @@ export class View {
   others: ReadonlyMap<number, Other> | null = null;
   private otherCars: OtherCars;
   private weatherIndex = 0;
+  readonly photo = new PhotoCamera();
+  private takesPhotos = false;
+  private saving = false;
   /** The weather on its way to another one. */
   private change: { from: number; to: number; t: number; seconds: number; renewed: number } | null = null;
   private snap = true;
@@ -201,6 +205,8 @@ export class View {
     // A phone's points are small and held close, so it needs more pixels for each of them
     const pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
     // The garage is a small room, so even the low qualities can afford to show the car sharply
+    // A picture to keep is as sharp as the screen can show it, however long that one takes
+    if (this.saving) return Math.max(this.fullRatio(), Math.min(2, screen));
     if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, Math.min(1.5, quality.tier.pixelRatio * 2)));
     return this.fullRatio() * quality.sharpness;
   }
@@ -250,8 +256,33 @@ export class View {
     this.renderer.setSize(width, height, false);
     this.post.setSize(width, height);
     this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
-    this.rig.setFrame(width, height, this.lift);
+    this.rig.setFrame(width, height, this.takesPhotos ? 0 : this.lift);
     this.post.cut();
+  }
+
+  /** From now on the scene stands still and the camera goes wherever the player turns it, or no longer. */
+  setPhotos(on: boolean) {
+    this.takesPhotos = on;
+    if (on) this.photo.release();
+    else this.rig.release();
+    this.rig.setFrame(this.width, this.height, on ? 0 : this.lift);
+    this.snapCamera();
+    this.post.cut();
+  }
+
+  /** The picture as a file, or null. `draw` has to draw one frame. */
+  async takePhoto(draw: () => void): Promise<Blob | null> {
+    const { width, height, lift } = this;
+    this.saving = true;
+    this.resize(width, height, lift);
+    // What is built from the frame before is there with the second one
+    draw();
+    draw();
+    const photo = new Promise<Blob | null>((done) => this.canvas.toBlob(done, 'image/jpeg', 0.93));
+    this.saving = false;
+    this.resize(width, height, lift);
+    draw();
+    return photo;
   }
 
   /** Where on screen the HUD mirror goes, in CSS pixels with y from the bottom, or null for none. */
@@ -318,11 +349,11 @@ export class View {
     post.render(dt, 0, STILL);
   }
 
-  setWeather(index: number) {
+  setWeather(index: number, instantly = false) {
     this.change = null;
     this.weatherIndex = index;
     this.weather = WEATHER_PRESETS[index];
-    this.world.setWeather(index, this.weather);
+    this.world.setWeather(index, this.weather, instantly);
     this.post.setLook(this.world.look);
     this.mirrors.setExposure(this.world.look.exposure);
     this.rain.set(this.weather.precip);
@@ -545,7 +576,8 @@ export class View {
     glow.end();
     fleet.end();
 
-    this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
+    if (this.takesPhotos) this.photo.place(camera, car.ground);
+    else this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
     if (this.others) this.otherCars.name(camera, view.s);
     if (this.snap) this.post.cut();
     this.snap = false;

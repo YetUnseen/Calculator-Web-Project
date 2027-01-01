@@ -340,6 +340,7 @@
         <button type="button" class="menu-item" id="btn-resume">Resume <kbd>Esc</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-garage">Garage <kbd data-key-for="garage">G</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-rooms">Online rooms <kbd data-key-for="rooms">I</kbd></button>
+        <button type="button" class="menu-item" id="btn-pause-photo">Photo mode <kbd data-key-for="photo">O</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-restart">Restart drive <kbd data-key-for="restart">R</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-calc">Back to calculator <kbd data-key-for="calculator">`</kbd></button>
         <dl class="tally">
@@ -384,6 +385,21 @@
     </div>
 
     <!-- Messages, above everything so they also show over the garage -->
+    <div class="photo-bar" id="photo-bar" role="group" aria-label="Photo mode">
+      <div class="photo-sliders">
+        <label class="slider"><span>Lens</span><output></output><input type="range" data-photo="lens" min="12" max="80" step="1" /></label>
+        <label class="slider"><span>Left and right</span><output></output><input type="range" data-photo="across" min="-6" max="6" step="0.1" /></label>
+        <label class="slider"><span>Up and down</span><output></output><input type="range" data-photo="up" min="-1" max="6" step="0.1" /></label>
+        <label class="slider"><span>Tilt</span><output></output><input type="range" data-photo="tilt" min="-45" max="45" step="1" /></label>
+      </div>
+      <div class="seg photo-weather"><button type="button" data-photo-weather="0">Afternoon</button><button type="button" data-photo-weather="1">Sunset</button><button type="button" data-photo-weather="2">Night</button><button type="button" data-photo-weather="3">Rain</button><button type="button" data-photo-weather="4">Night rain</button><button type="button" data-photo-weather="5">Snow</button></div>
+      <div class="photo-foot">
+        <p><span class="photo-help">Drag to turn, wheel or two fingers to come closer</span> <span id="photo-note" role="status"></span></p>
+        <button type="button" class="btn" id="btn-photo-done">Done</button>
+        <button type="button" class="btn primary" id="btn-photo-save">Save picture</button>
+      </div>
+    </div>
+
     <div class="alerts" id="hud-center-alerts" role="status">
       <div id="hud-bonus-pill" class="bonus hidden"></div>
       <div id="hud-toast" class="toast hidden"></div>

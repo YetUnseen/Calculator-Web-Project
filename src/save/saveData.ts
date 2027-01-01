@@ -182,7 +182,7 @@ function sanitizeSettings(raw: unknown): Settings {
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
     // These came later: a player who already uses their keys for something else keeps that
-    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2']]) {
+    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2'], ['photo', 'F9']]) {
       const taken = Object.keys(bindings).some((action) => action !== late && bindings[action] === bindings[late]);
       if (taken && raw.bindings[late] === undefined) bindings[late] = spare;
     }
