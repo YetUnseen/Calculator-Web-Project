@@ -31,7 +31,8 @@ for (const file of readdirSync('data/cars').filter((name) => name.endsWith('.bin
   full.add(`${name}.js`);
 }
 for (const file of readdirSync('dist/cars')) if (!full.has(file)) rmSync(`dist/cars/${file}`);
-writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\n`);
+// With them come the driver's hands and sleeves
+writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\nwindow.HIGHWAY_CABIN=${JSON.stringify(readFileSync('data/cabin.bin').toString('base64'))};\n`);
 
 // So do the recorded sounds
 const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => name.endsWith('.mp3')).map((name) => [name, readFileSync(`data/sounds/${name}`).toString('base64')]));

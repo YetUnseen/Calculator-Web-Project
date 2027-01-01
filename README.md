@@ -93,6 +93,10 @@ into a body. Those with a file in `data/cars/` are modelled in Blender instead, 
 `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
 with this game, and their badges are left out.
 
+`src/cockpit/Arms.ts` moves the driver's hands: on the rim, and in cars with a stick to it and back for every gear. The gloves
+and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a hand without a glove instead, called `hand`), and
+`node tools/cabin.mjs` packs them into `data/cabin.bin`.
+
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them

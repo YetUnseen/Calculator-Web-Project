@@ -109,7 +109,7 @@ export function buildBench(b: Builder, z: number, hip: number, tall: number, hal
 }
 
 /** Someone at the wheel, for those who look in from outside. */
-export function buildDriver(b: Builder, eye: { x: number; y: number; z: number }, hip: number, wheel: { x: number; y: number; z: number; r: number }) {
+export function buildDriver(b: Builder, eye: { x: number; y: number; z: number }, hip: number, wheel: { x: number; y: number; z: number; r: number } | null) {
   const { x } = eye, back = eye.z + 0.1;
   const skin: Finish = { color: 0x9c6a4c, rough: 0.6 }, jacket: Finish = { color: 0x10151d, rough: 0.9, grain: STUFF.suede };
   const ball = (px: number, py: number, pz: number, rx: number, ry: number, rz: number) => b.at(px, py, pz, () =>
@@ -127,11 +127,13 @@ export function buildDriver(b: Builder, eye: { x: number; y: number; z: number }
   });
   const top = eye.y - 0.24;
   for (const s of [1, -1]) {
-    const hand: P3 = [wheel.x + s * wheel.r * 0.96, wheel.y + 0.02, wheel.z];
-    b.use(jacket);
-    tube(b, [[x + s * 0.18, top, back + 0.03], [x + s * 0.24, top - 0.13, back - 0.1], [x + s * 0.25, top - 0.2, back - 0.2], [(x + s * 0.25 + hand[0]) / 2, (top - 0.18 + hand[1]) / 2, (back - 0.24 + hand[2]) / 2], [hand[0], hand[1] - 0.02, hand[2] + 0.06]], 0.047, 0.047, 10);
-    b.use(skin);
-    ball(hand[0], hand[1], hand[2] + 0.015, 0.032, 0.045, 0.04);
+    if (wheel) {
+      const hand: P3 = [wheel.x + s * wheel.r * 0.96, wheel.y + 0.02, wheel.z];
+      b.use(jacket);
+      tube(b, [[x + s * 0.18, top, back + 0.03], [x + s * 0.24, top - 0.13, back - 0.1], [x + s * 0.25, top - 0.2, back - 0.2], [(x + s * 0.25 + hand[0]) / 2, (top - 0.18 + hand[1]) / 2, (back - 0.24 + hand[2]) / 2], [hand[0], hand[1] - 0.02, hand[2] + 0.06]], 0.047, 0.047, 10);
+      b.use(skin);
+      ball(hand[0], hand[1], hand[2] + 0.015, 0.032, 0.045, 0.04);
+    }
     b.use({ color: 0x1b2433, rough: 0.9, grain: STUFF.suede });
     tube(b, [[x + s * 0.09, hip + 0.08, back - 0.06], [x + s * 0.12, hip + 0.1, back - 0.36], [x + s * 0.12, hip - 0.06, back - 0.62]], 0.075, 0.07, 10);
   }
