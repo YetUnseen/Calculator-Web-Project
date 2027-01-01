@@ -3,11 +3,13 @@ import { Group, Mesh, Vector3, type Material } from 'three';
 import { clamp, hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
+import { BUS_STOPS, KERB, PLATFORM_DEPTH, stopNear, type BusStop } from '../sim/busStops';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
 import { layered, thinGeometry } from './detail';
 import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
+import { drawStop } from './busStop';
 import { bosphorusBridge, onBosphorusBridge } from './bosphorus';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
@@ -127,6 +129,8 @@ export class IstanbulBlock {
   /** What is left to be made, and when the present part of it was begun. */
   private readonly work: Iterator<void>;
   private began = 0;
+  /** A bus stop whose side road reaches into this stretch. */
+  private readonly stop: BusStop | null;
 
   constructor(
     private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
@@ -135,6 +139,7 @@ export class IstanbulBlock {
     const middle = strand.path.frame((from + to) / 2);
     this.origin.set(middle.x, 0, middle.z);
     this.group.position.copy(this.origin);
+    this.stop = stopNear((from + to) / 2, (to - from) / 2);
     this.work = this.build();
   }
 
@@ -175,6 +180,11 @@ export class IstanbulBlock {
     this.ownBridge();
     this.mouths();
     yield;
+    BUS_STOPS.forEach((stop, i) => {
+      if (stop.s > from - 60 && stop.s < to + 60) {
+        drawStop(stop, signs.stop(i), { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) });
+      }
+    });
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place, i) => {
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
@@ -333,7 +343,7 @@ export class IstanbulBlock {
           const t = clamp((lamp - past.along) / (row.along - past.along || 1), 0, 1);
           const at = { ...row, x: past.x + (row.x - past.x) * t, z: past.z + (row.z - past.z) * t, along: lamp };
           lamp += STREET_LAMPS;
-          if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5)) continue;
+          if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5) || this.inBay(at.x + at.ox * (half + 0.7), at.z + at.oz * (half + 0.7), 0.8)) continue;
           const [x, y, z] = spot(at, half + 0.7, 0), high = main ? 7.6 : 5.4;
           if (Math.abs(d) < 160) (main ? props : small).use(POST).at(x, y, z, (b) => b.post(0.09, 0.055, high, main ? 6 : 5));
           (main ? props : small).use(STREET_LIGHT).at(x - row.ox * 0.9, y + high, z - row.oz * 0.9, (b) => b.box(0.5, 0.14, 0.5));
@@ -341,20 +351,33 @@ export class IstanbulBlock {
         if (walk && Math.abs(d) < 170 && row.along > tree && !under) {
           tree = row.along + 9 + random() * 14;
           const side = random() < 0.5 ? 1 : -1, at = side * (half + walk - 0.6);
-          if (random() < (main ? 0.6 : 0.34) && !taken(row, at, 1)) {
+          if (random() < (main ? 0.6 : 0.34) && !taken(row, at, 1) && !this.inBay(row.x + row.ox * at, row.z + row.oz * at, 1)) {
             const [x, y, z] = spot(row, at, 0);
             this.trees.push({ x: x + origin.x, y, z: z + origin.z, name: random() < 0.7 ? 'oak' : 'birch', size: 0.36 + random() * 0.2 });
           }
         }
         if (!main && !under && Math.abs(d) < 170 && !taken(row, 0, 2.5)) {
           for (const side of half > 2.4 ? [1, -1] : [1]) {
-            if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3)) continue;
+            if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3) || this.inBay(row.x + row.ox * side * (half - 0.95), row.z + row.oz * side * (half - 0.95), 1.6)) continue;
             const [x, y, z] = spot(row, side * (half - 0.95), 0);
             small.at(x, y, z, (b) => parkedCar(b, random), 0, Math.atan2(-row.oz, row.ox) + (random() < 0.5 ? Math.PI : 0));
           }
         }
       }
     }
+  }
+
+  /** Whether the side road of a bus stop, or its platform, takes up this place. */
+  private inBay(x: number, z: number, margin: number) {
+    if (!this.stop) return false;
+    const { s, d } = this.strand.path.locate(x, z, (this.from + this.to) / 2, this.spotted);
+    return this.covers(s, d, margin);
+  }
+
+  private covers(s: number, d: number, margin: number) {
+    if (d < 9 || d > 26 || !stopNear(s)) return false;
+    const row = this.strand.row(s);
+    return d < wide(row.platform ? KERB + PLATFORM_DEPTH : row.right) + margin;
   }
 
   /** Streets right beside the D-100 lie as high as it does, and come down to the land further out. */
@@ -366,6 +389,8 @@ export class IstanbulBlock {
     const out = right ? place.d - wide(ROAD_RIGHT) : wide(OPPOSING_OUTER) - place.d;
     if (out > 19 || out < 0 || this.map.bridgeAt(place.s)) return y;
     const level = path.point(place.s, place.d, -0.08, this.edge).y;
+    // ... and run on underneath the side road of a bus stop
+    if (right && this.stop && this.covers(place.s, place.d, 0)) return level - 0.25;
     return level + (y - level) * smoothstep(9.5, 19, out);
   }
 
@@ -535,7 +560,7 @@ export class IstanbulBlock {
     // Where a street runs beside the road there is only room for one post
     const right = this.strand.row(s).right;
     const edge = this.strand.point(s, right + 4, 0, { x: 0, y: 0, z: 0 });
-    const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0;
+    const tight = this.map.onStreet(edge.x, edge.z, s, 1.5) || this.strand.row(s).openRight > 0 || this.strand.row(s).platform > 0;
     const d = tight ? right + 1.4 - w : right + 1.2, up = tight ? 5.6 : 2.2;
     this.picture(s, d, up, w, h, cell, 0.5);
     const [x, y, z] = this.place(s, d + w / 2, 0);

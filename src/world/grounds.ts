@@ -151,7 +151,7 @@ export class Grounds {
     for (let i = 0; i <= steps; i++) {
       const s = from + ((to - from) * i) / steps, row = strand.row(s);
       const d = way > 0 ? row.right : OPPOSING_OUTER;
-      const shut = (way > 0 ? row.openRight : row.openLeft) > 0 || row.bridge || !!row.tunnel
+      const shut = (way > 0 ? row.openRight || row.platform : row.openLeft) > 0 || row.bridge || !!row.tunnel
         || map.meta.over.some(([at, , wide]) => Math.abs(at - s) < wide / 2 + 9) || map.places.some((place) => Math.abs(place.s - 30 - s) < 13 || Math.abs(place.s + 260 - s) < 13 || Math.abs(place.s - 1000 - s) < 8);
       let free = 0;
       for (let out = 2.2; out < 44 && !shut; out += 1.5) {

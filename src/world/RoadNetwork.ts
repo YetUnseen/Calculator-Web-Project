@@ -1,3 +1,4 @@
+import { islandHalf, PLATFORM, PLATFORM_DEPTH, stopNear } from '../sim/busStops';
 import { narrow, wide } from '../core/lanes';
 import { smoothstep } from '../core/math';
 import { RoadFeatures } from '../sim/roadFeatures';
@@ -37,6 +38,9 @@ export interface Row {
   /** How far a joining street's asphalt reaches beyond our edge, and beyond the other direction's. */
   openRight: number;
   openLeft: number;
+  /** How deep the platform of a bus stop is here, on the plans, and half the width of the island before it, in metres; 0 where there is none. */
+  platform: number;
+  island: number;
 }
 
 export const OPPOSING_OUTER = -25.9;
@@ -94,6 +98,10 @@ export class Strand {
     out.bridge = !!route.map?.bridgeAt(s);
     out.openRight = (!out.bridge && !out.tunnel && route.map?.opening(s, 1)) || 0;
     out.openLeft = (!out.bridge && !out.tunnel && route.map?.opening(s, -1)) || 0;
+    const stop = route.map && stopNear(s), ds = stop ? s - stop.s : 0;
+    out.platform = stop && Math.abs(ds) <= PLATFORM ? PLATFORM_DEPTH : 0;
+    out.island = stop ? Math.max(0, islandHalf(ds)) : 0;
+    if (stop && Math.abs(ds) < PLATFORM + 8) out.openRight = 0;
     const { visit } = this;
     const city = zone.city ? route.visits[route.visits.length - 1] : null;
     if (city && zone.zone !== 'ramp_in') {

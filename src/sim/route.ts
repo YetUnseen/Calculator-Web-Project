@@ -1,4 +1,5 @@
 import { wide } from '../core/lanes';
+import { bayWidth, stopNear } from './busStops';
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
 import type { D100Map } from './d100';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
@@ -717,8 +718,12 @@ export class CityRouteController {
       let hasExitLane = false;
       let hasMergeLane = false;
 
-      const slipWin = this._findExitSlipWindowAt(currS);
-      if (slipWin) {
+      const slipWin = this._findExitSlipWindowAt(currS), stop = this.map && stopNear(currS);
+      if (stop) {
+        const w = bayWidth(currS - stop.s);
+        maxD = lerp(9.55, 13.25, w);
+        shoulderRightD = lerp(7.25, 12.9, w);
+      } else if (slipWin) {
         const exS = slipWin.info.exitS;
         if (slipWin.committedVisit) {
           // Committed exit: widen smoothly from exS - 280 .. exS - 220 and stay wide until forkS

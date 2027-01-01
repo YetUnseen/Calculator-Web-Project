@@ -1,4 +1,5 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
+import { BUS_STOPS } from '../sim/busStops';
 import type { D100Map } from '../sim/d100';
 import { signSurface, type SignCell } from './signs';
 
@@ -13,7 +14,7 @@ export class IstanbulSigns {
   private readonly rows: number;
 
   constructor(private readonly map: D100Map) {
-    this.rows = Math.ceil((map.places.length * 3) / COLUMNS);
+    this.rows = Math.ceil((map.places.length * 3 + BUS_STOPS.length) / COLUMNS);
     this.material = signSurface(this.paint());
   }
 
@@ -35,6 +36,11 @@ export class IstanbulSigns {
   /** The name of a place where it begins. */
   name(place: number) {
     return this.cell(place * 3 + 2);
+  }
+
+  /** What the sign at a bus stop says: its name and the lines that call there. */
+  stop(index: number) {
+    return this.cell(this.map.places.length * 3 + index);
   }
 
   private paint() {
@@ -101,6 +107,31 @@ export class IstanbulSigns {
         g.fillRect(CELL_W / 2 - 62, 100, 124, 40);
         g.fillStyle = '#ffffff';
         text('D 100', CELL_W / 2, 120, 32, 110, 800);
+      });
+    });
+    BUS_STOPS.forEach(({ name, lines }, i) => {
+      board(places.length * 3 + i, '#f4f5f1', '#15181b', () => {
+        g.fillStyle = BLUE;
+        g.fillRect(0, 0, CELL_W, 92);
+        g.fillStyle = '#ffffff';
+        g.beginPath();
+        g.roundRect(16, 20, 52, 52, 8);
+        g.fill();
+        g.textAlign = 'left';
+        text(name.toLocaleUpperCase('tr'), 82, 47, 46, CELL_W - 98, 800);
+        g.fillStyle = BLUE;
+        g.textAlign = 'center';
+        text('D', 42, 48, 48, 44, 800);
+        const wide = Math.min(92, (CELL_W - 24) / lines.length);
+        lines.forEach((line, k) => {
+          const x = CELL_W / 2 + (k - (lines.length - 1) / 2) * (wide + 4);
+          g.fillStyle = '#b8141c';
+          g.beginPath();
+          g.roundRect(x - wide / 2, 104, wide, 42, 7);
+          g.fill();
+          g.fillStyle = '#ffffff';
+          text(line, x, 126, 34, wide - 10, 800);
+        });
       });
     });
     const texture = new CanvasTexture(sheet);

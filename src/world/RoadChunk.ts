@@ -1,10 +1,11 @@
-import { wide } from '../core/lanes';
+import { narrow, wide } from '../core/lanes';
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { LAMP_SPACING, MEDIAN_D, OPPOSING_INNER, OPPOSING_OUTER, type Row, type Strand } from './RoadNetwork';
 import type { Frame } from './RoadPath';
+import { ISLAND_D } from '../sim/busStops';
 import type { Tunnel } from '../sim/route';
 import { layered, thinGeometry } from './detail';
 import { biomeAt } from './Land';
@@ -33,6 +34,7 @@ const CITY_LIGHTS_END = 86000;
 
 const CONCRETE = { color: 0x9b978e, rough: 0.9, grain: 1 };
 const STEEL = { color: 0xa9afb4, rough: 0.42, metal: 0.85 };
+const KERB_STONE = { color: 0xb4b0a6, rough: 0.85, grain: 1 };
 const DARK_STEEL = { color: 0x3a4046, rough: 0.5, metal: 0.7 };
 
 /** Which street lamps exist: towns, ramps and interchanges are lit, open highway only in places. */
@@ -211,6 +213,7 @@ export class RoadChunk {
     const props = new Builder(), small = new Builder();
     this.barriers(props, small);
     this.rails(props, small);
+    this.islands(props, small);
     this.lampPosts(props);
     this.kerbs(props, surface);
     const verge = this.verges();
@@ -272,9 +275,10 @@ export class RoadChunk {
         }
       }
     };
-    stretch.runs((row) => row.railRight && !row.tunnel && !row.openRight, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
+    stretch.runs((row) => row.railRight && !row.tunnel && !row.openRight && !row.platform, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
     stretch.runs((row) => row.railLeft && !row.tunnel, (a, z) => run(a, z, (row) => row.left + 0.45, -1));
     stretch.runs((row) => row.opposing && row.urban < 0.5 && !row.tunnel && !row.openLeft, (a, z) => run(a, z, () => OPPOSING_OUTER + 0.4, -1));
+    stretch.runs((row) => row.island > 0.45, (a, z) => run(a, z, () => narrow(ISLAND_D), 1));
     // Where streets join, a row of bendy posts keeps cars apart
     stretch.rows.forEach((row, i) => {
       if (i % 3) return;
@@ -285,6 +289,26 @@ export class RoadChunk {
           small.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
           small.use({ color: 0xc9420f, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
           small.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
+        });
+      }
+    });
+  }
+
+  /** The narrow islands between the road and the side roads of bus stops. */
+  private islands(b: Builder, small: Builder) {
+    const { stretch } = this;
+    const { rows } = stretch;
+    const top: Point2[] = [[-1, -0.05], [-0.97, 0.13], [-0.86, 0.17], [0.86, 0.17], [0.97, 0.13], [1, -0.05]];
+    stretch.runs((row) => row.island > 0, (first, last) => {
+      b.use(KERB_STONE).sweep(top, last - first + 1, (i, x, y) => stretch.at(first + i, narrow(ISLAND_D + x * rows[first + i].island), rows[first + i].island > 0.05 ? y : y * 0.2));
+      for (const i of [first, last]) {
+        if (i === 0 || i === rows.length - 1) continue;
+        // A lit post at either end says on which side to drive past
+        const [x, y, z] = stretch.at(i, narrow(ISLAND_D), 0);
+        small.at(x, y, z, () => {
+          small.use({ color: 0x17181a, rough: 0.8 }).lathe([[0.2, 0], [0.2, 0.2], [0.17, 0.24], [0, 0.24]], 10);
+          small.use({ color: 0xf0a800, rough: 0.45, glow: -1.4 }).lathe([[0.15, 0.24], [0.15, 1.05], [0, 1.1]], 10);
+          small.use({ color: 0xf4f4f0, rough: 0.4, glow: -1 }).lathe([[0.155, 0.56], [0.155, 0.76]], 10);
         });
       }
     });

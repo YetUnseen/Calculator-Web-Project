@@ -113,6 +113,10 @@ car is driven or shown. `node tools/look.mjs` takes pictures of cars and places 
 holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
 `src/world/Istanbul.ts` draws them.
 
+Buses run on real İETT lines (`src/data/buses.ts`) and call at 49 stops (`src/sim/busStops.ts`), each on a side road of its own behind
+an island. A bus only pulls in where its line stops. The names are those of real stops, close to where those are; which line calls where
+is partly made up. Stops are on our side of the road only.
+
 The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and
 buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented.

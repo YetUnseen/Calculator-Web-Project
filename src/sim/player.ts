@@ -1,3 +1,4 @@
+import { besideIsland, stopNear } from './busStops';
 import { LANE } from '../core/lanes';
 import { clamp, lerp } from '../core/math';
 import type { EngineTone } from '../data/cars';
@@ -449,7 +450,9 @@ export class HighwayPlayer {
   }
 
   _resolveBounds(s: number) {
-    return this.route.getRoadBounds(s, this._bounds);
+    const bounds = this.route.getRoadBounds(s, this._bounds), stop = this.route.map && stopNear(s);
+    if (stop) besideIsland(bounds, stop, s, this.d, this.width / 2);
+    return bounds;
   }
 
   _maybeEmitBackfire(events: PlayerEvent[], baseIntensity: number) {

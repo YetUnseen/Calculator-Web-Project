@@ -21,7 +21,7 @@ export const BUS_LINES: readonly BusLine[] = [
   { id: 'city_bus', line: '500T', from: 'TUZLA', to: 'CEVİZLİBAĞ', start: 0, end: 51500, paint: YELLOW },
   { id: 'long_bus', line: '500T', from: 'TUZLA', to: 'CEVİZLİBAĞ', start: 0, end: 51500, paint: YELLOW },
   { id: 'red_bus', line: '130', from: 'TUZLA', to: 'KADIKÖY', start: 0, end: 30700, paint: RED },
-  { id: 'double_bus', line: '202', from: 'BOSTANCI', to: 'TAKSİM', start: 25200, end: 43800, paint: RED },
+  { id: 'double_bus', line: '202', from: 'BOSTANCI', to: 'TAKSİM', start: 24000, end: 43800, paint: RED },
   { id: 'west_double_bus', line: '76D', from: 'BAHÇEŞEHİR', to: 'TAKSİM', start: 43800, end: 70000, paint: RED },
   { id: 'west_bus', line: '145T', from: 'BEYLİKDÜZÜ', to: 'TAKSİM', start: 43800, end: 76900, paint: YELLOW }
 ];
