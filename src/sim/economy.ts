@@ -5,7 +5,7 @@ import { goalOf, type Goal, type GoalId } from '../data/goals';
 import type { CarSpecs, TransmissionMode } from './types';
 import {
   makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
-  TRANSMISSION_MODES, GAUGE_STYLES,
+  GAUGE_STYLES,
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
 import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type CarDef, type UpgradeKey } from '../data/cars';
@@ -158,12 +158,24 @@ export class HighwayEconomy {
     this.save();
   }
 
-  getTransmission() {
-    return this.state.transmissionMode;
+  /** A room in which everyone shifts for themselves. */
+  mustShift = false;
+
+  /** The gearbox of the car that is driven. */
+  get gearbox() {
+    return this.getCarDef(this.lent ?? this.state.activeCarId).gearbox;
   }
 
+  /** How the car that is driven shifts. It is the car's own, and only one with paddles leaves a choice. */
+  getTransmission(): TransmissionMode {
+    const { gearbox } = this;
+    if (gearbox !== 'PADDLES') return gearbox;
+    return this.mustShift || this.state.transmissionMode === 'SEMI' ? 'SEMI' : 'AUTO';
+  }
+
+  /** Whether the driver pulls the paddles. */
   setTransmission(mode: TransmissionMode) {
-    if (!TRANSMISSION_MODES.includes(mode)) return false;
+    if (this.gearbox !== 'PADDLES' || mode === 'MANUAL' || (this.mustShift && mode === 'AUTO')) return false;
     this.state.transmissionMode = mode;
     this.save();
     return true;
@@ -227,7 +239,7 @@ export class HighwayEconomy {
     const brakeWeatherBonus = 1 + upg.brakes * 0.05;
     const gripMult = carDef.baseGrip * (1 + upg.tires * 0.06 + upg.aero * 0.05);
     const weatherGripMult = carDef.weatherGrip * (1 + upg.tires * 0.09);
-    const gearCount = upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
+    const gearCount = carDef.gearbox === 'MANUAL' ? 6 : upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
     const shiftTimeMult = Math.max(0.35, 1 - upg.transmission * 0.15);
     const damageResist = Math.max(0.22, (1 / carDef.durability) * (1 - upg.chassis * 0.11));
     const baseTurbo = carDef.turboLevel;
@@ -249,6 +261,7 @@ export class HighwayEconomy {
 
     return {
       carId: carDef.id,
+      gearbox: carDef.gearbox,
       name: carDef.name,
       archetype: carDef.archetype,
       color: this.getPaint(carDef.id),
@@ -270,7 +283,7 @@ export class HighwayEconomy {
       brakePower,
       brakeWeatherBonus,
       gripMult,
-      chassis: CHASSIS[carDef.id],
+      chassis: CHASSIS[carDef.model],
       massMult,
       aeroLevel: upg.aero,
       weatherGripMult,

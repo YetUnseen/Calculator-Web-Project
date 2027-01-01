@@ -14,13 +14,13 @@ import { LiveTraffic } from './LiveTraffic';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
-import type { DriverInfo, RoomConfig, ToGame } from '../online/protocol';
+import { roomCars, type DriverInfo, type RoomConfig, type ToGame } from '../online/protocol';
 import { Session } from '../online/Session';
 import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
-import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
+import { QUALITY_MODES, SaveFile, browserStorage, type SeatConfig } from '../save/saveData';
 import { makeDefaultTouch, type TouchSettings } from '../save/touch';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
@@ -97,7 +97,7 @@ export class Game {
   /** How to get back in after the connection was lost. */
   private entry: { id: string; password: string; car: string | null } | null = null;
   /** What the player had chosen before a room decided. */
-  private before: { camera: number; transmission: TransmissionMode } | null = null;
+  private before: { camera: number } | null = null;
   private drawer: SetupDrawer;
   private settingsPanels: SettingsPanels;
   private garage: Garage;
@@ -693,7 +693,7 @@ export class Game {
 
   private enterRoom() {
     const { economy } = this;
-    this.before ??= { camera: economy.settings.camera, transmission: economy.getTransmission() };
+    this.before ??= { camera: economy.settings.camera };
     const wish = this.entry?.car;
     if (wish && economy.state.ownedCars.includes(wish)) economy.selectCar(wish);
     this.drive.player.crashed = false;
@@ -715,12 +715,12 @@ export class Game {
     economy.asMade = !room.tuned;
     if (anew) this.applyWeather(room.weather);
     else this.view.changeWeather(room.weather, ROOM_WEATHER_SECONDS);
-    if (room.gearbox === 'MANUAL' || (room.gearbox === 'SHIFT' && economy.getTransmission() === 'AUTO')) drive.setTransmission(room.gearbox === 'MANUAL' ? 'MANUAL' : 'SEMI');
+    economy.mustShift = room.gearbox !== 'ANY';
     if (room.inside && economy.settings.camera !== CAMERA_INTERIOR) economy.changeSetting('camera', CAMERA_INTERIOR);
     const { lent } = economy;
     this.settleCar();
     if (anew || lent !== economy.lent) this.changeCar();
-    else drive.player.applyCarSpecs(economy.getActiveCarSpecs());
+    else drive.fitCar();
     if (anew) {
       this.chooseRoad();
       this.restart(room.name);
@@ -732,9 +732,14 @@ export class Game {
   /** Lends the player a car when the room does not allow theirs. */
   private settleCar() {
     const { economy } = this;
-    const cars = this.session?.room.cars ?? [];
-    if (!cars.length || cars.includes(economy.state.activeCarId)) economy.lent = null;
-    else if (!economy.lent || !cars.includes(economy.lent)) economy.lent = cars.find((car) => car === this.entry?.car) ?? cars[0];
+    const cars = this.session ? roomCars(this.session.room) : [], { activeCarId, ownedCars } = economy.state;
+    if (!cars.length || cars.includes(activeCarId)) economy.lent = null;
+    else if (!economy.lent || !cars.includes(economy.lent)) {
+      // The one wished for, the same car with the other gearbox, or else one of the player's own
+      const { model } = economy.getCarDef(activeCarId);
+      economy.lent = cars.find((car) => car === this.entry?.car) ?? cars.find((car) => economy.getCarDef(car).model === model)
+        ?? cars.find((car) => ownedCars.includes(car)) ?? cars[0];
+    }
   }
 
   private leaveRoom(why: string) {
@@ -748,6 +753,7 @@ export class Game {
     this.rooms.setSession(null);
     this.rooms.say(why);
     economy.asMade = false;
+    economy.mustShift = false;
     economy.lent = null;
     drive.grip = 1;
     drive.player.damageScale = 1;
@@ -755,7 +761,6 @@ export class Game {
     drive.trafficLevel = economy.settings.traffic;
     this.followLive();
     if (this.before) {
-      drive.setTransmission(this.before.transmission);
       economy.changeSetting('camera', this.before.camera);
       this.before = null;
     }
@@ -1138,8 +1143,7 @@ export class Game {
         this.setCamera((settings.camera + 1) % CAMERA_NAMES.length);
         return true;
       case 'transmission': {
-        const next = TRANSMISSION_MODES.indexOf(this.economy.getTransmission()) + 1;
-        this.setTransmission(TRANSMISSION_MODES[next % TRANSMISSION_MODES.length]);
+        this.setTransmission(this.economy.getTransmission() === 'AUTO' ? 'SEMI' : 'AUTO');
         return true;
       }
       case 'driveMode':
@@ -1191,7 +1195,7 @@ export class Game {
       case 'shiftDown':
         if (!drive.shift(id === 'shiftUp' ? 1 : -1)) {
           const how = this.usesTouch ? 'open setup' : `press ${keyName(this.economy.settings.bindings.transmission)}`;
-          this.toasts.message(`The gearbox is automatic, ${how} to change that`, 1.6);
+          this.toasts.message(this.economy.gearbox === 'PADDLES' ? `The gearbox is automatic, ${how} for the paddles` : 'This car only shifts by itself', 1.6);
         }
         break;
       case 'signalLeft':
@@ -1297,13 +1301,10 @@ export class Game {
   }
 
   private setTransmission(mode: TransmissionMode) {
-    const gearbox = this.session?.room.gearbox ?? 'ANY';
-    if ((gearbox === 'MANUAL' && mode !== 'MANUAL') || (gearbox === 'SHIFT' && mode === 'AUTO')) {
-      this.roomDecides();
-      return;
-    }
-    this.drive.setTransmission(mode);
-    this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
+    const { gearbox, mustShift } = this.economy;
+    if (this.drive.setTransmission(mode)) this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
+    else if (gearbox === 'PADDLES' && mustShift) this.roomDecides();
+    else this.toasts.message(gearbox === 'MANUAL' ? 'This car is a manual' : 'This car only shifts by itself', 1.6);
   }
 
   private applyWeather(index: number) {
@@ -1411,6 +1412,7 @@ export class Game {
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
+      gearbox: economy.gearbox,
       driveMode: drive.player.driveMode,
       steering: settings.steering,
       weather: !this.session && settings.weatherChanges ? -1 : this.conditions.weather,

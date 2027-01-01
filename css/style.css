@@ -339,7 +339,7 @@ html.analog .limit { display: none; }
 @media (hover: hover) { .seg button:not(.active):hover { background: #31373a; } }
 .seg button:focus-visible { outline-offset: -3px; }
 .pick { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 6px; font-weight: 500; }
-.pick[hidden] { display: none; }
+.pick[hidden], .seg[hidden] { display: none; }
 .pick select { min-height: 38px; max-width: 62%; padding: 0 10px; border: 0; border-radius: 5px; background: #24292b; color: inherit; font: 600 16px/1 var(--narrow); }
 .credit { margin: 4px 0 0; font-size: 12px; opacity: 0.6; }
 .stepper { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
@@ -351,6 +351,7 @@ html.analog .limit { display: none; }
 #pause-tab-controls .settings { margin-bottom: 24px; }
 @media (hover: none) { html.touch #pause-tab-controls > :not(.settings) { display: none; } }
 .settings .sub { margin: 10px 0 7px; font-weight: 500; }
+.settings [data-gearbox-note] { margin: 0; font-weight: 400; color: var(--dim); }
 .settings .pair { margin-top: 12px; }
 .slider.first { padding-top: 10px; }
 .slider[hidden] { display: none; }

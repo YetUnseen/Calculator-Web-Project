@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { PLAYER_CARS } from '../data/cars';
+import { PLAYER_CARS, type CarDef } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import { WEATHER_PRESETS } from '../data/weather';
 import { TRAFFIC_LEVELS } from '../sim/flow';
@@ -132,6 +132,16 @@ export const DEFAULT_ROOM: RoomConfig = {
   name: '', about: '', password: '', slots: MAX_DRIVERS, road: 'D100', start: 0, weather: 0, change: 0, traffic: 1, grip: 100, damage: 100,
   contact: true, gearbox: 'ANY', assist: true, inside: false, tuned: true, cars: []
 };
+
+/** The cars one may drive in a room, or none for any: those picked for it, as far as they have the gearbox it asks for. */
+export function roomCars({ cars, gearbox }: Pick<RoomConfig, 'cars' | 'gearbox'>): string[] {
+  if (gearbox === 'ANY') return cars;
+  const suits = (car: CarDef) => car.gearbox === 'MANUAL' || (gearbox === 'SHIFT' && car.gearbox === 'PADDLES');
+  const picked = PLAYER_CARS.filter(({ id }) => !cars.length || cars.includes(id)), models = picked.map(({ model }) => model);
+  // If none of them has it, perhaps another version of them does
+  const fit = [picked, PLAYER_CARS.filter(({ model }) => models.includes(model))].map((list) => list.filter(suits)).find((list) => list.length);
+  return fit?.map(({ id }) => id) ?? cars;
+}
 
 export function cleanRoom(raw: unknown): RoomConfig {
   const def = DEFAULT_ROOM;

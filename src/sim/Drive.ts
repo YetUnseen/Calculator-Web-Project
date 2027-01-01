@@ -244,7 +244,7 @@ export class Drive {
     this.route.radars = { seed: this.roomRadars ?? this._rollSeed(), shared: this.roomRadars !== null };
     this.route.resetRoute();
     this.player.reset();
-    this.player.applyCarSpecs(this.economy.getActiveCarSpecs());
+    this.fitCar();
     this._resetState();
     this._updateBeams();
     this.economy.resetSession();
@@ -254,10 +254,17 @@ export class Drive {
     this.traffic.reset(this.player.s, this.player.getLaneIndex(), this.weather);
   }
 
+  /** Makes the car what the garage says it is, gearbox included. */
+  fitCar() {
+    const { player, economy } = this, mode = economy.getTransmission();
+    player.applyCarSpecs(economy.getActiveCarSpecs());
+    if (player.transmissionMode !== mode) player.setTransmissionMode(mode);
+  }
+
   /** Puts the player in the car that is now active, in good condition. */
   changeCar() {
     this.player.damage = 0;
-    this.player.applyCarSpecs(this.economy.getActiveCarSpecs());
+    this.fitCar();
     const { player, traffic } = this;
     // The new car may be larger. Take away anything it would now overlap
     for (let i = traffic.vehicles.length - 1; i >= 0; i--) {
@@ -267,6 +274,7 @@ export class Drive {
     }
   }
 
+  /** Switches between shifting by itself and the paddles, in a car that has both. */
   setTransmission(mode: TransmissionMode) {
     if (!this.economy.setTransmission(mode)) return false;
     this.player.setTransmissionMode(mode);

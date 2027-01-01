@@ -421,7 +421,7 @@
   </template>
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
-    <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset><legend>Gearbox</legend><div class="seg" data-gearbox-choice><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button></div><p class="sub" data-gearbox-note hidden></p></fieldset>
     <fieldset><legend>Steering</legend>
       <label class="slider"><span>Sensitivity</span><output data-steering-value></output><input type="range" data-steering min="50" max="200" step="5" /></label>
     </fieldset>

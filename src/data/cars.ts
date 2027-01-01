@@ -3,8 +3,14 @@ import type { ArchetypeId } from './archetypes';
 export type EngineTone = 'i4' | 'i6' | 't5' | 'i6_high' | 'v8' | 'v10' | 'v12' | 'ev_dual' | 'diesel_v8';
 export type CarGroup = 'street' | 'sport' | 'super' | 'special';
 
+/** How a car shifts: with a stick and a clutch; by itself, or with paddles at the wheel; or only by itself. */
+export type Gearbox = 'MANUAL' | 'PADDLES' | 'AUTO';
+
 export interface CarDef {
   id: string;
+  /** The id of the car it is a version of, or its own. What it is built like goes by that. */
+  model: string;
+  gearbox: Gearbox;
   name: string;
   category: string;
   group: CarGroup;
@@ -44,13 +50,23 @@ export interface UpgradeDef {
 
 export const SECRET_TRUCK_ID = 'colossus_truck';
 
-export const PLAYER_CARS: readonly CarDef[] = [
+type Model = Omit<CarDef, 'model'> & {
+  /** What the same car costs with a manual gearbox, if the real one was sold with both: about 7 % less. */
+  manual?: number;
+};
+
+/**
+ * The cheap ones are manual, as their real ones could all be bought. The others shift by themselves, with paddles where the real
+ * car has them; the real Skyline GT-R was only ever manual.
+ */
+const MODELS: readonly Model[] = [
   {
     id: 'starter_hatch',
     name: 'Corolla Touring',
     category: 'Compact',
     group: 'street',
     price: 0,
+    gearbox: 'MANUAL',
     archetype: 'corolla',
     baseTopSpeedKmh: 192,
     baseAccel: 5.5,
@@ -70,6 +86,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Old Saloon',
     group: 'street',
     price: 1400,
+    gearbox: 'MANUAL',
     archetype: 'sahin',
     baseTopSpeedKmh: 165,
     baseAccel: 4.4,
@@ -90,6 +107,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Sport Sedan',
     group: 'street',
     price: 3500,
+    gearbox: 'MANUAL',
     archetype: 'player_gt',
     baseTopSpeedKmh: 215,
     baseAccel: 6.5,
@@ -109,6 +127,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Rally Spec',
     group: 'street',
     price: 5200,
+    gearbox: 'MANUAL',
     archetype: 'rally_hatch',
     baseTopSpeedKmh: 222,
     baseAccel: 7.1,
@@ -128,6 +147,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'All-Weather AWD',
     group: 'street',
     price: 7500,
+    gearbox: 'MANUAL',
     archetype: 'wagon',
     baseTopSpeedKmh: 230,
     baseAccel: 7.3,
@@ -147,6 +167,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Turbo Tuner',
     group: 'sport',
     price: 10500,
+    manual: 9800,
+    gearbox: 'AUTO',
     archetype: 'jdm_coupe',
     baseTopSpeedKmh: 245,
     baseAccel: 8.1,
@@ -166,6 +188,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Sport Truck',
     group: 'special',
     price: 12000,
+    gearbox: 'PADDLES',
     archetype: 'sport_pickup',
     baseTopSpeedKmh: 242,
     baseAccel: 8.2,
@@ -185,6 +208,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Performance Coupe',
     group: 'sport',
     price: 14000,
+    manual: 13000,
+    gearbox: 'PADDLES',
     archetype: 'coupe',
     baseTopSpeedKmh: 258,
     baseAccel: 8.6,
@@ -204,6 +229,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Drift Tuner',
     group: 'sport',
     price: 15200,
+    manual: 14100,
+    gearbox: 'AUTO',
     archetype: 'drift_coupe',
     baseTopSpeedKmh: 260,
     baseAccel: 8.8,
@@ -223,6 +250,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Performance SUV',
     group: 'special',
     price: 16500,
+    gearbox: 'PADDLES',
     archetype: 'sport_suv',
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -242,6 +270,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Sport Saloon',
     group: 'sport',
     price: 17500,
+    gearbox: 'PADDLES',
     archetype: 'sport_saloon',
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -261,6 +290,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Muscle V8',
     group: 'sport',
     price: 19500,
+    gearbox: 'PADDLES',
     archetype: 'muscle',
     baseTopSpeedKmh: 268,
     baseAccel: 9.2,
@@ -280,6 +310,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Turbo Coupe',
     group: 'sport',
     price: 21000,
+    manual: 19500,
+    gearbox: 'PADDLES',
     archetype: 'supra',
     baseTopSpeedKmh: 276,
     baseAccel: 9.5,
@@ -299,6 +331,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'V8 Coupe',
     group: 'sport',
     price: 22500,
+    gearbox: 'PADDLES',
     archetype: 'stern_coupe',
     baseTopSpeedKmh: 282,
     baseAccel: 9.6,
@@ -318,6 +351,8 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Super Saloon',
     group: 'sport',
     price: 24500,
+    manual: 22800,
+    gearbox: 'PADDLES',
     archetype: 'super_saloon',
     baseTopSpeedKmh: 285,
     baseAccel: 9.7,
@@ -337,6 +372,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Grand Tourer',
     group: 'sport',
     price: 26000,
+    gearbox: 'PADDLES',
     archetype: 'gt_v8',
     baseTopSpeedKmh: 282,
     baseAccel: 9.8,
@@ -356,6 +392,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Pursuit Unit',
     group: 'special',
     price: 32000,
+    gearbox: 'AUTO',
     archetype: 'police',
     baseTopSpeedKmh: 290,
     baseAccel: 10.1,
@@ -375,6 +412,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Supercar',
     group: 'super',
     price: 48000,
+    gearbox: 'PADDLES',
     archetype: 'supercar',
     baseTopSpeedKmh: 315,
     baseAccel: 11.2,
@@ -394,6 +432,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Electric Hyper-Sedan',
     group: 'super',
     price: 56000,
+    gearbox: 'AUTO',
     archetype: 'ev_hyper',
     baseTopSpeedKmh: 322,
     baseAccel: 12.6,
@@ -413,6 +452,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Track Special',
     group: 'super',
     price: 64000,
+    gearbox: 'PADDLES',
     archetype: 'gt3',
     baseTopSpeedKmh: 326,
     baseAccel: 11.7,
@@ -433,6 +473,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Hypercar',
     group: 'super',
     price: 85000,
+    gearbox: 'PADDLES',
     archetype: 'hypercar',
     baseTopSpeedKmh: 341,
     baseAccel: 12.2,
@@ -452,6 +493,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Hyper Prototype',
     group: 'super',
     price: 125000,
+    gearbox: 'PADDLES',
     archetype: 'prototype',
     baseTopSpeedKmh: 360,
     baseAccel: 13.0,
@@ -472,6 +514,7 @@ export const PLAYER_CARS: readonly CarDef[] = [
     category: 'Secret Heavy Rig',
     group: 'special',
     price: 0,
+    gearbox: 'AUTO',
     secretUnlock: 'crash_streak_3',
     unlockHint: 'Crash 3 times in a row to unlock',
     archetype: 'big_rig',
@@ -490,6 +533,12 @@ export const PLAYER_CARS: readonly CarDef[] = [
     desc: '15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes.'
   }
 ];
+
+/** Every car, each followed by its manual version if there is one. */
+export const PLAYER_CARS: readonly CarDef[] = MODELS.flatMap(({ manual, ...car }): CarDef[] => {
+  const own = { ...car, model: car.id };
+  return manual ? [own, { ...own, id: `${car.id}_manual`, name: `${car.name} Manual`, price: manual, gearbox: 'MANUAL', desc: `${car.desc} With a clutch and a six-speed stick.` }] : [own];
+});
 
 export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
   engine: {
@@ -518,7 +567,7 @@ export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
     label: 'Drivetrain & Gearbox',
     category: 'Powertrain',
     costs: [0, 600, 1500, 3100, 6200],
-    effectText: 'Faster shifts & 7/8-speed close ratios'
+    effectText: 'Faster shifts, and up to 8 gears if it is no manual'
   },
   brakes: {
     key: 'brakes',

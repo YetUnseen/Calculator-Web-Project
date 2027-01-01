@@ -37,6 +37,11 @@ double click brings the camera back. The map in the corner shows more of the roa
 The drive modes are Comfort, Normal, Sport, Track and Drift. They change the engine's pull, the gearbox, steering, springs,
 grip and how far the car may slide. Normal is the car as the garage describes it.
 
+The gearbox belongs to the car (`gearbox` in `src/data/cars.ts`). The five cheapest cars are manuals: hold the clutch (`Left Shift`) and
+shift with `E` and `Q`. The others shift by themselves, and those whose real car has paddles can be shifted with them (`M`). Five of them,
+whose real cars were sold with both, have a manual version beside them in the garage that costs a little less. It is a car of its own,
+with its own upgrades and paint.
+
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
 on, size and visibility, which buttons are shown, and Move the controls, which lets you drag every part elsewhere.
 

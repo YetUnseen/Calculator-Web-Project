@@ -48,4 +48,4 @@ export const VOICES: Record<string, Voice> = {
   celestia_turbo: voice('sixTurbo', 760, 7100, 1.04, 1.22, { crackle: 0.9 })
 };
 
-export const voiceOf = (id: CarDef['id']) => VOICES[id] ?? VOICES.starter_hatch;
+export const voiceOf = (id: CarDef['id']) => VOICES[id.replace('_manual', '')] ?? VOICES.starter_hatch;

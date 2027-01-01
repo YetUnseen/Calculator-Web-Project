@@ -48,10 +48,13 @@ async function unlock(page, state = 'driving', frame = page) {
   await inState(frame, state);
 }
 
-/** Runs the simulation ahead without waiting for it. */
+/** Runs the simulation ahead without waiting for it, shifting up when it is time. */
 const skip = (page, seconds, input = {}) => game(page, `(g, [seconds, input]) => {
   Object.assign(g.drive.input, input);
-  for (let i = 0; i < seconds * 60 && !g.drive.player.crashed; i++) g.drive.step(1 / 60);
+  for (let i = 0; i < seconds * 60 && !g.drive.player.crashed; i++) {
+    if (g.drive.player.shiftPrompt > 0) g.drive.player.shiftUp(true);
+    g.drive.step(1 / 60);
+  }
 }`, [seconds, input]);
 
 const crash = async (page) => {
@@ -239,6 +242,8 @@ check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes bac
       traffic.vehicles.length = 0;
       drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
       drive.input.throttle = player.speed < 22 ? 0.7 : 0;
+      // The first car is a manual
+      if (player.shiftPrompt > 0) player.shiftUp(true);
       drive.step(1 / 60);
       if (i % 30 === 0) g._redraw();
     }
@@ -501,7 +506,7 @@ check('lets the weather change, pays a goal, and takes a picture', async (page) 
   await page.goto(`${HOME}?debug`);
   await unlock(page);
   assert.equal(await game(page, 'g => g.economy.settings.weatherChanges'), true);
-  await game(page, 'g => { g.view.changeWeather(3, 0.5); g.economy.state.goals.passes.have = 24; g.drive._count("passes"); }');
+  await game(page, 'g => { g.view.changeWeather(3, 0.5); g.economy.state.goals.passes.have = 24; g.drive._emit("goal", g.economy.countGoal("passes")); }');
   await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.weather.name === 'Rain');
   assert.equal(await game(page, 'g => g.economy.state.goals.passes.paid'), 1);
   await page.keyboard.press('o');

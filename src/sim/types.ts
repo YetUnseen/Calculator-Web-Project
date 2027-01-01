@@ -1,6 +1,6 @@
 import type { ArchetypeId } from '../data/archetypes';
 import type { BusStop } from './busStops';
-import type { CarDef, EngineTone } from '../data/cars';
+import type { CarDef, EngineTone, Gearbox } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
 import type { City } from './route';
@@ -13,6 +13,7 @@ export type Signal = -1 | 0 | 1 | 2;
 /** Everything the simulation needs to know about a car, with its upgrades worked in. */
 export interface CarSpecs {
   carId: string;
+  gearbox: Gearbox;
   name: string;
   archetype: ArchetypeId;
   color: number;

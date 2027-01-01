@@ -2,6 +2,7 @@ import { Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Text
 import { clamp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
+import type { Gearbox } from '../data/cars';
 import type { Weather } from '../data/weather';
 import { isLite } from '../render/lite';
 import { ORDER, shared } from '../render/shared';
@@ -72,9 +73,9 @@ export class Cockpit {
   private sinceMap = 1;
   private wiperAngle = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>, gearbox?: Gearbox) {
     this.map = new MapScreen(carName);
-    const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype);
+    const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype, gearbox);
     const design: CabinDesign = seats === null ? own : { ...own, leather: seats, insert: seats };
     this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;
     this.cluster = new Cluster(false, design.cluster);

@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 import {
-  MAX_UPGRADE_LEVEL, PAINT_SWATCHES, PLAYER_CARS, UPGRADE_DEFS, type CarDef, type UpgradeKey
+  MAX_UPGRADE_LEVEL, PAINT_SWATCHES, PLAYER_CARS, UPGRADE_DEFS, type CarDef, type Gearbox, type UpgradeKey
 } from '../data/cars';
 import { cleanPlate, PLATE_LENGTH, STYLE_FIELDS, STYLE_GROUPS, styleRow, type StyleField } from '../data/styling';
 import { plateNumber } from '../vehicles/bodyPaint';
@@ -15,6 +15,8 @@ export const repairCost = (damage: number) => Math.max(20, Math.round(Math.round
 
 /** Which wheels the engine turns, as car makers write it. */
 const driveName = (rearDrive: number) => (rearDrive === 0 ? 'Front' : rearDrive === 1 ? 'Rear' : 'All four');
+
+const GEARBOXES: Record<Gearbox, string> = { MANUAL: 'Manual', PADDLES: 'Automatic, paddles', AUTO: 'Automatic' };
 
 /** What the choices do to the game. */
 export interface GarageActions {
@@ -158,7 +160,7 @@ export class Garage {
     }, [
       swatch,
       create('span', { className: 'car-name', text: car.name }),
-      create('span', { className: 'car-kind', text: car.category }),
+      create('span', { className: 'car-kind', text: `${car.category}, ${car.gearbox === 'MANUAL' ? 'manual' : 'automatic'}` }),
       create('span', { className: 'car-price', text: state })
     ]);
     row.addEventListener('click', () => {
@@ -194,7 +196,8 @@ export class Garage {
       row('Top speed', formatSpeed(specs.topSpeedKmh, metric), (of) => (of.topSpeedKmh - 120) / 335),
       row('0 to 100 km/h', `${specs.zeroTo100Sec.toFixed(1)} s`, (of) => (of.accelPower - 2.5) / 16.5),
       row('Grip in bad weather', `${Math.round(specs.weatherGripMult * 100)}%`, (of) => (of.weatherGripMult - 0.6) / 1.0),
-      create('div', {}, [create('dt', { text: 'Driven wheels' }), create('dd', { text: driveName(specs.chassis.rearDrive) })])
+      create('div', {}, [create('dt', { text: 'Driven wheels' }), create('dd', { text: driveName(specs.chassis.rearDrive) })]),
+      create('div', {}, [create('dt', { text: 'Gearbox' }), create('dd', { text: GEARBOXES[specs.gearbox] })])
     );
 
     const take = byId<HTMLButtonElement>('btn-garage-take');

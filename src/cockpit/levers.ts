@@ -16,7 +16,7 @@ const blunt = (u: number, from: number, power: number) => Math.sqrt(1 - clamp((u
 
 /** The gear lever. Gives how high its knob is over the place it turns around, or null where no hand is needed. */
 export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Spot, truck: boolean): number | null {
-  const { lever, lining } = design, old = lining > 0x909090 && design.seats === 'comfort';
+  const { lever, year = 2020 } = design, old = year < 1995;
   if (lever === 'stick') {
     const tall = truck ? 0.62 : old ? 0.235 : 0.165, foot = truck ? 0.14 : 0.066;
     // The gaiter in folds, and the stick with its knob
