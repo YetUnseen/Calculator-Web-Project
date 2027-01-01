@@ -2,13 +2,18 @@ import { BoxGeometry, Color, InstancedBufferAttribute, InstancedMesh, MeshDepthM
 import type { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { BuildingKind, type Building } from '../sim/d100';
+import { hash01 } from '../core/math';
 import {
-  BALCONY, BANDS, BLIND_SIDES, BOARD, CLOTH, FLATS, GLASS, PLAIN, PUBLIC_HOUSE, ROOM_WIDE, SHED, SHOP_WIDE, SHOPS_BELOW, STONE, storeys, STUCCO
+  BALCONY, BANDS, BLIND_SIDES, BOARD, CLOTH, ESTATE, FLATS, GLASS, NEW_FLATS, PLAIN, PUBLIC_HOUSE, RAW_SIDES, ROOM_WIDE, SHED, SHOP_WIDE, SHOPS_BELOW, STONE,
+  storeys, STUCCO
 } from './facade';
 import { thinInstances, type Level } from './detail';
+import type { District } from './districts';
 
-/** The colours that flats in Istanbul are painted in: mostly pale, now and then a strong one. */
-const HOUSES = [0xe4dccb, 0xe9e6dd, 0xcfcfca, 0xd9cbb3, 0xe3d9b6, 0xd8c6ba, 0xcba98f, 0xc6ccbe, 0xc2c9cd, 0xc3b098, 0xeceae4, 0xb5b3ad, 0xddd2c0, 0xb98a6c, 0xd6d6d2, 0xe0cfa6];
+/** Newer flats are white and grey, with something darker or the colour of wood beside it. */
+const FRESH = [0xe9e8e4, 0xe2e1dc, 0xd2d3d1, 0xb9bcbd, 0x8d9193, 0xcdbfa9, 0xe6dfd0, 0xa39a8c];
+const PANELS = [0x4b5054, 0x6b4d35, 0x85603f, 0x34383b, 0x9a9da0, 0x7c5a48];
+const ESTATES = [0xe6e1d4, 0xdcd8cf, 0xe3d3b4, 0xd3d6d6, 0xe8e6e0, 0xd9c6ae];
 const TILES = [0x8a4a34, 0x7a4030, 0x94563f, 0x6d4436, 0x86503c];
 const SHEETS = [0xb9bec1, 0xa3abb0, 0xc9c8c0, 0x8996a0, 0xaaa79c, 0x7f8f98, 0xc4bca8];
 const OFFICES = [0xb7b6b1, 0xc6c0b4, 0xd2cec4, 0xa2a4a4, 0xb3a894, 0x8f9396];
@@ -24,6 +29,9 @@ const depth = new MeshDepthMaterial();
 
 const color = new Color();
 const pick = <T>(list: readonly T[], at: number) => list[Math.min(list.length - 1, Math.floor(at * list.length))];
+
+/** A number from 0 to 1 that all buildings in the same square of 260 m share. */
+const groupOf = (x: number, z: number) => hash01(Math.floor(x / 260) * 3.17 + Math.floor(z / 260) * 7.79 + 0.5);
 
 /** Collects the boxes that houses are made of into one mesh. */
 export class Facades {
@@ -70,7 +78,7 @@ interface Side { turn: number; wide: number; out: number; seen: boolean }
 /** Builds the houses of one stretch of the city out of boxes. */
 export class Houses {
   /** @param small for what is only worth drawing nearby */
-  constructor(private readonly facades: Facades, private readonly props: Builder, private readonly small: Builder) {}
+  constructor(private readonly facades: Facades, private readonly props: Builder, private readonly small: Builder, private readonly district: District) {}
 
   /**
    * A building at a place on the ground.
@@ -83,7 +91,7 @@ export class Houses {
     if (kind === BuildingKind.WORKS && h < 24) this.works(at);
     else if (kind === BuildingKind.PUBLIC) this.publicHouse(at);
     else if (kind === BuildingKind.SHOP || (kind === BuildingKind.WORKS && h >= 24)) this.offices(at);
-    else if (h > 40) this.tallFlats(at);
+    else if (h > 40 || this.inEstate(building)) this.estate(at);
     else if (h < 7.5 && w * d < 130) this.cottage(at);
     else this.flats(at);
   }
@@ -113,11 +121,13 @@ export class Houses {
 
   /** Five to twelve floors of flats, with shops below them near the bigger streets. */
   private flats(at: Lot) {
-    const { building: { turn, w, d, h }, x, y, z, far, random, seed, busy } = at;
-    const paint = pick(HOUSES, random());
+    const { building: { turn, w, d, h }, x, y, z, far, random, seed, busy } = at, { district } = this;
+    const fresh = h > 11 && random() < district.fresh;
+    const paint = pick(fresh ? FRESH : district.paints, random());
     const shops = h > 8 && random() < (far < 90 ? 0.8 : 0.45);
     const { lower, count, high } = storeys(h, shops);
-    const traits = (shops ? SHOPS_BELOW : 0) + (random() < 0.5 ? BLIND_SIDES : 0);
+    const raw = !fresh && random() < district.raw, blind = raw || random() < 0.5;
+    const traits = (shops ? SHOPS_BELOW : 0) + (blind ? BLIND_SIDES : 0) + (fresh ? NEW_FLATS : 0) + (raw ? RAW_SIDES : 0);
     const close = far < 210, narrow = Math.min(w, d);
     // The floors above the shops often stand out over the pavement
     const over = shops && close && narrow > 9 && random() < 0.5 ? 1.1 : 0;
@@ -127,21 +137,41 @@ export class Houses {
     } else this.body(at, FLATS, paint, traits);
 
     if (close && count > 1) {
-      const pattern = random(), deep = 1.05 + random() * 0.45, twice = random() < 0.3, start = random() < 0.25 ? 1 : 0;
+      const pattern = random(), deep = (fresh ? 1.25 : 1.05) + random() * 0.45, start = random() < 0.25 ? 1 : 0;
+      const bays = !fresh && random() < district.bays, whole = !bays && random() < (fresh ? 0.3 : 0.2), twice = random() < (fresh ? 0.6 : 0.3);
+      // Some bays have a colour of their own
+      const own = random() < 0.35 ? pick(district.paints, random()) : paint;
       for (const side of at.sides) {
         const n = Math.max(1, Math.floor(side.wide / ROOM_WIDE + 0.5)), bay = side.wide / n;
-        if (!side.seen || n < 2 || (side !== at.sides[0] && side !== at.sides[2] && traits & BLIND_SIDES)) continue;
-        const span = twice && n > 3 ? 2 : 1;
+        if (!side.seen || n < 2 || (side !== at.sides[0] && side !== at.sides[2] && blind)) continue;
+        const span = whole ? n : twice && n > 3 ? 2 : 1;
         const first = Math.floor(pattern * Math.max(1, Math.ceil(n / 2) - span + 1));
         const columns = n - span - first > first + span - 1 ? [first, n - span - first] : [first];
         for (const column of columns) {
-          this.on(at, side, (column + span / 2) * bay - side.wide / 2, lower + start * high, bay * span - 0.12, (count - start) * high, deep, BALCONY, paint, seed + ((column % 4) + 0.2) / 4096, lower, high);
+          const along = (column + span / 2) * bay - side.wide / 2, up = lower + start * high, tall = (count - start) * high;
+          if (bays) this.on(at, side, along, up, bay * span - 0.1, tall + 0.5, deep, FLATS, own, seed, 9, 0);
+          else this.on(at, side, along, up, bay * span - 0.12, tall, deep, BALCONY, paint, seed + ((column % 4) + 0.2) / 4096, lower, fresh ? -high : high);
         }
       }
     }
+    if (fresh) {
+      // A panel of another colour from the ground up over the roof
+      const front = at.sides.find((side) => side.seen && side.wide > 9);
+      if (front) this.on(at, front, (random() - 0.5) * (front.wide - 4), lower, 1.5 + random() * 1.4, h - lower + 1.2, 0.22, PLAIN, pick(PANELS, random()), seed, lower, 0, 0, 0, 0);
+    }
     if (shops && far < 150) this.shopfronts(at, over, far < 95);
-    if (h < 34 && w * d < 620 && random() < 0.58) this.tiled(at, close);
+    if (blind && far < 130 && h > 15 && random() < district.posters) this.poster(at);
+    if (h < 34 && w * d < 620 && random() < district.tiles * (fresh ? 0.5 : 1)) this.tiled(at, close);
     else this.flatRoof(at, paint, far < 130);
+  }
+
+  /** A big poster on a side wall without windows. */
+  private poster(at: Lot) {
+    const { building: { h }, random } = at;
+    const side = [at.sides[1], at.sides[3]].find(({ seen, wide }) => seen && wide > 7);
+    if (!side) return;
+    const w = Math.min(side.wide - 1.6, 8 + random() * 5), tall = Math.min(h - 8, w * (0.75 + random() * 0.6));
+    this.on(at, side, 0, h - tall - 1.6 - random() * 1.5, w, tall, 0.18, BOARD, 0x77777a, random(), 20);
   }
 
   /** Boards of all sizes over the shops, and awnings. */
@@ -224,30 +254,52 @@ export class Houses {
   /** A small old house with a tiled roof. */
   private cottage(at: Lot) {
     const { random } = at;
-    this.body(at, STUCCO, pick(HOUSES, random()));
+    this.body(at, STUCCO, pick(this.district.paints, random()));
     this.tiled(at, at.far < 120);
   }
 
-  /** Tall blocks of flats, as in every newer part of the city. */
-  private tallFlats(at: Lot) {
-    const { building: { turn, w, d, h }, random, seed, far } = at;
-    const paint = pick([0xe2dfd6, 0xd6cfc2, 0xc9cbcb, 0xdcc9ac, 0xb9a893, 0xebe9e3], random());
-    const { lower, count, high } = storeys(h, false);
-    this.body(at, FLATS, paint);
-    if (far < 420) {
-      const pattern = random(), deep = 1.3 + random() * 0.5;
-      for (const side of at.sides) {
-        const n = Math.max(1, Math.floor(side.wide / ROOM_WIDE + 0.5)), bay = side.wide / n;
-        if (!side.seen || n < 3) continue;
-        for (const column of [Math.floor(pattern * n * 0.5), n - 1 - Math.floor(pattern * n * 0.5)]) {
-          this.on(at, side, (column + 0.5) * bay - side.wide / 2, lower + high, bay - 0.1, (count - 1) * high, deep, BALCONY, paint, seed + ((column % 4) + 0.2) / 4096, lower, high);
-        }
+  /** Towers stand in groups: whole squares of 260 m have them, or none. */
+  private inEstate({ x, z, w, d, h }: Building) {
+    const size = w * d;
+    return h > 13 && size > 190 && size < 1500 && Math.min(w, d) > 11 && Math.max(w, d) < Math.min(w, d) * 3.4 && groupOf(x, z) < this.district.estates;
+  }
+
+  /** A tower of a housing estate. Those of one group are alike: their plan, their colours, and nearly the number of floors. */
+  private estate(at: Lot) {
+    const { building: { x, z, turn, w, d }, random, busy, far } = at;
+    const group = groupOf(x, z) * 61.7, trait = (k: number) => hash01(group + k * 3.3), seed = Math.floor(trait(1) * 1024) / 1024;
+    const h = Math.max(at.building.h, 35.4 + (Math.floor(trait(2) * 8) + Math.floor(random() * 2.4)) * 2.9);
+    const wide = w >= d, a = wide ? w : d, b = wide ? d : w, facing = wide ? turn : turn + Math.PI / 2;
+    const paint = pick(ESTATES, trait(3)), panel = pick(PANELS, trait(4)), { lower, count, high } = storeys(h, false);
+    const c = Math.cos(facing), s = Math.sin(facing);
+    /** A part of the tower, in metres along its longer side and across it. */
+    const part = (along: number, up: number, size: number, tall: number, deep: number, kind: number, color: number, traits = 0, level: Level = 0) =>
+      this.facades.add(at.x + along * c, at.y + up, at.z - along * s, facing, size, tall, deep, kind, color, seed, busy, up, traits, 0, level);
+    const columns = (places: readonly number[], size: number, deep: number, inset: number, sort: 1 | -1) => {
+      if (far > 420) return;
+      for (const side of wide ? [at.sides[0], at.sides[2]] : [at.sides[1], at.sides[3]]) {
+        if (side.seen) places.forEach((along, k) => this.on(at, side, along, lower + high, size, (count - 1) * high, deep, BALCONY, paint, seed + ((k % 4) + 0.2) / 4096, lower, sort * high, 0, inset));
       }
+    };
+    const style = Math.floor(trait(5) * 3);
+    if (style === 0) {
+      // Two wings with the stairs between them
+      for (const way of [-1, 1]) part(way * a * 0.3, -BELOW, a * 0.4, h + BELOW, b, FLATS, paint, ESTATE);
+      part(0, -BELOW, a * 0.21, h + BELOW + 3.2, b * 0.72, FLATS, panel, BLIND_SIDES);
+      columns([-a * 0.3, a * 0.3], Math.min(a * 0.2, 4.4), 1.3, 0, 1);
+    } else if (style === 1) {
+      // Balconies of glass from end to end, a tall panel, and a frame over the roof
+      part(0, -BELOW, a, h + BELOW, b - 2.6, FLATS, paint, NEW_FLATS);
+      columns([-a * 0.27, a * 0.27], a * 0.4, 1.4, 1.3, -1);
+      part(0, 0, a * 0.1, h + 3.4, b - 0.6, PLAIN, panel);
+      part(0, h + 3, a * 0.94, 0.5, b - 1, PLAIN, paint);
+      part(0, h, a * 0.5, 3, b * 0.45, PLAIN, 0x8d9092);
+    } else {
+      part(0, -BELOW, a, h + BELOW, b, FLATS, paint, ESTATE + (trait(6) < 0.5 ? BLIND_SIDES : 0));
+      columns([-a / 2 + 2.3, a / 2 - 2.3], 4, 1.4, 0, trait(7) < 0.5 ? 1 : -1);
+      part(0, h, a * 0.44, 4.2, b * 0.55, PLAIN, panel);
+      part(0, h + 0.4, a + 0.6, 0.6, b + 0.6, PLAIN, panel);
     }
-    // A strip of another colour over the stairs, up to a crown
-    const strip = pick([0x8a8d8f, 0xa06a4e, 0x6d7f88, 0xc9c5ba], random());
-    this.onRoof(at, 0, h, 0, (x, y, z) => this.facades.add(x, y, z, turn, w * 0.42, 4.2, d * 0.5, PLAIN, strip, seed, 0, 60));
-    if (random() < 0.6) this.onRoof(at, 0, h, 0, (x, y, z) => this.facades.add(x, y, z, turn, w + 0.5, 0.5, d + 0.5, PLAIN, strip, seed, 0, 60));
   }
 
   /** Halls of sheet metal, with an office in front and light from above. */
