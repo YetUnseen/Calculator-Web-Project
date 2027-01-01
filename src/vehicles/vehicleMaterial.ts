@@ -255,8 +255,11 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
 
 export type BodyUniforms = ReturnType<typeof bodyUniforms>;
 
-/** Paint, glass, lamps and trim of a vehicle. Works for one car or for many at once. */
-export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' | 'lining' = 'shell') {
+/**
+ * Paint, glass, lamps and trim of a vehicle. Works for one car or for many at once.
+ * @param inset how many metres the lining lies below the paint
+ */
+export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' | 'lining' = 'shell', inset = 0) {
   const material = new MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.03, roughness: 0.4, metalness: 0 });
   if (kind === 'glass') {
     // Reflections stay at full strength, however clear the glass. The glow of what lies behind it is kept
@@ -272,10 +275,11 @@ export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' 
   const start = kind === 'shell' ? '' : kind === 'glass' ? '#define GLASS_ONLY\n' : '#define LINING\n';
   return lit(material, {
     key: `vehicle-${kind}`,
-    uniforms,
-    vertexPars: `attribute vec4 aSurface; attribute vec3 aColour, aPaint; attribute vec4 aState; attribute vec2 aExtra;
+    uniforms: kind === 'lining' ? { ...uniforms, uInset: { value: inset } } : uniforms,
+    vertexPars: `${kind === 'lining' ? 'uniform float uInset;' : ''} attribute vec4 aSurface; attribute vec3 aColour, aPaint; attribute vec4 aState; attribute vec2 aExtra;
       varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra; varying vec3 vN;`,
     vertex: /* glsl */`
+      ${kind === 'lining' ? 'transformed-=normal*uInset;' : ''}
       vP=position; vN=normal; vColour=aColour; vSurface=aSurface; vPaint=aPaint; vState=aState; vExtra=aExtra;
       { mat4 M=modelMatrix*instanceMatrix; vEye=((M*vec4(position,1.)).xyz-cameraPosition)*mat3(M); }`,
     fragmentPars: start + PARS,

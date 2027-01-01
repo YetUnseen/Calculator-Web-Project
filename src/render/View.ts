@@ -18,7 +18,7 @@ import { OtherCars } from '../vehicles/OtherCars';
 import { CarGlow, TrafficView } from '../vehicles/TrafficView';
 import { World } from '../world/World';
 import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
-import { Mirrors, type ScreenRect } from './Mirrors';
+import { LAYERS, Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
 import { Post } from './Post';
 import { Precipitation } from './Precipitation';
@@ -84,6 +84,17 @@ export class View {
     const renderer = this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
+    // What stands in for the vehicles in the shadow maps is only there while these are drawn
+    const { shadowMap } = renderer, { render } = shadowMap;
+    shadowMap.render = (...args) => {
+      const shadow = this.world?.sun.shadow;
+      if (!shadow || !shadowMap.autoUpdate) return render.apply(shadowMap, args);
+      shadow.drawing = true;
+      render.apply(shadowMap, args);
+      shadow.drawing = false;
+      this.fleet?.cast(0);
+      this.car?.cast(-1);
+    };
     renderer.toneMapping = NoToneMapping;
     renderer.outputColorSpace = SRGBColorSpace;
     this.quality = new Quality(qualityMode, guessTier(renderer.getContext() as WebGL2RenderingContext), isPhone());
@@ -104,6 +115,7 @@ export class View {
 
   /** The work of building the scene, in pieces, so a loading bar can move in between. */
   * build(): Generator<void> {
+    this.camera.layers.enable(LAYERS.straight);
     const { renderer, scene, quality } = this;
     const { tier } = quality;
     setLite(!!tier.lite);
@@ -118,6 +130,11 @@ export class View {
       this.fleet.get(type);
       yield;
     }
+    this.world.sun.shadow.onMap = (map) => {
+      // A bit further than the map itself, for shadows that fall into it and the corners of the picture
+      this.fleet.cast(this.world.sun.shadow.reach[map] * 1.35 + 15);
+      this.car?.cast(map);
+    };
     this.glow = new CarGlow(scene);
     this.otherCars = new OtherCars(scene, this.world, this.glow);
     this.rig = new CameraRig(this.camera, this.world);
@@ -159,8 +176,7 @@ export class View {
     this.mirrors.setPlain(!!tier.lite);
     this.particles.setPlain(!!tier.lite);
     this.showroom.setPlain(!!tier.lite);
-    this.fleet.simpleFrom = tier.lite ? 24 : 150;
-    this.fleet.simpleInMirrors = !!tier.lite;
+    this.fleet.simpleFrom = tier.lite ? [24, 0] : [150, 20];
   }
 
   private pixelRatio() {
@@ -441,11 +457,11 @@ export class View {
     const tier = this.quality.tier;
 
     const mirrored = (inside || this.mirrorRect !== null) && this.mirrors.isDue(tier.mirrorEvery);
+    world.carMatrix(strand, view.s, view.d, view.yawRel, car.ground);
     // Cars out of sight are left out, but for those that a mirror shows, or whose shadow may be seen
-    fleet.look(camera, this.snap ? Infinity : tier.shadowSize ? 30 : 1, mirrored);
+    fleet.look(camera, this.snap ? Infinity : tier.shadowSize ? 30 : 1, mirrored ? car.ground : null);
     fleet.begin();
     glow.begin();
-    world.carMatrix(strand, view.s, view.d, view.yawRel, car.ground);
     const { lights } = car;
     lights.brake = player.braking ? 1 : 0;
     const blink = drive.blinkOn ? 1 : 0;
