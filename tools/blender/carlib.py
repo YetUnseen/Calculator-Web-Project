@@ -514,6 +514,6 @@ def field_z(skin, x, y, end='front'):
     return f(np.array([x]), np.array([y]))[0]
 
 
-def roundel(car, at, axis, r=0.041):
-    """A round badge without anyone's mark on it."""
-    car.lathe([(0, .0035), (r * .62, .003), (r * .64, .0022)], 'satin', at, axis, 28, out=True); car.lathe([(r * .64, .003), (r * .9, .003)], 'gloss', at, axis, 28, out=True); car.lathe([(r * .9, .0032), (r * .95, .0045), (r, .003), (r, -.006)], 'chrome', at, axis, 28, out=True)
+def roundel(car, at, axis, r=0.041, only=''):
+    """A round badge without anyone's mark on it. `only`: ':left' or ':right' for a badge beside the middle."""
+    car.lathe([(0, .0035), (r * .62, .003), (r * .64, .0022)], 'satin' + only, at, axis, 28, out=True); car.lathe([(r * .64, .003), (r * .9, .003)], 'gloss' + only, at, axis, 28, out=True); car.lathe([(r * .9, .0032), (r * .95, .0045), (r, .003), (r, -.006)], 'chrome' + only, at, axis, 28, out=True)

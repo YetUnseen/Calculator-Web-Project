@@ -73,8 +73,9 @@ def flutes(car, material, z, x0, x1, y0, y1, pitch=.012, depth=.0022, across=Fal
 
 def lamp(car, at, r, axis=(0, 0, 1), core='projector', bezel='dark', depth=.05):
     """A round lamp: a bright ring in the front, a bowl, and the lens in its middle."""
-    car.lathe([(r * 1.06, .012), (r * 1.06, 0), (r, -.003), (r * .95, .002)], 'chrome', at, axis, 28); car.lathe([(r * .95, .002), (r * .8, depth * .55), (r * .52, depth)], bezel, at, axis, 28)
+    car.lathe([(r * .95, .002), (r, -.003), (r * 1.06, 0), (r * 1.06, .012)], 'chrome', at, axis, 28); car.lathe([(r * .52, depth), (r * .8, depth * .55), (r * .95, .002)], bezel, at, axis, 28)
     car.lathe([(0, depth * .35), (r * .28, depth * .4), (r * .47, depth * .62), (r * .52, depth)], core, at, axis, 24)
+    car.lathe([(r * 1.06, .012), (r * 1.06, depth)], bezel, at, axis, 28)
 
 
 def pipe(car, at, w, h=None, r=None, material='chrome', wall=.0035, depth=.14, axis=(0, 0, -1), dark='hole'):
