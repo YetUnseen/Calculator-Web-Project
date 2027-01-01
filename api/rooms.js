@@ -4668,8 +4668,7 @@ var ACTIONS = [
   { id: "rooms", group: "Cameras & Menus", label: "Online Rooms", key: "KeyI" },
   { id: "restart", group: "Cameras & Menus", label: "Restart Drive", key: "KeyR" },
   { id: "photo", group: "Cameras & Menus", label: "Photo Mode", key: "KeyO" },
-  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" },
-  { id: "calculator", group: "Cameras & Menus", label: "Back to Calculator", key: "Backquote" }
+  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" }
 ];
 var DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));
 
