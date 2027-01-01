@@ -84,19 +84,19 @@ export class Feedback implements DriveListener {
   cityEnter({ city, bonus }: DriveEvents['cityEnter']) {
     this.parts.audio.playCityChime(false);
     this.parts.toasts.message(`Welcome to ${city.name}, ${city.cashMult.toFixed(2)}x pay`, 3.2);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} arrival`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} arrival`);
   }
 
   cityComplete({ city, bonus }: DriveEvents['cityComplete']) {
     this.parts.audio.playCityChime(true);
     this.parts.toasts.message(`Leaving ${city.name}`, 3);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
   }
 
   placeReached({ name, bonus }: DriveEvents['placeReached']) {
     this.parts.audio.playCityChime(false);
     this.parts.toasts.message(name, 2.6);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
   }
 
   link({ city }: DriveEvents['link']) {

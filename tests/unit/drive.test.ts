@@ -7,6 +7,7 @@ import { HighwayEconomy } from '../../src/sim/economy';
 import { RoadFeatures } from '../../src/sim/roadFeatures';
 import { CityRouteController } from '../../src/sim/route';
 import { WEATHER_PRESETS } from '../../src/data/weather';
+import type { PlayerEvent } from '../../src/sim/types';
 import { STEP } from './helpers';
 
 function makeDrive(listener?: DriveListener, carId?: string) {
@@ -80,6 +81,30 @@ test('driving earns money, and a stop or the shoulder does not', () => {
     drive.step(STEP);
   }
   assert.equal(state.bank, before);
+});
+
+test('nothing pays with a wheel on the shoulder, on either side, and no pass does just after', () => {
+  const passes = (place: (t: number) => number, seconds: number) => {
+    const drive = makeDrive(), { economy, player } = drive;
+    drive.traffic.vehicles.length = 0;
+    drive.trafficLevel = -1;
+    for (let i = 0; i < seconds * 60; i++) {
+      const b = player._resolveBounds(player.s), at = place(i / 60), half = player.width / 2;
+      // From -1 to 1 across the lanes, and as many metres over the line as it is more than that
+      player.d = at < -1 ? b.shoulderLeftD + half + at + 1 : at > 1 ? b.shoulderRightD - half + at - 1 : at * 5;
+      player.speed = 30;
+      player.yawRel = 0;
+      drive.step(STEP);
+      if (i % 60 === 30) drive._handlePlayerEvent({ type: 'clean_pass', relSpeedKmh: 50, isClose: true, slipstream: true } as PlayerEvent, 1);
+      if (i % 60 === 45) drive._handlePlayerEvent({ type: 'thread_needle' }, 1);
+    }
+    return { earned: economy.sessionEarned, passes: economy.cleanPasses, km: economy.state.totalDistanceKm };
+  };
+  for (const over of [-3, -2, -1.5, 1.5, 2, 3]) assert.deepEqual(passes(() => over, 60), { earned: 0, passes: 0, km: passes(() => over, 60).km }, `${over}`);
+  // Two seconds in a lane, two on the shoulder: the lane pays for its metres, but no pass does
+  const dipping = passes((t) => (Math.floor(t / 2) % 2 ? -3 : -0.9), 60), lane = passes(() => -0.9, 60);
+  assert.equal(dipping.passes, 0);
+  assert.ok(lane.passes > 90 && dipping.earned < lane.earned / 3, `${dipping.earned} and ${lane.earned}`);
 });
 
 test('the headlight flash is instant, every quick tap shows, and traffic notices', () => {

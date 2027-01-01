@@ -64,6 +64,8 @@ export class HighwayPlayer {
   distanceMeters: number;
   shoulderTime: number;
   onShoulder: boolean;
+  /** How far the side of the car reaches over the line of the shoulder, in metres; below 0 it stays inside. */
+  overLine: number;
   braking: boolean;
   /** Where the handbrake lever is, 0 down to 1 pulled up. */
   handbrake: number;
@@ -370,6 +372,7 @@ export class HighwayPlayer {
     this.braking = false;
     this.handbrake = 0;
     this.onShoulder = false;
+    this.overLine = -1;
     this.shoulderTime = 0;
 
     this.distanceMeters = 0;
@@ -902,7 +905,9 @@ export class HighwayPlayer {
 
     const postBounds = this._resolveBounds(this.s);
     this.bankAngle = postBounds.bankAngle;
-    this.onShoulder = this.d < postBounds.shoulderLeftD || this.d > postBounds.shoulderRightD;
+    const over = Math.max(postBounds.shoulderLeftD - this.d, this.d - postBounds.shoulderRightD);
+    this.onShoulder = over > 0;
+    this.overLine = over + this.width / 2;
     this.shoulderTime = this.onShoulder && absV > 3 ? this.shoulderTime + dt : 0;
     this._rideTheRoad(dt, prevS, absV);
     this._tiltBody(dt);

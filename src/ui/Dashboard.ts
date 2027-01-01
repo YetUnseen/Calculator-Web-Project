@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import { DRIVE_MODE_TUNING, type DriveMode } from '../data/driveModes';
 import type { Drive, WiperMode } from '../sim/Drive';
 import type { AssistMode } from '../sim/SpeedAssist';
+import { OVER_LINE } from '../sim/pay';
 import type { HighwayEconomy } from '../sim/economy';
 import type { BeamMode, TransmissionMode, UpcomingExit } from '../sim/types';
 import { formatMoney, speedDialMax, speedUnit, toDisplaySpeed } from './format';
@@ -121,7 +122,7 @@ export class Dashboard {
     this.radarSpeeding = radar.nearby && this.speeding;
     this.radarDistance = Math.max(0, Math.round(radar.distToRadar));
     this.fineText = drive.lastFine > 0 ? `-${formatMoney(drive.lastFine)}` : '';
-    this.onShoulder = player.onShoulder && !player.crashed;
+    this.onShoulder = player.overLine >= OVER_LINE && !player.crashed;
 
     this.assistMode = player.crashed ? 'off' : assist.mode;
     this.assistText = this.assistMode === 'off' ? ''

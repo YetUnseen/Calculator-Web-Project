@@ -15,7 +15,7 @@ import type {
   BeamMode, BlindSpot, CollisionEvent, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
-import { TrafficPay } from './pay';
+import { BACK_IN_LANE_SECONDS, OVER_LINE, TrafficPay } from './pay';
 import { HighwayPlayer } from './player';
 import { HighwayTraffic } from './traffic';
 import { SpeedAssist, type AssistReason } from './SpeedAssist';
@@ -97,6 +97,12 @@ export class Drive {
   _driven = 0;
   readonly pay = new TrafficPay();
   _cleanKm = 0;
+  /** Metres driven in a lane in this drive, and since the last place, beside all metres since then. */
+  _paidMeters = 0;
+  _inLane = 0;
+  _ownWay = 0;
+  /** Seconds since the car was last over the line of the shoulder. */
+  _laneTime = 0;
   _onBridge = false;
   /** Where the player came onto the toll road, in metres of the survey. */
   _tollFrom: number | null = null;
@@ -197,6 +203,9 @@ export class Drive {
     this._tollFrom = null;
     this._driven = 0;
     this._cleanKm = 0;
+    this._paidMeters = 0;
+    this._laneTime = 0;
+    this._inLane = this._ownWay = 0;
     this.pay.reset();
     this._onBridge = false;
     this._flowSeed = this.traffic.rng();
@@ -402,9 +411,16 @@ export class Drive {
 
     const meters = player.distanceMeters - startMeters;
     if (meters > 0) {
-      economy.awardDistance(meters, player.speedKmh, player.onShoulder, payMult, pay.forTime(meters, player.speedKmh) * place);
-      this._driven += meters;
-      if (this._driven >= GOAL_METRES) this._countDriven();
+      const inLane = player.overLine < OVER_LINE;
+      this._laneTime = inLane ? this._laneTime + dt : 0;
+      economy.awardDistance(meters, player.speedKmh, !inLane, payMult, pay.forTime(meters, player.speedKmh) * place);
+      this._ownWay += meters;
+      if (inLane) {
+        this._inLane += meters;
+        this._driven += meters;
+        this._paidMeters += meters;
+      }
+      if (this._driven >= GOAL_METRES && this.paid) this._countDriven();
     }
 
     if (!player.crashed) this._followRoute();
@@ -428,7 +444,20 @@ export class Drive {
     }
   }
 
+  /** Nothing pays on the shoulder, and no pass does until the car has been back in a lane for a while. */
+  get paid() {
+    return this._laneTime >= BACK_IN_LANE_SECONDS;
+  }
+
+  /** What a place pays: as much of it as was driven in a lane since the last one. */
+  _shareOfWay() {
+    const share = this._ownWay > 0 ? this._inLane / this._ownWay : 1;
+    this._inLane = this._ownWay = 0;
+    return share * this.pay.share;
+  }
+
   _count(id: GoalId, amount?: number) {
+    if (!this.paid) return;
     const done = this.economy.countGoal(id, amount);
     if (done) this._emit('goal', done);
   }
@@ -438,7 +467,7 @@ export class Drive {
     const { player, weather } = this, km = this._driven / 1000;
     this._driven = 0;
     this._cleanKm += km;
-    if (player.distanceMeters >= DAILY_METRES) {
+    if (this._paidMeters >= DAILY_METRES) {
       const daily = this.economy.claimDay(dayOf(new Date()));
       if (daily) this._emit('daily', daily);
     }
@@ -456,8 +485,7 @@ export class Drive {
     const { economy } = this;
     switch (event.type) {
       case 'clean_pass': {
-        // The shoulder pays nothing, and neither does whom one passes from there
-        if (this.player.onShoulder) break;
+        if (!this.paid) break;
         payMult *= this.pay.takePass();
         let earned = economy.awardCleanPass(event.relSpeedKmh, event.isClose, payMult);
         if (event.slipstream) earned += economy.awardSlipstreamBonus(payMult);
@@ -473,7 +501,7 @@ export class Drive {
         break;
       }
       case 'thread_needle':
-        if (this.player.onShoulder) break;
+        if (!this.paid) break;
         this._emit('threadNeedle', { earned: economy.awardThreadNeedle(payMult * this.pay.takePass()) });
         this._count('thread');
         break;
@@ -548,7 +576,7 @@ export class Drive {
       const place = map.places[this._nextPlace];
       if (place && player.s >= place.s) {
         this._nextPlace++;
-        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace(this.pay.share) });
+        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace(this._shareOfWay()) });
         this._count('places');
       }
       const turn = map.turnAt(player.s);
@@ -567,8 +595,8 @@ export class Drive {
         this._emit('link', { city });
         if (map?.raw.motorway && city.id === 'akyazi') this._count('loop');
       }
-      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival(this.pay.share) });
-      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete(this.pay.share) });
+      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival(this._shareOfWay()) });
+      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete(this._shareOfWay()) });
     }
   }
 

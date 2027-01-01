@@ -6,13 +6,15 @@ import type { Npc } from './types';
  * Nothing in the game mentions it.
  */
 
+/** What everything below is multiplied by. */
+const PAY = 1.1;
 /** For so many cars on each kilometre of road: the share of the usual pay, and what an hour of getting through them adds. */
 const WORTH: readonly (readonly [carsPerKm: number, share: number, hourly: number])[] = [
   // A road set to empty has about 5, a light one 17, a normal one 32, a heavy one 95, and rush hour 280
-  [0, 0.4, 0],
-  [5, 0.45, 0],
-  [19, 0.72, 0],
-  [30, 1, 0],
+  [0, 0.45, 0],
+  [5, 0.5, 0],
+  [17, 0.78, 0],
+  [29, 1, 0],
   [100, 1.8, 0],
   [180, 2, 62000],
   [280, 2.2, 125000],
@@ -25,6 +27,10 @@ const BEHIND = 60, AHEAD = 200;
 const FREE_LANE_CARS = 5;
 /** How quickly the pay follows the traffic, in seconds. */
 const SETTLE_SECONDS = 15, COUNT_SECONDS = 0.5;
+/** How far over the line a car may reach and still count as in its lane, in metres. Further over, nothing pays. */
+export const OVER_LINE = 0.3;
+/** How long it must have been in a lane before passing somebody pays. */
+export const BACK_IN_LANE_SECONDS = 4;
 /** Passes that pay in full at once, and how long it takes until the next one does. More than that share what there is. */
 const PASSES = 6, PASS_SECONDS = 8;
 /** Below this the hourly part shrinks with the speed, so nobody earns it standing. */
@@ -34,7 +40,7 @@ export function worthOf(carsPerKm: number) {
   let k = 1;
   while (k < WORTH.length - 1 && WORTH[k][0] < carsPerKm) k++;
   const a = WORTH[k - 1], b = WORTH[k], t = clamp((carsPerKm - a[0]) / (b[0] - a[0]), 0, 1);
-  return { share: lerp(a[1], b[1], t), hourly: lerp(a[2], b[2], t) };
+  return { share: PAY * lerp(a[1], b[1], t), hourly: PAY * lerp(a[2], b[2], t) };
 }
 
 interface Around { vehicles: readonly Pick<Npc, 's'>[]; freeLane: number }
