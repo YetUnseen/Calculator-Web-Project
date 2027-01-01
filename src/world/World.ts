@@ -209,7 +209,10 @@ export class World {
       if (budget === 1) return wanted.length + this.waiting.length + 1;
     }
     // Houses that were begun come first, a part at a time
-    for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) this.unfinished.shift();
+    for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) {
+      const done = this.unfinished.shift()!;
+      this.forest.plant(done, done.trees);
+    }
     if (this.unfinished.length && budget === 1) return wanted.length + 1;
     for (const { key, strand, from, to } of wanted.slice(0, budget)) {
       const chunk = new RoadChunk(strand, from, to, this.materials);

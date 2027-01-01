@@ -457,7 +457,9 @@ export class Forest {
       for (const { x, y, z, name, size } of list) {
         const options = this.byName.get(name)!;
         const pick = Math.abs(Math.floor(x * 7.3 + z * 3.1));
-        put(x, y, z, size, pick % 6.28, options[pick % options.length], 1, 1, 1);
+        if ((pick % 101) / 101 > this.tier.trees + 0.2) continue;
+        const shade = 0.84 + ((pick % 37) / 37) * 0.32, warm = ((pick % 23) / 23 - 0.5) * 0.14;
+        put(x, y, z, size, pick % 6.28, options[pick % options.length], shade * (1 + warm), shade, shade * (1 - warm));
       }
     }
     near.forEach((mesh, i) => {
