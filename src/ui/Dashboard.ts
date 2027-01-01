@@ -42,6 +42,9 @@ export class Dashboard {
   boost: number;
   clutchPressed: boolean;
   handbrakeOn: boolean;
+  engine: 'OFF' | 'STARTING' | 'ON';
+  /** The lamps for battery, oil and engine: lit with the key, and out a moment after the engine has started. */
+  checkLit: boolean;
   shiftPrompt: number;
   gear: string;
   redline: boolean;
@@ -90,6 +93,8 @@ export class Dashboard {
     this.shiftPrompt = player.shiftPrompt;
     this.clutchPressed = player.clutchPressed;
     this.handbrakeOn = player.handbrake > 0.1;
+    this.engine = player.ignition;
+    this.checkLit = player.ignition !== 'ON' || player.engineOnFor < 1.1;
     this.boost = clamp(player.turboBoost, 0, 1);
     this.slipstream = player.slipstream;
     this.leftLit = blinkOn && (signal === -1 || signal === 2);

@@ -29,6 +29,16 @@ export class Feedback implements DriveListener {
 
   constructor(private readonly parts: FeedbackParts) {}
 
+  key({ turn }: DriveEvents['key']) {
+    const { audio, toasts } = this.parts;
+    if (turn === 'stops') toasts.message('Engine off', 1.2);
+    else if (turn === 'moving') toasts.message('Stop first to switch the engine off', 1.6);
+    else if (turn === 'brake' || turn === 'clutch') {
+      audio.playSwitch(false);
+      toasts.message(turn === 'brake' ? 'Hold the brake while you start the engine' : 'Press the clutch while you start the engine, or shift to neutral', 2);
+    }
+  }
+
   shift({ mode, dir }: DriveEvents['shift']) {
     this.parts.audio.playShift(mode, dir);
   }

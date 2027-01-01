@@ -12,7 +12,7 @@ import type { HighwayEconomy } from './economy';
 import type { RoadFeatures } from './roadFeatures';
 import type { City, CityRouteController } from './route';
 import type {
-  BeamMode, BlindSpot, CollisionEvent, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
+  BeamMode, BlindSpot, CollisionEvent, DriverSignals, KeyTurn, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
 import { BACK_IN_LANE_SECONDS, OVER_LINE, TrafficPay } from './pay';
@@ -46,6 +46,8 @@ export type WiperMode = (typeof WIPER_MODES)[number];
 /** What a drive reports, and what comes with it. */
 export interface DriveEvents {
   assist: { reason: AssistReason; assist: SpeedAssist };
+  /** The driver turned the key. */
+  key: { turn: KeyTurn };
   blinker: { on: boolean };
   headlights: { long: boolean; isNight: boolean };
   pass: { earned: number; slipstream: boolean; isClose: boolean; intensity: number };
@@ -264,6 +266,8 @@ export class Drive {
   /** Puts the player in the car that is now active, in good condition. */
   changeCar() {
     this.player.damage = 0;
+    // Someone who stands has got out of the other car and into this one
+    if (this.player.speedKmh < 4) this.player.stall();
     this.fitCar();
     const { player, traffic } = this;
     // The new car may be larger. Take away anything it would now overlap
@@ -294,6 +298,11 @@ export class Drive {
     this._flashTime = 0;
     this._flashGap = 0;
     this._flashNoticed = 0;
+  }
+
+  /** Starts the engine, or stops it. */
+  turnKey() {
+    this._emit('key', { turn: this.player.turnKey(this.input.brake, this.input.clutch) });
   }
 
   /** Returns false when the gearbox shifts by itself. */

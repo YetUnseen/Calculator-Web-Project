@@ -124,6 +124,8 @@ export class Game {
   /** The car on the road is not the one the player chose in the garage yet. */
   private carIsOld = false;
   private usesTouch = false;
+  /** Whether the last thing pressed was on a gamepad. */
+  private usesPad = false;
   private editsTouch = false;
   private keySteer = 0;
   private touchSteer = 0;
@@ -139,7 +141,7 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
+  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '' };
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
 
   /**
@@ -206,6 +208,7 @@ export class Game {
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
+    this.drive.player.stall();
     this.drive.trafficLevel = economy.settings.traffic;
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
@@ -526,6 +529,7 @@ export class Game {
     view.draw(dt, this.alpha, dashboard, this.drawOptions);
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
+    this.hudOptions.tip = this.nextStep();
     this.hud.update(dt, dashboard, this.hudOptions);
     this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
     if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
@@ -857,13 +861,24 @@ export class Game {
       turn: (dx, dy) => view.showroom.turn(dx, dy)
     });
 
-    const handlers = { press: (id: string) => this.press(id), release: (id: string) => this.release(id) };
+    const handlers = {
+      press: (id: string) => {
+        this.usesPad = false;
+        return this.press(id);
+      },
+      release: (id: string) => this.release(id)
+    };
     this.keyboard = new Keyboard(economy.settings.bindings, handlers);
     this.gamepad = new Gamepad({
       inMenu: () => this.state !== 'driving',
       drive: (steer, throttle, brake) => this.readPad(steer, throttle, brake),
       look: (direction) => view.rig.point(direction),
-      press: (id) => this.press(id),
+      press: (id) => {
+        this.usesPad = true;
+        // This button turns the key while the engine is off, and with the handbrake pulled in a car that stands
+        const { player, input } = this.drive, key = player.ignition !== 'ON' || (input.handbrake && player.speedKmh < 4);
+        this.press(id === 'camera' && key ? 'ignition' : id);
+      },
       release: (id) => this.release(id),
       menu: (id) => this.pressMenu(id)
     });
@@ -1065,6 +1080,7 @@ export class Game {
     this.padSteer = steer;
     this.padThrottle = throttle;
     this.padBrake = brake;
+    if (throttle || brake) this.usesPad = true;
     this.updateSteer();
     this.updatePedals();
   }
@@ -1181,6 +1197,11 @@ export class Game {
       case 'clutch':
         input.clutch = true;
         break;
+      case 'ignition':
+        // Enter still presses a button that was reached with the keyboard
+        if (document.activeElement?.matches('.drawer :focus-visible, .radio :focus-visible')) return false;
+        drive.turnKey();
+        break;
       case 'handbrake':
         input.handbrake = true;
         break;
@@ -1273,6 +1294,24 @@ export class Game {
         break;
       default:
     }
+  }
+
+  /** Words for what has to be done now: starting the engine, and shifting for those who have not done that much. */
+  private nextStep() {
+    const { economy } = this, { player } = this.drive, { bindings } = economy.settings;
+    const manual = player.transmissionMode === 'MANUAL';
+    const name = (id: string, touch: string, pad: string) => (this.usesTouch ? touch : this.usesPad ? pad : keyName(bindings[id]));
+    const named = (word: string, id: string, pad: string) => (this.usesTouch ? word : `${name(id, '', pad)} (${word.toLowerCase()})`);
+    if (player.crashed) return '';
+    if (player.ignition === 'OFF') {
+      const start = this.usesTouch ? 'Start' : `${name('ignition', '', 'Y')} to start the engine`;
+      if (manual && player.gear === 0) return `Press ${start}`;
+      return `Hold ${manual ? named('Clutch', 'clutch', 'A') : named('Brake', 'brake', 'LT')} and press ${start}`;
+    }
+    if (manual && player.ignition === 'ON' && player.shiftPrompt > 0 && economy.state.goals.manual.have < 2) {
+      return `Hold ${named('Clutch', 'clutch', 'A')} and press ${name('shiftUp', 'Gear +', 'RB')} for the next gear`;
+    }
+    return '';
   }
 
   private steerByKeys() {

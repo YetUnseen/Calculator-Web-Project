@@ -138,9 +138,33 @@ export class Cluster extends Screen {
     this.text('P', x, y + 6.5, 18, RED);
   }
 
+  /** Battery, oil and engine, as they light up with the key: below the dials, where the rim of the wheel does not hide them. */
+  private checks() {
+    const { g } = this;
+    const shape = (x: number, color: string, points: number[][]) => {
+      g.strokeStyle = g.fillStyle = color;
+      g.beginPath();
+      for (const [i, [px, py]] of points.entries()) {
+        if (i) g.lineTo(x + px, 388 + py);
+        else g.moveTo(x + px, 388 + py);
+      }
+      g.closePath();
+      g.stroke();
+    };
+    g.lineWidth = 4;
+    g.lineJoin = 'round';
+    shape(430, RED, [[-22, -11], [22, -11], [22, 15], [-22, 15]]);
+    for (const x of [-16, 7]) g.fillRect(430 + x, 388 - 19, 9, 8);
+    this.text('−  +', 430, 397, 21, RED);
+    shape(512, RED, [[-26, -6], [-6, -6], [6, 1], [24, -10], [4, 15], [-26, 15]]);
+    g.fillRect(512 - 18, 388 - 15, 4, 8);
+    shape(594, AMBER, [[-22, -6], [-13, -6], [-7, -14], [11, -14], [16, -6], [22, -6], [22, 12], [14, 17], [-13, 17], [-22, 8]]);
+  }
+
   private signals(dash: Dashboard) {
     const { g } = this;
     if (dash.handbrakeOn) this.parked(338, 42);
+    if (dash.checkLit) this.checks();
     this.arrow(396, 42, -1, dash.leftLit);
     this.arrow(628, 42, 1, dash.rightLit);
     if (dash.beamMode !== 'off') this.beam(462, 42, dash.beamMode === 'long' ? 0 : 7, dash.beamMode === 'long' ? BLUE : GREEN);
@@ -240,7 +264,7 @@ export class Cluster extends Screen {
   }
 
   private note(dash: Dashboard, y: number) {
-    const text = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveMode !== 'NORMAL' ? dash.driveModeName : dash.transmission === 'AUTO' ? 'Automatic' : dash.transmission === 'SEMI' ? 'Paddles' : 'Manual';
+    const text = dash.engine !== 'ON' ? (dash.engine === 'OFF' ? 'Engine off' : 'Starting') : dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveMode !== 'NORMAL' ? dash.driveModeName : dash.transmission === 'AUTO' ? 'Automatic' : dash.transmission === 'SEMI' ? 'Paddles' : 'Manual';
     this.text(text, 512, y, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
   }
 
@@ -269,7 +293,7 @@ export class Cluster extends Screen {
     this.text(String(dash.speed), 512, 306, 176, dash.radarSpeeding ? '#ffb3ab' : WHITE, 'center', 700);
     this.text(dash.unit.toLowerCase(), 512, 346, 32, GREY);
     this.text(dash.gear, 236, 316, 112, dash.redline ? RED : WHITE, 'center', 700);
-    const note = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveModeName;
+    const note = dash.engine !== 'ON' ? (dash.engine === 'OFF' ? 'Engine off' : 'Starting') : dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveModeName;
     this.text(note, 236, 350, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
     this.text(dash.bankText, 890, 306, 42, WHITE, 'right');
     this.text(dash.distanceText, 890, 344, 32, GREY, 'right');

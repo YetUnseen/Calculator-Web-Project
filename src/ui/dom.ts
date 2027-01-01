@@ -14,8 +14,8 @@ export class Live {
   _text: string | null;
   element: HTMLElement;
 
-  constructor(id: string) {
-    this.element = byId(id);
+  constructor(at: string | HTMLElement) {
+    this.element = typeof at === 'string' ? byId(at) : at;
     this._text = null;
     this._classes = {};
     this._styles = {};

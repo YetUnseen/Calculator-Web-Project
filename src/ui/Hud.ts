@@ -14,6 +14,8 @@ export interface HudOptions {
   mirror: boolean;
   /** The words on the setup button. */
   status: string;
+  /** What the driver has to do now, such as starting the engine, or nothing. */
+  tip: string;
 }
 
 const live = (id: string) => new Live(id);
@@ -43,7 +45,12 @@ export class Hud {
   private readonly low = live('sig-lowbeam');
   private readonly high = live('sig-highbeam');
   private readonly horn = live('sig-horn');
+  private readonly page = new Live(document.documentElement);
+  private readonly starts = [...document.querySelectorAll<HTMLElement>('.touch-start')].map((button) => new Live(button));
   private readonly parked = live('sig-handbrake');
+  private readonly checks = ['sig-battery', 'sig-oil', 'sig-engine'].map(live);
+  private readonly tip = live('hud-tip');
+  private readonly tipText = live('hud-tip-text');
   private readonly clutch = live('hud-clutch-pill');
   private readonly limit = live('hud-limit');
   private readonly limitNumber = live('hud-limit-num');
@@ -86,7 +93,7 @@ export class Hud {
     this.flashLeft = FLASH_SECONDS;
   }
 
-  update(dt: number, dash: Dashboard, { inside, mirror, status }: HudOptions) {
+  update(dt: number, dash: Dashboard, { inside, mirror, status, tip }: HudOptions) {
     if (this.flashLeft > 0) {
       this.flashLeft -= dt;
       if (this.flashLeft <= 0) this.flash.toggle('active', false);
@@ -94,6 +101,8 @@ export class Hud {
     this.bank.text(dash.bankText);
     this.status.text(status);
     this.mirror.show(mirror);
+    this.tip.show(tip !== '');
+    if (tip) this.tipText.text(tip);
     this.updateGuide(dash);
 
     this.mode.text(dash.driveModeName);
@@ -103,6 +112,9 @@ export class Hud {
     this.touchRight.toggle('on', dash.rightLit);
     this.touchLights.toggle('on', dash.beamMode === 'long');
     this.touchHandbrake.toggle('on', dash.handbrakeOn);
+    // Once the car is parked there is a button to switch off
+    this.page.toggle('key-shown', dash.engine !== 'ON' || (dash.handbrakeOn && dash.speed < 3));
+    for (const button of this.starts) button.text(dash.engine === 'ON' ? 'Stop' : 'Start');
 
     // In the car it shows between the dials
     this.assistBar.show(dash.assistText !== '' && !(inside && !document.documentElement.classList.contains('touch')));
@@ -136,6 +148,7 @@ export class Hud {
     this.horn.show(dash.hornOn);
     this.parked.toggle('on', dash.handbrakeOn);
     this.parked.show(dash.handbrakeOn);
+    for (const lamp of this.checks) lamp.show(dash.checkLit);
     this.clutch.show(dash.transmission === 'MANUAL');
     this.clutch.toggle('on', dash.clutchPressed);
 
@@ -159,7 +172,7 @@ export class Hud {
       this.unit.text(dash.unit);
       this.gear.text(dash.gear);
       this.gear.toggle('redline', dash.redline);
-      this.shift.text(dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : '');
+      this.shift.text(dash.engine !== 'ON' ? 'Off' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : '');
       this.revBar.style('transform', `scaleX(${clamp(dash.rpmNorm, 0.02, 1).toFixed(3)})`);
       this.revs.toggle('high', dash.rpmNorm > 0.72);
       this.revs.toggle('redline', dash.redline);

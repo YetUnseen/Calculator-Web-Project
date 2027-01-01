@@ -20,6 +20,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'brake', group: 'Driving & Shifting', label: 'Brake / Reverse', key: 'KeyS', alternates: ['ArrowDown'], held: true },
   { id: 'left', group: 'Driving & Shifting', label: 'Steer Left', key: 'KeyA', alternates: ['ArrowLeft'], held: true },
   { id: 'right', group: 'Driving & Shifting', label: 'Steer Right', key: 'KeyD', alternates: ['ArrowRight'], held: true },
+  { id: 'ignition', group: 'Driving & Shifting', label: 'Start / Stop the Engine', key: 'Enter' },
   { id: 'handbrake', group: 'Driving & Shifting', label: 'Handbrake', key: 'Space', held: true },
   { id: 'shiftUp', group: 'Driving & Shifting', label: 'Shift Up', key: 'KeyE' },
   { id: 'shiftDown', group: 'Driving & Shifting', label: 'Shift Down', key: 'KeyQ' },

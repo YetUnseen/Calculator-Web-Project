@@ -29,6 +29,9 @@ The first kilometre of each day pays a bonus that grows with every day in a row 
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
 
+The engine has to be started: `Enter` with the brake held, or in a manual with the clutch down or in neutral (`Y` on a gamepad, Start on
+a touch screen). The same key switches it off again in a car that stands. A crash stops it, and so does getting into another car.
+
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
 the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with
 the mouse or a finger turns the camera round the car, or looks around inside it; the right stick does the same, and a

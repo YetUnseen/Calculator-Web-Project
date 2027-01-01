@@ -150,7 +150,8 @@ export class GameAudio {
   _shots: Partial<Record<ShotKind, AudioBuffer[]>>;
   _squeal: AudioParam | null;
   _rainfall: AudioParam | null;
-  _started: boolean;
+  /** What the engine did when it was last heard. */
+  _engine: HighwayPlayer['ignition'];
   _suspendTimer: number;
   _sinceUpdate: number;
   _elapsed: number;
@@ -170,7 +171,7 @@ export class GameAudio {
     this._shots = {};
     this._squeal = null;
     this._rainfall = null;
-    this._started = false;
+    this._engine = 'OFF';
     this._running = false;
     this._hornOn = false;
     this._lastPlayed = new Map();
@@ -189,7 +190,6 @@ export class GameAudio {
       this._effects = this._gain(1, this._master);
     }
     this._applyVolume(0.04);
-    if (!this._started && this._voice) this._turnKey();
   }
 
   /** Fades out, then puts the audio hardware to sleep. */
@@ -393,17 +393,17 @@ export class GameAudio {
     if (this._wanted !== carId || this._voice) return;
     this._shots[start] = takes;
     this._voice = new EngineVoice(this.ctx, loops, spec, [this._master, this._echo]);
-    this._started = false;
-    if (this._running) this._turnKey();
+    if (this._engine === 'ON') this._voice.fade(1, 0.5);
   }
 
-  /** The starter turns, and the engine catches. */
-  _turnKey() {
-    if (!this._voice) return;
-    this._started = true;
-    const diesel = !!this._voiceSpec.diesel;
-    const heard = this._shot(diesel ? 'startDiesel' : 'start', diesel ? 0.5 : 0.42);
-    this._voice.fade(1, 0.5, heard ? (diesel ? 1.6 : 0.75) : 0);
+  /** The starter turns, the engine catches, or it dies. */
+  _hearEngine(engine: HighwayPlayer['ignition']) {
+    this._engine = engine;
+    if (engine === 'STARTING') {
+      const { diesel } = this._voiceSpec;
+      if (ENGINE_TONES[this.engineTone].isElectric) this.playCityChime(true);
+      else this._shot(diesel ? 'startDiesel' : 'start', diesel ? 0.5 : 0.42);
+    } else this._voice?.fade(engine === 'ON' ? 1 : 0, engine === 'ON' ? 0.35 : 0.5);
   }
 
   _setSynth(tone: EngineTone) {
@@ -425,6 +425,7 @@ export class GameAudio {
     this._elapsed = this._sinceUpdate;
     this._sinceUpdate = 0;
 
+    if (car.ignition !== this._engine) this._hearEngine(car.ignition);
     const now = this.ctx.currentTime;
     const glide = (param: AudioParam, value: number, time: number) => param.setTargetAtTime(value, now, time);
     const tone = ENGINE_TONES[this.engineTone];
@@ -449,6 +450,7 @@ export class GameAudio {
       if (car.hitRevLimiter) volume *= Math.sin(now * 88) > 0 ? 1.12 : 0.35;
     }
     if (inTunnel) volume *= 1.22;
+    if (car.ignition !== 'ON') volume = 0;
     if (this._voice) {
       const cut = car.shiftCutTimer > 0 || car.crashed;
       const revs = (car.rpm - 820) / 6180;
