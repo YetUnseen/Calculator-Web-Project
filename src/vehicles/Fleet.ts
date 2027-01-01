@@ -3,6 +3,7 @@ import {
   InterleavedBufferAttribute, Matrix4, Quaternion, Sphere, Vector3, type Camera, type Material, type Scene
 } from 'three';
 import type { ArchetypeId } from '../data/archetypes';
+import { send } from '../render/buffers';
 import { Builder } from '../render/Builder';
 import { LAYERS } from '../render/Mirrors';
 import { ORDER } from '../render/shared';
@@ -82,10 +83,7 @@ class Batch {
     const { mesh, cars } = this;
     mesh.count = this.count;
     mesh.visible = this.count > 0 && !this.hidden;
-    if (!this.count) return;
-    cars.clearUpdateRanges();
-    cars.addUpdateRange(0, this.count * EACH);
-    cars.needsUpdate = true;
+    send(cars, this.count);
   }
 }
 

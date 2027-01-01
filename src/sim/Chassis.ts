@@ -12,6 +12,8 @@ export interface DrivenBody {
 }
 
 const GRAVITY = 9.81;
+/** No blow makes a car spin faster than this, in radians a second. */
+const FASTEST_SPIN = 9;
 const SUBSTEPS = 4;
 
 // Tyre: force rises with the slip angle, peaks at about 7 degrees and then fades
@@ -186,7 +188,7 @@ export class Chassis {
     const sin = Math.sin(car.yawRel);
     car.speed += along * cos + across * sin;
     this.slideSpeed += across * cos - along * sin;
-    car.yawRate += turn;
+    car.yawRate = clamp(car.yawRate + turn, -FASTEST_SPIN, FASTEST_SPIN);
   }
 
   /** Sideways speed over the road, m/s. */
@@ -314,14 +316,16 @@ export class Chassis {
 
     // Forwards
     const resist = controls.resist * direction;
-    let speed = v + (this.accelX - (absV > 0 ? resist : 0) + controls.grade + car.yawRate * this.slideSpeed * sliding) * h;
+    const slides = controls.locked ? 1 : sliding;
+    // The car turns under its own movement, which neither gains nor loses by that, however fast it spins
+    const turned = car.yawRate * h, same = Math.cos(turned) - 1, swapped = Math.sin(turned);
+    let speed = v + (this.accelX - (absV > 0 ? resist : 0) + controls.grade) * h + (same * v + swapped * this.slideSpeed) * slides;
     const pulls = controls.drive !== 0;
     if (!pulls && v * speed <= 0 && (controls.brake > 0 || controls.resist > 0)) speed = 0;
 
     // Sideways and turning
-    const slides = controls.locked ? 1 : sliding;
     if (slides > 0) {
-      this.slideSpeed += (this.accelY + GRAVITY * road.bank + controls.gust - car.yawRate * v) * h;
+      this.slideSpeed += (this.accelY + GRAVITY * road.bank + controls.gust) * h + same * this.slideSpeed - swapped * v;
       car.yawRate += (toFront * frontAcross - toRear * rearY + twist) / this.yawInertia * h;
       if (!controls.locked) this._stabilise(h, car, rollingV);
     }
