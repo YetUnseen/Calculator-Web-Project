@@ -18,6 +18,7 @@ import { plaid } from './designs/plaid';
 import { r34 } from './designs/r34';
 import { raptor } from './designs/raptor';
 import { s15 } from './designs/s15';
+import { sahin } from './designs/sahin';
 import { trackhawk } from './designs/trackhawk';
 import { truck379 } from './designs/truck379';
 import { v70r } from './designs/v70r';
@@ -133,7 +134,8 @@ export interface Design {
   /** Where the number plates go: height, and for the front whether there is room for one. */
   plates: readonly [number | null, number];
   plateText?: string;
-  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number }[];
+  /** Ends of the exhaust, the same on both sides unless `side` says on which one: 1 is the right. */
+  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number; side?: 1 | -1 }[];
   /** Colour and place of the door mirrors. */
   mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean; glass?: readonly [x: number, y: number, z: number, w: number, h: number] };
   aerial?: boolean;
@@ -262,7 +264,8 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   bus: coach,
   city_bus: cityBus,
   semi: cabOver,
-  big_rig: truck379
+  big_rig: truck379,
+  sahin
 };
 
 /** Finished sizes in metres; the vehicle's middle is at z = 0 and it faces -z. */

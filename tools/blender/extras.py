@@ -1,5 +1,13 @@
 """More tools for cars: things that keep one profile along a path, patches of ribbed glass, slats, wings, pipes."""
 from carlib import *
+import finish
+
+
+def made_of(**looks):
+    """Adds materials that only some cars need: name=(colour, roughness, metal, kind), as in finish.py."""
+    for name, look in looks.items():
+        finish.MATERIALS[name] = look
+        if name not in finish.NAMES: finish.NAMES.append(name)
 
 
 def sweep(car, profile, path, material, up=(0, 1, 0), closed=False, angle=35, ends=True, grow=None):
@@ -9,6 +17,8 @@ def sweep(car, profile, path, material, up=(0, 1, 0), closed=False, angle=35, en
     step = np.diff(np.vstack([p, p[:1]]) if closed else p, axis=0); step /= np.maximum(np.linalg.norm(step, axis=1, keepdims=True), 1e-9)
     for i in range(m):
         a = step[i - 1] if closed or i > 0 else step[i]; c = step[i] if closed or i < m - 1 else step[i - 1]
+        # In the middle of the car the other half goes on
+        if i == 0 and not closed and abs(p[0, 0]) < 1e-6 and abs(c[0]) > .5: a = c * [1, -1, -1]
         t = a + c; t /= np.linalg.norm(t); o = np.cross(u, t); o /= np.linalg.norm(o); w = np.cross(t, o)
         # Corners keep their width
         wide = 1 / max(np.dot(np.cross(u, a) / np.linalg.norm(np.cross(u, a)), o), .5); g = grow(i / max(m - 1, 1)) if grow else 1; g = (g, g) if np.isscalar(g) else g
@@ -91,3 +101,21 @@ def slat(car, at, path, width, thick, material='black', tilt=0.0):
     """One bar of a grille along a path, `width` deep into the car and tilted by degrees."""
     c, s = math.cos(math.radians(tilt)), math.sin(math.radians(tilt)); prof = [(a * c - b * s, a * s + b * c) for a, b in rrect(width, thick, thick * .45, 3)]
     sweep(car, prof, [np.add(q, at) for q in path], material, ends=False)
+
+
+def sym(half, n=8):
+    """A smooth outline that is the same left and right, from its right half: points from the middle outwards and back to the middle."""
+    return shape(list(half) + [(-q[0], *q[1:]) for q in half[::-1] if q[0] > 1e-6], n)
+
+
+def oval(car, material, place, at, a, b, nu=33, nv=5, flip=False):
+    """An elliptical patch of a surface given by `place(x, y)`."""
+    patch(car, material, lambda u, v: place(at[0] + a * u, at[1] + b * v * np.sqrt(np.maximum(1 - u * u, 0) + .002)), np.linspace(-1, 1, nu), np.linspace(-1, 1, nv), flip)
+
+
+def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint'):
+    """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there."""
+    n = len(car.parts); car.sink(skin, 'arch', (-deep, 0, 0), None, material)
+    for i in range(n, len(car.parts)):
+        v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
+    kit.wells(wheels, sizes, reach)

@@ -456,9 +456,10 @@ class Kit:
         a = np.linspace(-0.35, math.pi + 0.35, 48); p = [(z + math.cos(t) * rx, y + math.sin(t) * ry) for t in a]
         self.s.cut('arch', SIDE, Polygon([(p[0][0], low)] + p + [(p[-1][0], low)]), where=lambda q: q[:, 0] > 0.5, facing=0.0)
 
-    def wells(self, wheels, arches):
+    def wells(self, wheels, arches, low=0.5):
+        """The insides of the wheel arches. `low`: how far they reach below the middle of the wheel, as an angle."""
         for (x, y, z, r, w), (rx, ry) in zip(wheels, arches):
-            a = np.linspace(-0.5, math.pi + 0.5, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
+            a = np.linspace(-low, math.pi + low, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
             rows = [[b.verts.new((q, y + math.sin(t) * (ry + 0.012 + k), z + math.cos(t) * (rx + 0.012 + k))) for t in a] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
             for p, q in zip(rows[:-1], rows[1:]):
                 for i in range(len(a) - 1): b.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
