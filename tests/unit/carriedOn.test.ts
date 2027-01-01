@@ -252,6 +252,8 @@ test('an exit leads over the road that it leaves, and onto another', () => {
       heading += turned;
       y += risen;
     }
+    // The bridge begins where the ramp has a road of its own, and does not lie along the one below
+    assert.ok(exit.bridge[0] >= 320 && Math.abs(exit.over[1]) < 0.8, `${name}: a bridge from ${exit.bridge[0]} m on, at ${exit.over[1]}`);
     // High enough over the road below
     let met = 0;
     for (let at = s; at < turn.to - 240; at += 2) {

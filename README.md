@@ -168,7 +168,7 @@ One does not have to go to the end of a road to turn round. Some exits lead over
 | to Akyazı | Körfez, Akmeşe | the motorway back to İstanbul |
 | back from Akyazı | Akmeşe, Dilovası, Kurtköy | the motorway towards Akyazı again, so that it can be driven as a loop |
 | to Silivri | Pendik, Maltepe, Küçükçekmece, Kumburgaz | the D-100 back to Tuzla |
-| to Tuzla | Mimarsinan, Topkapı, Pendik | the D-100 towards Silivri again |
+| to Tuzla | Mimarsinan, Merter, Pendik | the D-100 towards Silivri again |
 
 Coming from the motorway one joins the D-100 towards İstanbul; for Tuzla one turns round at Pendik, four kilometres on. Whoever turns
 round on the toll road pays for both ways at the gate.

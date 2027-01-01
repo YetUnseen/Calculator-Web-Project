@@ -102,10 +102,10 @@ export const EXITS: readonly Exit[] = [
     message: 'Turning round at Mimarsinan, back to Silivri'
   },
   {
-    id: 'topkapi', from: { motorway: false, way: -1, s: 50400 }, to: { motorway: false, way: 1, s: 50688 }, length: 1296, turns: OVER,
-    bridge: [350, 500], lift: [[5.7, 160, 384], [0.3, 464, 715], [-6, 715, 966]], over: [50008, -0.507, 21],
-    sign: ['Silivri', 'U dönüşü'], ahead: ['Edirnekapı', 'D 100'], name: 'Back to Silivri', towards: 'Silivri',
-    message: 'Turning round at Topkapı, back to Silivri'
+    id: 'merter', from: { motorway: false, way: -1, s: 53712 }, to: { motorway: false, way: 1, s: 54000 }, length: 1296, turns: OVER,
+    bridge: [350, 500], lift: [[-1.5, 40, 386], [-4.5, 466, 591], [6, 591, 966]], over: [53319, -0.488, 21],
+    sign: ['Silivri', 'U dönüşü'], ahead: ['Topkapı', 'D 100'], name: 'Back to Silivri', towards: 'Silivri',
+    message: 'Turning round at Merter, back to Silivri'
   },
   {
     id: 'pendik', from: { motorway: false, way: -1, s: 12816 }, to: { motorway: false, way: 1, s: 13104 }, length: 1296, turns: OVER,
