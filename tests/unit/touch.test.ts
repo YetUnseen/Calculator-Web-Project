@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { tiltSteer, wheelAngle } from '../../src/input/Tilt';
 import { makeDefaultTouch, sanitizeTouch } from '../../src/save/touch';
 
-const degrees = (radians: number) => Math.round((radians * 180) / Math.PI);
+const degrees = (radians: number) => Math.round((radians * 180) / Math.PI) + 0;
 
 test('a phone on its side steers like a wheel, whichever way round it is held', () => {
   // Top to the left, leaning back a little, then turned 20 degrees clockwise
