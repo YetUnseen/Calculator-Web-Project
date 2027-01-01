@@ -297,3 +297,11 @@ def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='p
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
     kit.wells(wheels, sizes, reach)
+
+
+def housings(car, skin, push, floor, material='under', lip='black', r=.008):
+    """Wheel housings for arches of any outline: what was cut as 'arch' sinks into the car by `push` (see `opening`); open below `floor`."""
+    n = len(car.parts); opening(car, skin, 'arch', push, material, material, r=r, lip=lip)
+    for i in range(n, len(car.parts)):
+        v, m, f, name = car.parts[i]; q = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-15)
+        car.parts[i] = (v, m, f[(v[f][:, :, 1].max(1) > floor) | (np.abs(q[:, 1]) < .7)], name)

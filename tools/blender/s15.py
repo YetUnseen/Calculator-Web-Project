@@ -112,7 +112,7 @@ def model(cell=0.011):
 
     k.shell({'trim': 'gloss', 'side': 'glass', 'screen': 'glass', 'headlamp': 'cover', 'tail': 'cover', 'blink': 'cover', 'reflector': 'red', 'diffuser': 'black', 'cowl': 'black'})
     c.skin(s, {'flap': 'gap:left'}); c.skin(s, {'flap': 'paint:right'})
-    arches(c, s, k, WHEELS, [(.354, .350), (.358, .352)], .135)
+    arches(c, s, k, WHEELS, [(.354, .350), (.358, .352)], .135, reach=.52)
     # --- head lamps: two round ones in a bright bowl, the indicator at the outer end
     since = len(c.parts); c.sink(s, 'headlamp', (-.018, 0, .070), 'lampin', 'lampin')
     lamp(c, (.478, .530, .118), .036, core='projector', bezel='silver', depth=.045); lamp(c, (.622, .560, .205), .046, core='projector', bezel='dark', depth=.055)

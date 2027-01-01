@@ -111,7 +111,7 @@ def model(cell=0.011):
 
     k.shell({'trim': 'gloss', 'side': 'glass', 'screen': 'glass', 'headlamp': 'cover', 'panel': 'gloss', 'tail': 'cover', 'reflector': 'red', 'diffuser': 'black', 'cowl': 'black'})
     c.skin(s, {'flap': 'gap:left'}); c.skin(s, {'flap': 'paint:right'})
-    arches(c, s, k, WHEELS, [(.402, .394), (.408, .400)], .165)
+    arches(c, s, k, WHEELS, [(.402, .394), (.408, .400)], .165, reach=.50)
     # --- head lamps: two projectors and three bars of light at their outer end
     c.sink(s, 'headlamp', (-.020, 0, .080), 'lampin', 'lampin')
     for (x, y, z), r in (((.712, .744, .178), .031), ((.792, .766, .245), .029)): lamp(c, (x, y, z), r, depth=.035)

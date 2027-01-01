@@ -94,12 +94,12 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
   sport_pickup: {
     id: 'sport_pickup',
     label: 'Raptor SVT Street',
-    length: 5.75,
-    width: 2.12,
-    height: 1.98,
-    wheelRadius: 0.455,
-    wheelWidth: 0.32,
-    clearance: 0.31,
+    length: 5.908,
+    width: 2.21,
+    height: 2.03,
+    wheelRadius: 0.47,
+    wheelWidth: 0.318,
+    clearance: 0.33,
     minSpeedKmh: 0,
     maxSpeedKmh: 310
   },

@@ -48,7 +48,7 @@ function fullVersion({ p, n, f, m, ao, points }, materials) {
   });
   const F = [];
   for (let i = 0; i < f.length; i += 3) { const [a, b, c] = [one[f[i]], one[f[i + 1]], one[f[i + 2]]]; if (a !== b && b !== c && a !== c) F.push(a, b, c); }
-  const [index] = simplify(F, P, A, [1, 1, 1, 0.03], Math.round(F.length * 0.14 / 3), 0.0006, []);
+  const [index] = simplify(F, P, A, [1, 1, 1, 0.03], Math.round(Math.min(F.length / 3 * 0.14, 55000)), 0.0006, []);
   return Array.from(index, (k) => kept[k]);
 }
 
