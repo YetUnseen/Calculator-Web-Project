@@ -8,6 +8,7 @@ import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
 import { layered, thinGeometry } from './detail';
 import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
+import { bosphorusBridge, onBosphorusBridge } from './bosphorus';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
 import { parkedCar } from './parked';
@@ -17,6 +18,7 @@ import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
 import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
 import type { Place } from './RoadPath';
+import { FarShore } from './shores';
 import { randomFrom } from './noise';
 import { SignBuilder, type SignCell } from './signs';
 
@@ -37,6 +39,8 @@ const TINTS = [0x5f7f92, 0x6f8790, 0x4a6677, 0x7a8c8e, 0x53707c];
 const FLAT_WALLS = { walls: [FLATS, FLATS, FLATS, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
 /** The two tallest masts of the city are drawn as what they are. */
 const CAMLICA = 355, MASTS = 230;
+/** Where the road is highest over the Golden Horn. */
+const GOLDEN_HORN = 46500;
 
 export interface RealMaterials {
   facade: Material;
@@ -404,10 +408,11 @@ export class IstanbulBlock {
       rows.length = 0;
     };
     for (let s = this.from; s <= this.to + 0.01; s += STEP) {
-      if (map.bridgeAt(s)) rows.push(s);
+      if (map.bridgeAt(s) && !onBosphorusBridge(map, s)) rows.push(s);
       else flush();
     }
     flush();
+    for (let s = Math.ceil(this.from / 4) * 4; s < this.to; s += 4) if (onBosphorusBridge(map, s)) this.railing(s);
     const [a, z] = map.meta.bosphorus;
     for (let s = Math.ceil(this.from / 48) * 48; s < this.to; s += 48) {
       if (!map.bridgeAt(s) || (s > a + 10 && s < z - 10)) continue;
@@ -418,6 +423,15 @@ export class IstanbulBlock {
         if (p.y - foot < 3) continue;
         b.use(CONCRETE).at(p.x - this.origin.x, (p.y + foot) / 2, p.z - this.origin.z, () => b.box(5.4, p.y - foot, 2.2, 0.25), 0, -f.heading);
       }
+    }
+  }
+
+  /** Four metres of the railing beside the footways of the Bosphorus bridge. */
+  private railing(s: number) {
+    const { small: b } = this;
+    for (const d of [-30.8, 15.2]) {
+      b.use({ color: 0x8b959b, rough: 0.5, metal: 0.4 }).bar(this.place(s, d, 0), this.place(s, d, 1.5), 0.05, 4);
+      for (const up of [0.35, 0.75, 1.15, 1.5]) b.bar(this.place(s, d, up), this.place(s + 4, d, up), up > 1.3 ? 0.05 : 0.025, 4);
     }
   }
 
@@ -564,6 +578,7 @@ export class IstanbulBlock {
 /** What stands so tall that it is seen from far away: skyscrapers, masts and the bridge over the Bosphorus. */
 export class IstanbulSkyline {
   readonly group = new Group();
+  private readonly shores: FarShore[] = [];
 
   constructor(map: D100Map, strand: Strand, materials: RealMaterials) {
     const facades = new Map<string, { origin: Vector3; facades: Facades; props: Builder }>();
@@ -593,11 +608,11 @@ export class IstanbulSkyline {
       walls.add(px, y + h, pz, turn, w * 0.4, 4.5, d * 0.4, PLAIN, 0x5a5e62, 0, 0, 90);
       props.use({ color: 0xff2a1f, glow: -14 }).at(px, y + h + 5, pz, () => props.box(1, 1, 1, 0.2));
     }
-    const bridge = new Builder();
-    const middle = strand.path.frame((map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2);
-    const at = new Vector3(Math.round(middle.x), 0, Math.round(middle.z));
-    this.bosphorus(bridge, map, strand, at);
-    this.add(new Mesh(bridge.build(), materials.prop), at);
+    this.add(bosphorusBridge(map, strand));
+    const at = (map.meta.bosphorus[0] + map.meta.bosphorus[1]) / 2;
+    this.shores.push(new FarShore(map, strand, { at, from: at - 2300, to: at + 2300, ships: true }, materials));
+    this.shores.push(new FarShore(map, strand, { at: GOLDEN_HORN, from: GOLDEN_HORN - 1500, to: GOLDEN_HORN + 1500, ships: false }, materials));
+    for (const shore of this.shores) this.group.add(shore.group);
     for (const { origin, facades: walls, props } of facades.values()) {
       const mesh = walls.build(materials.facade);
       if (mesh) this.add(mesh, origin);
@@ -605,7 +620,7 @@ export class IstanbulSkyline {
     }
   }
 
-  private add(mesh: Mesh, origin: Vector3) {
+  private add(mesh: Mesh, origin = mesh.position) {
     mesh.position.copy(origin);
     mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(mesh);
@@ -623,53 +638,11 @@ export class IstanbulSkyline {
     });
   }
 
-  /** The suspension bridge between Asia and Europe. */
-  private bosphorus(b: Builder, map: D100Map, strand: Strand, origin: Vector3) {
-    const [start, end] = map.meta.bosphorus;
-    const towers = [start + 20, end - 20];
-    const TOP = SEA_Y + 165;
-    const SIDES = [-28.6, 13];
-    const grey = { color: 0xa9b2b8, rough: 0.5, metal: 0.4 };
-    const place = (s: number, d: number, y: number): Point => {
-      const p = strand.point(s, d, 0, { x: 0, y: 0, z: 0 });
-      return [p.x - origin.x, y, p.z - origin.z];
-    };
-    for (const s of towers) {
-      const turn = -strand.route.getHeading(s);
-      for (const d of SIDES) {
-        const [x, , z] = place(s, d, 0);
-        const foot = Math.min(map.ground(x + origin.x, z + origin.z), SEA_Y) - 6;
-        b.use(grey).at(x, (TOP + foot) / 2, z, () => b.box(3.6, TOP - foot, 6, 0.4), 0, turn);
-        b.use({ color: 0xff2a1f, glow: -14 }).at(x, TOP + 1.4, z, () => b.box(1, 1, 1, 0.2));
-      }
-      const [x, , z] = place(s, (SIDES[0] + SIDES[1]) / 2, 0);
-      const deck = strand.route.getElevation(s);
-      for (const y of [TOP - 4, (TOP + deck) / 2 + 6, deck - 6]) b.use(grey).at(x, y, z, () => b.box(SIDES[1] - SIDES[0], 5.5, 4, 0.4), 0, turn);
-    }
-    const cable = (from: number, to: number, height: (s: number, t: number) => number, hang: boolean) => {
-      const count = Math.round((to - from) / 14);
-      for (const d of SIDES) {
-        let before: Point | null = null;
-        for (let k = 0; k <= count; k++) {
-          const t = k / count, s = from + (to - from) * t;
-          const p = place(s, d, height(s, t));
-          if (before) b.use({ color: 0x8f989e, rough: 0.5, metal: 0.5 }).bar(before, p, 0.34, 6);
-          b.use({ color: LIGHTS[k % LIGHTS.length], rough: 0.4, glow: -2.6 });
-          if (before) b.bar([before[0], before[1] + 0.42, before[2]], [p[0], p[1] + 0.42, p[2]], 0.13, 5);
-          if (hang && k > 0 && k < count) {
-            const deck = strand.route.getElevation(s) + 0.6;
-            if (p[1] - deck > 1) b.use({ color: 0x9aa2a7, rough: 0.5, metal: 0.5 }).bar([p[0], deck, p[2]], p, 0.075, 4);
-          }
-          before = p;
-        }
-      }
-    };
-    const [a, z] = towers;
-    const lowest = strand.route.getElevation((a + z) / 2) + 4;
-    cable(a, z, (_, t) => lowest + (TOP - lowest) * (2 * t - 1) ** 2, true);
-    const backA = a - 235, backZ = z + 255;
-    cable(backA, a, (s, t) => { const deck = strand.route.getElevation(backA) + 0.5; void s; return deck + (TOP - deck) * t ** 1.15; }, false);
-    cable(z, backZ, (s, t) => { const deck = strand.route.getElevation(backZ) + 0.5; void s; return deck + (TOP - deck) * (1 - t) ** 1.15; }, false);
+  /** Draws what is seen across the water when it comes near. Returns whether something is still missing. */
+  update(playerS: number, idle: boolean) {
+    let busy = false;
+    for (const shore of this.shores) busy = shore.update(playerS, idle) || busy;
+    return busy;
   }
 
   dispose() {
@@ -677,5 +650,3 @@ export class IstanbulSkyline {
     this.group.traverse((child) => { if (child instanceof Mesh) child.geometry.dispose(); });
   }
 }
-
-const LIGHTS = [0x5a6cff, 0x7a4dff, 0xb23cff, 0xff3c8e];
