@@ -174,7 +174,7 @@ function sanitizeSettings(raw: unknown): Settings {
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
-    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
+    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 5),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
     driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),

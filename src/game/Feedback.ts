@@ -112,6 +112,11 @@ export class Feedback implements DriveListener {
     this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);
   }
 
+  recklessFine({ ticket, hitPolice }: DriveEvents['recklessFine']) {
+    this.parts.audio.playSiren();
+    this.parts.toasts.fine(`Reckless driving −${formatMoney(ticket)}${hitPolice ? ', police car hit' : ''}`);
+  }
+
   radarPass({ speedKmh, limitKmh }: DriveEvents['radarPass']) {
     this.parts.audio.playRadarPass();
     this.parts.toasts.message(`Speed camera passed, ${this.speeds(speedKmh, limitKmh)}`, 1.6);

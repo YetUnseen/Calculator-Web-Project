@@ -3,8 +3,8 @@ import { Color, Matrix4, Quaternion, Euler, Vector3, type Scene } from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { Glares, GroundPatches } from '../render/Glow';
-import type { HighwayTraffic } from '../sim/traffic';
-import type { HazardInfo, Npc, RoadBounds } from '../sim/types';
+import { PATROL_D, pickPaint, type HighwayTraffic } from '../sim/traffic';
+import type { HazardInfo, Npc, RadarInfo, RoadBounds } from '../sim/types';
 import { shared } from '../render/shared';
 import { CHUNK_LENGTH } from '../world/RoadChunk';
 import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
@@ -72,9 +72,9 @@ const lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
 
 /** Everything the lamps and the body of a car do to the road and the air around it. */
 export class CarGlow {
-  readonly shade = new GroundPatches(96, 'shade');
-  readonly light = new GroundPatches(72, 'light');
-  readonly glares = new Glares(360);
+  readonly shade = new GroundPatches(200, 'shade');
+  readonly light = new GroundPatches(150, 'light');
+  readonly glares = new Glares(900);
 
   constructor(scene: Scene) {
     scene.add(this.shade.mesh, this.light.mesh, this.glares.mesh);
@@ -169,6 +169,7 @@ export class TrafficView {
   private readonly oncoming: Extra[] = [];
   private readonly ghosts: Extra[] = [];
   private readonly hazard = {} as HazardInfo;
+  private readonly radar = {} as RadarInfo;
   private readonly bounds = {} as RoadBounds;
   private strand: Strand | null = null;
   private frame = 0;
@@ -199,8 +200,10 @@ export class TrafficView {
     this.driveGhosts(dt, playerS, headlights, night, eye);
     this.driveOncoming(dt, playerS, headlights, night, eye);
     this.drawHazard(playerS, headlights, night, eye);
+    this.drawPatrol(playerS, headlights, night, eye);
     this.near.length = this.nearCount;
     this.lit.length = this.litCount;
+    this.near.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
     this.lit.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
   }
 
@@ -251,14 +254,13 @@ export class TrafficView {
         && (npc.collisionTimer > 0 || npc.accel < -4.5 || npc.glareFlashTimer > 0));
       let lit = blinkOn;
       if (npc.glareFlashTimer > 0) lit = Math.floor(simTime * 5.2) % 2 === 0;
-      else if (npc.hazardFlashTimer > 0) lit = Math.floor(simTime * 4.2) % 2 === 0;
       const signal = hazards ? 2 : npc.blinkerDir;
       const thanks = npc.courtesyFlashTimer > 0 && Math.floor(simTime * 8) % 2 === 0;
       lights.brake = entry.brake;
       lights.on = thanks ? Math.max(headlights, 0.95) : headlights;
       lights.left = lit && (signal === -1 || signal === 2) ? 1 : 0;
       lights.right = lit && (signal === 1 || signal === 2) ? 1 : 0;
-      lights.beacon = npc.code3Active ? 1 : 0;
+      lights.beacon = npc.code3Active || npc.beaconTimer > 0 ? 1 : 0;
 
       entry.roll += (npc.v * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
       this.world.carMatrix(strand, s, lerp(npc.prevD, npc.d, alpha), lerp(npc.prevYaw, npc.yaw, alpha), ground);
@@ -303,7 +305,7 @@ export class TrafficView {
     this.laneTail.fill(playerS + (fresh ? -60 : ONCOMING_AHEAD - 260));
     for (const car of oncoming) if (car.strand === strand) this.laneTail[car.lane] = Math.max(this.laneTail[car.lane], car.s);
     const { load, pace } = this.world.flow;
-    const wanted = Math.round(clamp(ONCOMING_COUNT * load, 6, 34));
+    const wanted = Math.round(clamp(ONCOMING_COUNT * load, 3, 34));
     while (oncoming.length < wanted) {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
       const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
@@ -373,6 +375,18 @@ export class TrafficView {
     this.draw(type, HAZARD_PAINTS[hazard.slot % 3], 0.3, 0, 0.12, 0, 0, 0.018, night, eye, hazard.distToHazard);
   }
 
+  /** The police car at the next speed trap. */
+  private drawPatrol(playerS: number, headlights: number, night: number, eye: Vector3) {
+    const strand = this.strand as Strand;
+    const { radarS } = strand.features.getRadarInfo(playerS - 60, this.radar);
+    if (!(radarS - playerS < AHEAD) || strand.route.getZoneInfo(radarS).zone !== 'highway') return;
+    lights.brake = lights.left = lights.right = 0;
+    lights.on = headlights * 0.6;
+    lights.beacon = this.traffic.patrolTimer > 0 ? 1 : 0;
+    this.world.carMatrix(strand, radarS, PATROL_D, 0, ground);
+    this.draw('police', POLICE_PAINT, 0.3, 0, 0, 0, 0, 0.012, night, eye, radarS - playerS);
+  }
+
   private draw(
     id: ArchetypeId, paint: Color, seed: number, roll: number, steer: number, speed: number, pitch: number, lean: number, night: number,
     eye: Vector3, ahead: number
@@ -405,4 +419,5 @@ export class TrafficView {
   }
 }
 
+const POLICE_PAINT = new Color(pickPaint('police', Math.random));
 const HAZARD_PAINTS = [new Color(0x7c8790), new Color(0x7a1f1f), new Color(0xd9dcd8)];

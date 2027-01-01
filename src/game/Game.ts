@@ -1280,7 +1280,7 @@ export class Game {
     const { economy } = this;
     const { player } = this.drive;
     const distance = `${(player.distanceMeters / 1000).toFixed(2)} km`;
-    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive`;
+    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive${economy.sessionFines ? `, ${formatMoney(economy.sessionFines)} in fines` : ''}`;
     byId('pause-stat-dist').textContent = distance;
     byId('pause-stat-bank').textContent = formatMoney(economy.getBank());
     byId('pause-stat-passes').textContent = String(economy.cleanPasses);
@@ -1293,7 +1293,9 @@ export class Game {
     const { player } = this.drive;
     this.crashedFor = 0;
     economy.save();
-    byId('crash-reason').textContent = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    const reason = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    // The police saw it
+    byId('crash-reason').textContent = this.drive._ticketPause > 0 ? `${reason} Written up for reckless driving: −${formatMoney(this.drive.lastFine)}.` : reason;
     byId('crash-distance').textContent = `${(player.distanceMeters / 1000).toFixed(2)} km`;
     byId('crash-top-speed').textContent = formatSpeed(player.topSpeedKmh, economy.settings.metric);
     byId('crash-earned').textContent = formatMoney(economy.sessionEarned);

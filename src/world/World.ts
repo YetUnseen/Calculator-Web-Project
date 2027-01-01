@@ -14,7 +14,7 @@ import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadC
 import { RoadNetwork, type Strand } from './RoadNetwork';
 import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
-import type { Flow } from '../sim/flow';
+import { newFlow, type Flow } from '../sim/flow';
 import { Water } from './Water';
 import { IstanbulBlock, IstanbulSkyline, type RealMaterials } from './Istanbul';
 import { IstanbulSigns } from './istanbulSigns';
@@ -51,7 +51,7 @@ export class World {
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
   /** How busy the road is. */
-  flow: Flow = { load: 1, pace: 1 };
+  flow: Flow = newFlow();
 
   constructor(renderer: WebGLRenderer, private readonly scene: Scene, private readonly route: CityRouteController, private tier: Tier) {
     this.network = new RoadNetwork(route, tier.viewDistance);

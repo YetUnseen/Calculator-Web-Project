@@ -1,4 +1,4 @@
-import { LANE, wide } from '../core/lanes';
+import { LANE } from '../core/lanes';
 import { clamp, lerp } from '../core/math';
 import type { EngineTone } from '../data/cars';
 import type { EngineCurve } from '../data/chassis';
@@ -6,14 +6,14 @@ import { DRIVE_MODE_TUNING, type DriveMode, type DriveModeTuning } from '../data
 import type { RoadFeatures } from './roadFeatures';
 import type { CityRouteController } from './route';
 import type {
-  CarSpecs, HazardInfo, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
+  CollisionEvent, CarSpecs, HazardInfo, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
   TransmissionMode
 } from './types';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { ENGINES, estimateMass } from '../data/chassis';
 import { TRANSMISSION_MODES } from '../save/saveData';
 import { Chassis } from './Chassis';
-import type { HighwayTraffic } from './traffic';
+import { PATROL_D, type HighwayTraffic } from './traffic';
 
 const IDLE_RPM_NORM = 820 / 7000;
 const MAX_REVERSE_MS = 22 / 3.6;
@@ -1060,8 +1060,9 @@ export class HighwayPlayer {
     if (!this.crashed) {
       const rInfo = this.features.getRadarInfo(this.s - 10, this._radar);
       if (rInfo && this._lastRadarHitSlot !== rInfo.slot) {
-        if (this._resolveStaticObstacle(rInfo.radarS, wide(9.15), 4.65, 1.86, 'Collided with parked radar patrol unit', events)) {
+        if (this._resolveStaticObstacle(rInfo.radarS, PATROL_D, 5.04, 1.9, 'Collided with parked radar patrol unit', events)) {
           this._lastRadarHitSlot = rInfo.slot;
+          (events[events.length - 1] as CollisionEvent).patrol = true;
         }
       }
     }
