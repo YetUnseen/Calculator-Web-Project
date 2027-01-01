@@ -1,7 +1,6 @@
 import { clamp } from '../core/math';
 import { PLAYER_CARS } from '../data/cars';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
-import { LANE_CENTERS } from '../sim/traffic';
 import type { Drive } from '../sim/Drive';
 import type { Npc } from '../sim/types';
 import type { Connection } from './Connection';
@@ -12,7 +11,8 @@ import { Track } from './Track';
 
 const TYPES = Object.keys(ARCHETYPES) as ArchetypeId[];
 const SEND_SECONDS = 0.1;
-const TRAFFIC_SECONDS = 0.2;
+/** How often the others hear of the traffic: less often in a jam, where there is a lot to tell and nobody moves far. */
+const trafficSeconds = (cars: number) => (cars > 80 ? 0.35 : 0.2);
 /** While the menu is open the others only hear now and then that this driver is still in the room. */
 const AWAY_SECONDS = 2;
 const round = (value: number, by = 100) => Math.round(value * by) / by;
@@ -166,7 +166,9 @@ export class Session {
   }
 
   private showTraffic(t: number, cars: TrafficState[]) {
-    const { traffic } = this.drive;
+    const { traffic, player } = this.drive;
+    // Whoever leads has just gone somewhere else, which the server has yet to notice: the cars here stay
+    if (this.led.size && !cars.some(([, , , s]) => Math.abs(s - player.s) < 700)) return;
     if (!traffic.led) {
       traffic.led = true;
       traffic.vehicles.length = 0;
@@ -176,8 +178,7 @@ export class Session {
       seen.add(id);
       let car = this.led.get(id);
       if (!car) {
-        const lane = LANE_CENTERS.reduce((best, at, i) => (Math.abs(at - d) < Math.abs(LANE_CENTERS[best] - d) ? i : best), 0);
-        const npc = traffic.createNPC(s, lane, v, TYPES[type] ?? 'sedan');
+        const npc = traffic.createNPC(s, traffic.laneAt(d), v, TYPES[type] ?? 'sedan');
         npc.paint = paint;
         npc.d = npc.prevD = d;
         car = { npc, track: new Track() };
@@ -245,7 +246,7 @@ export class Session {
       npc.v = track.v;
       npc.yaw = track.yaw;
       npc.hazardFlashTimer = Math.max(0, npc.hazardFlashTimer - dt);
-      npc.lane = LANE_CENTERS.reduce((best, at, i) => (Math.abs(at - npc.d) < Math.abs(LANE_CENTERS[best] - npc.d) ? i : best), 0);
+      npc.lane = traffic.laneAt(npc.d);
       npc.targetLane = npc.lane;
     }
   }
@@ -259,9 +260,10 @@ export class Session {
     }
     if (!this.followers || this.drive.traffic.led) return;
     this.sinceTraffic += dt;
-    if (this.sinceTraffic < TRAFFIC_SECONDS) return;
-    this.sinceTraffic %= TRAFFIC_SECONDS;
-    this.line.send({ k: 'n', t: round(this.line.now, 1000), n: this.drive.traffic.vehicles.map(pack) });
+    const { vehicles } = this.drive.traffic, pause = trafficSeconds(vehicles.length);
+    if (this.sinceTraffic < pause) return;
+    this.sinceTraffic %= pause;
+    this.line.send({ k: 'n', t: round(this.line.now, 1000), n: vehicles.map(pack) });
   }
 
   /** Tells the others at once that the player went into a menu, or came back. */
@@ -294,6 +296,6 @@ function pack(npc: Npc): TrafficState {
   const all = npc.hazardFlashTimer > 0 || npc.collisionTimer > 0;
   if (all || npc.blinkerDir === -1) flags |= TRAFFIC_FLAG.left;
   if (all || npc.blinkerDir === 1) flags |= TRAFFIC_FLAG.right;
-  if (npc.code3Active) flags |= TRAFFIC_FLAG.beacon;
+  if (npc.code3Active || npc.beaconTimer > 0) flags |= TRAFFIC_FLAG.beacon;
   return [npc.id, TYPES.indexOf(npc.typeKey), npc.paint, round(npc.s), round(npc.d), round(npc.v), round(npc.yaw, 1000), flags];
 }

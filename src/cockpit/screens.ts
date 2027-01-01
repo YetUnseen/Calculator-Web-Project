@@ -236,10 +236,11 @@ export class Cluster extends Screen {
     this.dial(834, clamp(dash.boost, 0, 1), dash.boost.toFixed(1), 'boost', ['0', '', '1', '', '2'], 1, 246, 136);
     this.text(String(dash.speed), 512, 366, 66, style.ink, 'center', 700);
     this.text(dash.gear, 512, 172, 76, dash.redline ? RED : style.accent, 'center', 700);
+    if (dash.driveMode !== 'NORMAL') this.text(dash.driveModeName, 512, 408, 26, GREY);
   }
 
   private note(dash: Dashboard, y: number) {
-    const text = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.transmission === 'AUTO' ? 'Automatic' : dash.transmission === 'SEMI' ? 'Paddles' : 'Manual';
+    const text = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveMode !== 'NORMAL' ? dash.driveModeName : dash.transmission === 'AUTO' ? 'Automatic' : dash.transmission === 'SEMI' ? 'Paddles' : 'Manual';
     this.text(text, 512, y, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
   }
 
@@ -268,7 +269,7 @@ export class Cluster extends Screen {
     this.text(String(dash.speed), 512, 306, 176, dash.radarSpeeding ? '#ffb3ab' : WHITE, 'center', 700);
     this.text(dash.unit.toLowerCase(), 512, 346, 32, GREY);
     this.text(dash.gear, 236, 316, 112, dash.redline ? RED : WHITE, 'center', 700);
-    const note = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : 'Gear';
+    const note = dash.clutchPressed ? 'Clutch' : dash.shiftPrompt > 0 ? 'Shift up' : dash.shiftPrompt < 0 ? 'Shift down' : dash.driveModeName;
     this.text(note, 236, 350, 28, dash.clutchPressed || dash.shiftPrompt ? AMBER : GREY);
     this.text(dash.bankText, 890, 306, 42, WHITE, 'right');
     this.text(dash.distanceText, 890, 344, 32, GREY, 'right');
@@ -298,8 +299,8 @@ export class MapScreen extends Screen {
   draw(dash: Dashboard, map: MapView, night: boolean) {
     const { g } = this;
     const { nav } = dash;
-    this.clear(night ? '#0b1014' : '#dfe5e2');
-    const ink = night ? WHITE : '#12181d', soft = night ? GREY : '#59646c';
+    this.clear(night ? '#0b1014' : '#aab3b2');
+    const ink = WHITE, soft = GREY;
     g.save();
     g.beginPath();
     g.rect(0, 0, 470, 480);
@@ -307,7 +308,7 @@ export class MapScreen extends Screen {
     g.translate(235, 372);
     const scale = 0.62;
     // Fields
-    g.fillStyle = night ? '#101a17' : '#cfdccb';
+    g.fillStyle = night ? '#101a17' : '#9cac9b';
     for (let i = 0; i < 9; i++) g.fillRect(-300 + ((i * 157) % 520), -390 + ((i * 97) % 460), 120, 80);
     const trace = (points: number[]) => {
       g.beginPath();
@@ -341,7 +342,7 @@ export class MapScreen extends Screen {
     g.restore();
 
     const x = 494;
-    g.fillStyle = night ? '#12181d' : '#f4f6f5';
+    g.fillStyle = night ? '#12181d' : '#1a2026';
     g.fillRect(470, 0, 298, 480);
     const fit = (text: string, y: number, size: number, color: string, weight = 600) => {
       let s = size;
@@ -366,7 +367,7 @@ export class MapScreen extends Screen {
     if (nav.caution) fit(nav.caution, 236, 34, '#d9780f');
     fit(dash.weatherName, 292, 32, ink);
     fit(dash.wiperMode === 'AUTO' ? 'Wipers automatic' : `Wipers ${dash.wiperMode.toLowerCase()}`, 328, 28, soft);
-    g.fillStyle = night ? '#27323a' : '#d5dbd8';
+    g.fillStyle = '#27323a';
     g.fillRect(x, 352, 250, 2);
     fit(dash.radioTitle ? (dash.radioPlaying ? 'Now playing' : 'Paused') : 'Radio off', 396, 28, soft);
     fit(dash.radioTitle || this.carName, 438, 36, ink);

@@ -20,12 +20,19 @@ export function propMaterial(side?: Side, key = 'prop') {
       gRough=vSurface.x; gMetal=vSurface.y; gBump=vec2(0.); gAt=q;
 
 #ifdef LITE
-      if(vSurface.w>0.){
+      if(vSurface.w<0.) diffuseColor.rgb*=.62+.6*texture2D(tMacro,q/9.).b;
+      else if(vSurface.w>0.){
         vec4 k=relief(CONCRETE,q/2.4); float grain=min(mod(vSurface.w,2.),1.); diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*.97,grain); gOpen=mix(1.,.8,grain);
       }
       gSun=vSurface.w>1.9?0.:1.;
 #else
-      if(vSurface.w>0.){
+      if(vSurface.w<0.){
+        // Roof tiles: rows across the slope, each a wave of clay, with moss and new ones among the old
+        vec2 fall=normalize(up.xz+1e-4); vec2 t=vec2(dot(P.xz,vec2(-fall.y,fall.x)),dot(P.xz,fall)/max(up.y,.3))/vec2(.24,.36); vec2 id=floor(t), f=fract(t);
+        vec4 m=texture2D(tMacro,q/14.); float px=max(fwidth(t.x),fwidth(t.y)), fine=smoothstep(.7,.25,px); float odd=fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5);
+        float wave=sin(f.x*6.2832); diffuseColor.rgb*=(.62+.62*m.r)*mix(1.,(.78+.44*odd)*(.82+.22*wave)*(1.-.45*smoothstep(.82,1.,f.y)),fine);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.088,.06),smoothstep(.55,.8,m.b)*.5); gBump=vec2(0.); gRough=.9;
+      } else if(vSurface.w>0.){
         gAt=q/2.4; vec4 k=relief(CONCRETE,gAt), m=texture2D(tMacro,q/vec2(32.,16.)); vec3 kf=finish(CONCRETE,gAt).xyz;
         float grain=min(mod(vSurface.w,2.),1.);
         diffuseColor.rgb*=mix(1.,(.5+k.b*.85)*(.7+m.w*.55),grain);
@@ -52,14 +59,7 @@ export function propMaterial(side?: Side, key = 'prop') {
   });
 }
 
-/** For streets that lie on the land: drawn as if a little nearer, so the coarse ground does not show through. */
-export function streetMaterial() {
-  const material = propMaterial();
-  material.polygonOffset = true;
-  material.polygonOffsetFactor = -3;
-  material.polygonOffsetUnits = -6;
-  return material;
-}
+export { streetMaterial } from './streets';
 
 export const doubleSidedPropMaterial = () => propMaterial(DoubleSide, 'prop2');
 

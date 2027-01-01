@@ -1,6 +1,6 @@
-// Bundles src/ into two classic scripts in dist/. Classic scripts (rather than modules) are what
+// Bundles src/ into two classic scripts in dist/, and packs data/ into others. Classic scripts (rather than modules) are what
 // lets the game run by opening index.html directly from disk.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { build, context } from 'esbuild';
 
 const options = {
@@ -20,8 +20,17 @@ const options = {
 const packed = ['d100', 'streets'].map((name) => readFileSync(`data/${name}.bin`).toString('base64'));
 writeFileSync('dist/d100.js', `window.HIGHWAY_D100=${JSON.stringify(packed)};\n`);
 
-// The cars modelled in Blender
-const cars = Object.fromEntries(readdirSync('data/cars').filter((name) => name.endsWith('.bin')).map((name) => [name.slice(0, -4), readFileSync(`data/cars/${name}`).toString('base64')]));
+// The cars modelled in Blender. Their simple versions travel together, and each full one in a script of its own, fetched when needed
+mkdirSync('dist/cars', { recursive: true });
+const cars = {}, full = new Set();
+for (const file of readdirSync('data/cars').filter((name) => name.endsWith('.bin'))) {
+  const name = file.slice(0, -4), bytes = readFileSync(`data/cars/${file}`);
+  const start = 4 + bytes.readUInt32LE(0), end = start + JSON.parse(bytes.toString('utf8', 4, start)).parts[0];
+  cars[name] = Buffer.concat([bytes.subarray(0, start), bytes.subarray(end)]).toString('base64');
+  writeFileSync(`dist/cars/${name}.js`, `(window.HIGHWAY_CARS_FULL??={})[${JSON.stringify(name)}]=${JSON.stringify(bytes.subarray(start, end).toString('base64'))};\n`);
+  full.add(`${name}.js`);
+}
+for (const file of readdirSync('dist/cars')) if (!full.has(file)) rmSync(`dist/cars/${file}`);
 writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\n`);
 
 // So do the recorded sounds
@@ -35,6 +44,8 @@ await build({
   ...server, entryPoints: ['server/vercel.ts'], outfile: 'api/rooms.js', format: 'esm',
   banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
 });
+
+await build({ ...server, entryPoints: ['server/traffic.ts'], outfile: 'api/traffic.js', format: 'esm' });
 
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });

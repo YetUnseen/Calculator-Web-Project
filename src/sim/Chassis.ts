@@ -1,4 +1,5 @@
 import { clamp, lerp } from '../core/math';
+import { DRIVE_MODE_TUNING, type DriveModeTuning } from '../data/driveModes';
 import type { CarSpecs } from './types';
 
 /** The motion that the chassis moves. The player's car is one. */
@@ -12,6 +13,8 @@ export interface DrivenBody {
 }
 
 const GRAVITY = 9.81;
+/** No blow makes a car spin faster than this, in radians a second. */
+const FASTEST_SPIN = 9;
 const SUBSTEPS = 4;
 
 // Tyre: force rises with the slip angle, peaks at about 7 degrees and then fades
@@ -101,6 +104,8 @@ export class Chassis {
   wheelbase: number;
   mass: number;
   _loads: number[];
+  _specs: CarSpecs;
+  _mode: DriveModeTuning;
   controls: {
     steer: number; // -1..1, what the driver asks for
     steering: boolean; // whether a steering key is held
@@ -126,12 +131,14 @@ export class Chassis {
       handbrake: 0 // 0..1, how hard the lever is pulled: 1 locks the rear wheels
     };
     this._loads = [0, 0, 0, 0];
+    this._mode = DRIVE_MODE_TUNING.NORMAL;
     this.reset();
   }
 
   /** @param {object} specs from HighwayEconomy.getCarSpecs() */
   setSpecs(specs: CarSpecs, length: number, width: number) {
     const { chassis } = specs;
+    this._specs = specs;
     this.mass = chassis.mass * specs.massMult;
     this.wheelbase = clamp(length * 0.60, 2.45, 5.6);
     this.toFront = this.wheelbase * (1 - chassis.frontWeight);
@@ -152,6 +159,17 @@ export class Chassis {
     this._damping = lerp(0.55, 0.85, chassis.stiffness);
     // A stiffer front axle gives up a little earlier than the rear, which keeps road cars stable
     this._frontRoll = this.rearDrive === 0 ? 0.62 : 0.56;
+  }
+
+  /** What the drive mode changes, compared with the car as it is sold. */
+  setMode(mode: DriveModeTuning) {
+    const { chassis, gripMult, steerResponseMult } = this._specs;
+    this._mode = mode;
+    this.rearDrive = mode.rearOnly && chassis.rearDrive > 0 ? 1 : chassis.rearDrive;
+    this.slideAngle = chassis.slideAngle * mode.slide;
+    this.gripMult = gripMult * mode.grip;
+    this.steerResponse = steerResponseMult * mode.steering;
+    this._springRate = lerp(9.5, 19, chassis.stiffness) * Math.sqrt(mode.springs);
   }
 
   reset() {
@@ -186,7 +204,7 @@ export class Chassis {
     const sin = Math.sin(car.yawRel);
     car.speed += along * cos + across * sin;
     this.slideSpeed += across * cos - along * sin;
-    car.yawRate += turn;
+    car.yawRate = clamp(car.yawRate + turn, -FASTEST_SPIN, FASTEST_SPIN);
   }
 
   /** Sideways speed over the road, m/s. */
@@ -233,7 +251,7 @@ export class Chassis {
     const direction = v < 0 ? -1 : 1;
     const handbrake = controls.handbrake;
     const powered = controls.steering && controls.drive * this.rearDrive > 1.5;
-    this.loose = Math.max(handbrake, this.loose - h / (powered ? DRIFT_MEMORY : SLIDE_MEMORY));
+    this.loose = Math.max(handbrake, this._mode.loose, this.loose - h / (powered ? DRIFT_MEMORY : SLIDE_MEMORY));
     const totalLoad = frontLoad + loads[2] + loads[3];
     const halfTrack = this.track / 2;
     let frontX = 0;
@@ -282,7 +300,7 @@ export class Chassis {
           left = 1 - this.slipLoss * Math.min(1, excess);
         }
         const used = Math.min(0.94, Math.abs(along) / limit);
-        across = available * share * Math.sqrt(1 - used * used) * left;
+        across = available * share * Math.sqrt(1 - used * used) * left * (isFront ? 1 : this._mode.rearHold);
         if (handbrake > 0 && !isFront) {
           // The lever locks the rear wheels: they drag against the way they slide
           const slideX = v - side * halfTrack * car.yawRate;
@@ -314,14 +332,16 @@ export class Chassis {
 
     // Forwards
     const resist = controls.resist * direction;
-    let speed = v + (this.accelX - (absV > 0 ? resist : 0) + controls.grade + car.yawRate * this.slideSpeed * sliding) * h;
+    const slides = controls.locked ? 1 : sliding;
+    // The car turns under its own movement, which neither gains nor loses by that, however fast it spins
+    const turned = car.yawRate * h, same = Math.cos(turned) - 1, swapped = Math.sin(turned);
+    let speed = v + (this.accelX - (absV > 0 ? resist : 0) + controls.grade) * h + (same * v + swapped * this.slideSpeed) * slides;
     const pulls = controls.drive !== 0;
     if (!pulls && v * speed <= 0 && (controls.brake > 0 || controls.resist > 0)) speed = 0;
 
     // Sideways and turning
-    const slides = controls.locked ? 1 : sliding;
     if (slides > 0) {
-      this.slideSpeed += (this.accelY + GRAVITY * road.bank + controls.gust - car.yawRate * v) * h;
+      this.slideSpeed += (this.accelY + GRAVITY * road.bank + controls.gust) * h + same * this.slideSpeed - swapped * v;
       car.yawRate += (toFront * frontAcross - toRear * rearY + twist) / this.yawInertia * h;
       if (!controls.locked) this._stabilise(h, car, rollingV);
     }

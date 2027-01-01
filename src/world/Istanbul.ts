@@ -1,10 +1,18 @@
 import { wide } from '../core/lanes';
-import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
-import { hash01, smoothstep } from '../core/math';
+import { Group, Mesh, Vector3, type Material } from 'three';
+import { clamp, hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
-import { BANDS, FLATS, GLASS, PLAIN, STONE, STUCCO } from './City';
+import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
+import { layered, thinGeometry } from './detail';
+import { districtAt } from './districts';
+import { Facades, Houses } from './houses';
+import type { FixedPlant } from './Forest';
+import { Grounds } from './grounds';
+import { parkedCar } from './parked';
+import { Plan, walkOf } from './plan';
+import { FIRST_LAMP, MAIN_STREET, MOUTH, SIDE_STREET, STREET_LAMPS, StreetSurface } from './streets';
 import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
 import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
@@ -17,29 +25,16 @@ const CONCRETE = { color: 0xa19d94, rough: 0.9, grain: 1 };
 const ASPHALT = { color: 0x35363a, rough: 0.95, grain: 0.6 };
 /** Our edge of the road, where it has no extra lanes. */
 const ROAD_RIGHT = 10.3;
-const LANE = { color: 0x3b3b3d, rough: 0.95, grain: 0.7 };
-const PAVING = { color: 0x7f7b74, rough: 0.9, grain: 1 };
-const PAINT = { color: 0xcfcfc8, rough: 0.7 };
+const POST = { color: 0x6f767b, rough: 0.5, metal: 0.3 };
 const STREET_LIGHT = { color: 0xffc27a, rough: 0.5, glow: -9 };
-const CAR_PAINTS = [0xe8eaeb, 0xe8eaeb, 0xc9cdd0, 0x8d949a, 0x2a2d31, 0x17191c, 0x7c1f1f, 0x23406f, 0x51606b, 0xb9a88a];
 const STONE_PALE = { color: 0xcfc7b6, rough: 0.85, grain: 1 };
 const LEAD = { color: 0x6f7a80, rough: 0.45, metal: 0.55 };
 
-/** The colours that flats in Istanbul are painted in. */
-const HOUSES = [0xe9dcc3, 0xe2c9a6, 0xd9b48f, 0xe8e4da, 0xd8a58a, 0xc9d2cf, 0xe6d6a8, 0xcfa98c, 0xf0ebe0, 0xc7b59d, 0xb9c4c9, 0xdcc0b0];
-const TILES = [0x8a4a36, 0x7b4232, 0x935442, 0x6f4538];
-const WALLS: Record<BuildingKind, { walls: number[]; colors: number[] }> = {
-  [BuildingKind.HOME]: { walls: [FLATS, FLATS, FLATS, FLATS, FLATS, STUCCO, STONE], colors: HOUSES },
-  [BuildingKind.SHOP]: { walls: [GLASS, BANDS, STONE, GLASS], colors: [0xa9adb0, 0xc6c0b4, 0xd6d2c8, 0x9a9c9c, 0xb3a894] },
-  [BuildingKind.WORKS]: { walls: [BANDS, PLAIN, BANDS], colors: [0xc3c6c6, 0xaeb4b8, 0xd4d0c4, 0x8f9aa3, 0xb7a58f] },
-  [BuildingKind.MOSQUE]: { walls: [STONE], colors: [0xcfc7b6] },
-  [BuildingKind.PUBLIC]: { walls: [STUCCO, STONE, BANDS], colors: [0xe4d3a4, 0xd9c7b0, 0xc4cbd0, 0xe0dacb] }
-};
 const TOWER_WALLS = { walls: [GLASS, BANDS, STONE], colors: [0xb9bcbc, 0xa9b0b4, 0xcfccc4, 0x9ba3a8, 0xc2bdb2] };
 /** Tinted glass reflects the sky, so it needs less colour of its own. */
 const TINTS = [0x5f7f92, 0x6f8790, 0x4a6677, 0x7a8c8e, 0x53707c];
 /** Tall blocks of flats, as in every newer part of the city. */
-const FLAT_WALLS = { walls: [FLATS, FLATS, STUCCO, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
+const FLAT_WALLS = { walls: [FLATS, FLATS, FLATS, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
 /** The two tallest masts of the city are drawn as what they are. */
 const CAMLICA = 355, MASTS = 230;
 
@@ -49,35 +44,6 @@ export interface RealMaterials {
   street: Material;
 }
 
-/** Collects boxes with windows into one mesh. */
-class Facades {
-  private readonly matrices: Matrix4[] = [];
-  private readonly walls: number[] = [];
-  private readonly paints: number[] = [];
-  private static readonly unit = new BoxGeometry(1, 1, 1);
-
-  add(x: number, y: number, z: number, turn: number, w: number, h: number, d: number, kind: number, color: number, seed: number, busy: number, base: number) {
-    this.matrices.push(new Matrix4().compose(new Vector3(x, y + h / 2, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(w, h, d)));
-    this.walls.push(kind, seed, busy, base);
-    const c = new Color(color);
-    this.paints.push(c.r, c.g, c.b);
-  }
-
-  build(material: Material) {
-    if (!this.matrices.length) return null;
-    const mesh = new InstancedMesh(Facades.unit.clone(), material, this.matrices.length);
-    this.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-    mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
-    mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
-    mesh.computeBoundingSphere();
-    mesh.renderOrder = ORDER.building;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-}
-
-const UP = new Vector3(0, 1, 0);
 type Point = [number, number, number];
 
 /** A straight beam from `p` to `q`, `width` across and `thick` deep, whose top runs through both points. */
@@ -143,16 +109,19 @@ function drawMosque(b: Builder, { w, d, h }: Building, seed: number) {
 /** The buildings, bridges and signs along one stretch of the real road. */
 export class IstanbulBlock {
   readonly group = new Group();
-  readonly trees = [];
+  trees: FixedPlant[] = [];
   private readonly props = new Builder();
-  private readonly pavement = new Builder();
+  /** What is only worth drawing nearby. */
+  private readonly small = new Builder();
+  private readonly pavement = new StreetSurface();
   private readonly boards = new SignBuilder();
   private readonly origin = new Vector3();
   private readonly spotted: Place = { s: 0, d: 0 };
   private readonly edge = { x: 0, y: 0, z: 0 };
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
-  /** What is left to be made. */
+  /** What is left to be made, and when the present part of it was begun. */
   private readonly work: Iterator<void>;
+  private began = 0;
 
   constructor(
     private readonly strand: Strand, private readonly map: D100Map, private readonly land: Land, private readonly signs: IstanbulSigns,
@@ -166,26 +135,41 @@ export class IstanbulBlock {
 
   /** Makes the next part. All at once would make the picture stutter. Returns whether that was the last. */
   advance() {
+    this.began = performance.now();
     return this.work.next().done === true;
+  }
+
+  /** Whether this part has taken its time, so that the rest has to wait for the next frame. */
+  private get late() {
+    return performance.now() - this.began > 1.5;
   }
 
   private * build(): Generator<void> {
     const { map, materials, signs, from, to } = this;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     const random = randomFrom(block * 7919 + 17);
-    const facades = new Facades();
-    for (const building of map.buildings(block)) this.building(facades, building, random);
+    const plan = Plan.around(map, this.strand, from, to);
+    yield;
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt((from + to) / 2));
+    const { strand, small, origin } = this;
+    const grounds = new Grounds({ strand, map, plan, facades, small, origin, height: (x, z) => this.height(x, z) });
+    this.trees = grounds.trees;
+    const f = this.strand.path.frame((from + to) / 2), cos = Math.cos(f.heading), sin = Math.sin(f.heading);
+    for (const building of map.buildings(block)) {
+      this.building(houses, grounds, building, (building.x - f.x) * cos + (building.z - f.z) * sin, cos, sin, random);
+      if (this.late) yield;
+    }
+    for (const way of [1, -1] as const) {
+      grounds.verge(way, from, to, random);
+      if (this.late) yield;
+    }
     const mesh = facades.build(materials.facade);
     if (mesh) this.group.add(mesh);
     yield;
-    const { length } = map.streetsAt(block);
-    const share = Math.max(12, Math.ceil(length / 3));
-    for (let i = 0; i < length; i += share) {
-      this.streets(block, i, i + share, random);
-      yield;
-    }
+    yield* this.streets(block, random);
     this.ownBridge();
     this.mouths();
+    yield;
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
     map.places.forEach((place, i) => {
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
@@ -194,8 +178,13 @@ export class IstanbulBlock {
     });
 
     yield;
-    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true, ORDER.prop);
-    if (this.pavement.vertexCount) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
+    if (this.props.vertexCount + this.small.vertexCount) {
+      const { geometry, ends } = layered([this.props, this.small]);
+      const things = new Mesh(geometry, materials.prop);
+      if (this.small.vertexCount) thinGeometry(things, [ends[0], ends[1]]);
+      this.addMesh(things, true, ORDER.prop);
+    }
+    if (!this.pavement.isEmpty) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
     if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
   }
 
@@ -214,42 +203,20 @@ export class IstanbulBlock {
     return this.land.ground(x, z, this.land.near(x, z, 1), 0, this.ground).height;
   }
 
-  private building(facades: Facades, building: Building, random: () => number) {
-    const { x, z, turn, w, d, h, kind } = building;
+  /** @param d how far to the right of the road it stands; `cos` and `sin` are of the way the road goes */
+  private building(houses: Houses, grounds: Grounds, building: Building, d: number, cos: number, sin: number, random: () => number) {
+    const { x, z, turn, kind } = building;
     const y = this.height(x, z);
     if (y < SEA_Y - 0.4) return;
     const px = x - this.origin.x, pz = z - this.origin.z;
-    const seed = random(), pick = random(), shade = random();
+    grounds.yard(building, y, Math.abs(d > -8 ? d - 10 : d + 26), random);
     if (kind === BuildingKind.MOSQUE) {
+      const seed = random();
       this.props.at(px, y, pz, (b) => drawMosque(b, building, seed), 0, turn);
       return;
     }
-    const { walls, colors } = h <= 42 || kind === BuildingKind.WORKS ? WALLS[kind] : kind === BuildingKind.HOME ? FLAT_WALLS : TOWER_WALLS;
-    // Courthouses, hospitals and the like are of stone
-    const wall = kind === BuildingKind.PUBLIC && h > 30 && w * d > 4000 ? STONE : walls[Math.floor(pick * walls.length)];
-    const below = 3.5;
-    facades.add(px, y - below, pz, turn, w, h + below, d, wall, wall === GLASS ? TINTS[Math.floor(shade * TINTS.length)] : colors[Math.floor(shade * colors.length)], seed, 0.2 + random() * 0.3, -below);
-    if (kind === BuildingKind.HOME && h < 34 && w * d < 620 && random() < 0.72) this.roof(px, y + h, pz, turn, w, d, TILES[Math.floor(random() * TILES.length)]);
-    else if (w * d > 90) {
-      // Lift housings and tanks on the flat roofs
-      const c = Math.cos(turn), n = Math.sin(turn);
-      const ax = (random() - 0.5) * w * 0.5, az = (random() - 0.5) * d * 0.5;
-      const size = 2.4 + random() * 2.6;
-      facades.add(px + ax * c + az * n, y + h, pz - ax * n + az * c, turn, size, 1.6 + random() * 1.8, size * 0.8, PLAIN, 0x8d8b86, seed, 0, 60);
-    }
-  }
-
-  /** A roof of red tiles that slopes to all four sides. */
-  private roof(x: number, y: number, z: number, turn: number, w: number, d: number, color: number) {
-    const long = w > d;
-    const a = (long ? w : d) / 2 + 0.5, c = (long ? d : w) / 2 + 0.5;
-    const rise = Math.min(3.4, c * 0.42), ridge = Math.max(0, a - c);
-    this.props.use({ color, rough: 0.85, grain: 0.7 }).at(x, y, z, (b) => {
-      b.face([-a, 0, c], [a, 0, c], [ridge, rise, 0], [-ridge, rise, 0]);
-      b.face([a, 0, -c], [-a, 0, -c], [-ridge, rise, 0], [ridge, rise, 0]);
-      b.face([a, 0, c], [a, 0, -c], [ridge, rise, 0], [ridge, rise, 0]);
-      b.face([-a, 0, -c], [-a, 0, c], [-ridge, rise, 0], [-ridge, rise, 0]);
-    }, 0, long ? turn : turn + Math.PI / 2);
+    const way = d > -8 ? -1 : 1;
+    houses.add(building, px, y, pz, Math.abs(d > -8 ? d - 10 : d + 26), cos * way, sin * way, random);
   }
 
   private place(s: number, d: number, up: number): Point {
@@ -258,13 +225,14 @@ export class IstanbulBlock {
   }
 
   /** The real streets around the D-100, laid on the land. */
-  private streets(block: number, first: number, end: number, random: () => number) {
-    const { map, land, origin, pavement: b, props } = this;
+  private * streets(block: number, random: () => number): Generator<void> {
+    const { map, land, origin, pavement, props, small } = this;
     const { path } = this.strand;
     const LIFT = 0.24;
     const middle = path.frame((this.from + this.to) / 2);
     const cos = Math.cos(middle.heading), sin = Math.sin(middle.heading);
-    for (const street of map.streetsAt(block).slice(first, end)) {
+    for (const street of map.streetsAt(block)) {
+      if (this.late) yield;
       const { width, main, bridge, points } = street;
       const last = points.length / 2 - 1;
       // Places every few metres, so the street follows the ground
@@ -307,11 +275,12 @@ export class IstanbulBlock {
         const top = Math.max(y, SEA_Y + (bridge ? 3 : 0.6)) + LIFT + arch;
         return [px - origin.x, this.beside(top, px, pz) + up, pz - origin.z];
       };
-      const walk = near && !bridge && (main ? 2.2 : 1.7);
+      const walk = near && !bridge ? walkOf(street) : 0, kind = main ? MAIN_STREET : SIDE_STREET;
+      const look = Math.floor(hash01(points[0] * 0.37 + points[1] * 0.11) * 16);
       const nearS = (this.from + this.to) / 2;
       /** Whether another street takes up this place beside the middle of ours. */
       const taken = (row: (typeof rows)[number], d: number, margin: number) => map.onStreet(row.x + row.ox * d, row.z + row.oz * d, nearS, margin, street);
-      let before: Point[] | null = null;
+      let before: { edge: Point[]; road: number[]; outer: number[] } | null = null;
       let lastRow = rows[0];
       for (const row of rows) {
         const d = off(row.x, row.z);
@@ -321,55 +290,64 @@ export class IstanbulBlock {
           continue;
         }
         // The road lies a little above the pavements, so that they do not cross it at corners
-        const now = [spot(row, -half, 0.05), spot(row, half, 0.05)];
+        const edge = [spot(row, -half, 0.05), spot(row, half, 0.05)];
         if (!bridge && Math.abs(d) < 90) {
           // Never lower than the land under its middle
-          const rise = Math.min(2.5, spot(row, 0, 0.05)[1] - (now[0][1] + now[1][1]) / 2);
-          if (rise > 0) for (const p of now) p[1] += rise;
+          const rise = Math.min(2.5, spot(row, 0, 0.05)[1] - (edge[0][1] + edge[1][1]) / 2);
+          if (rise > 0) for (const p of edge) p[1] += rise;
         }
-        if (walk) now.push(spot(row, -half - walk, 0), spot(row, half + walk, 0));
+        const open = half < 2.9 || !taken(row, 0, 1) ? 1 : 0;
+        const corner = (p: Point, across: number) => pavement.point(p, across, row.along, half, kind, open, look);
+        const now = {
+          edge, road: [corner(edge[0], -half), corner(edge[1], half)],
+          outer: walk ? [corner(spot(row, -half - walk, 0), -half - walk), corner(spot(row, half + walk, 0), half + walk)] : []
+        };
         if (before) {
-          b.use(LANE).face(before[0], before[1], now[1], now[0]);
+          pavement.quad(before.road[0], before.road[1], now.road[1], now.road[0]);
           if (walk) {
-            const lift = ([x, y, z]: Point): Point => [x, y - 0.05, z];
             // Pavements stop where streets meet
             const between = { ...row, x: (row.x + lastRow.x) / 2, z: (row.z + lastRow.z) / 2 };
             const free = (d: number) => ![row, between, lastRow].some((at) => taken(at, d, 0.2));
-            b.use(PAVING);
-            if (free(-half - walk * 0.6)) b.face(before[2], lift(before[0]), lift(now[0]), now[2]);
-            if (free(half + walk * 0.6)) b.face(lift(before[1]), before[3], now[3], lift(now[1]));
+            if (free(-half - walk * 0.6)) pavement.quad(before.outer[0], before.road[0], now.road[0], now.outer[0]);
+            if (free(half + walk * 0.6)) pavement.quad(before.road[1], before.outer[1], now.outer[1], now.road[1]);
           }
-          if (bridge) slab(b.use(CONCRETE), mid(before[0], before[1], -0.05), mid(now[0], now[1], -0.05), width + 0.8, 0.9);
+          if (bridge) slab(props.use(CONCRETE), mid(before.edge[0], before.edge[1], -0.05), mid(edge[0], edge[1], -0.05), width + 0.8, 0.9);
         }
         before = now;
         lastRow = row;
       }
       if (bridge) continue;
-      if (near && width > 7) {
-        b.use(PAINT);
-        for (let i = 1; i < rows.length; i++) {
-          if (taken(rows[i - 1], 0, 1) || taken(rows[i], 0, 1)) continue;
-          const at = (t: number, d: number): Point => {
-            const p = spot(rows[i - 1], d, 0.08), q = spot(rows[i], d, 0.08);
-            return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
-          };
-          b.face(at(0.1, -0.07), at(0.1, 0.07), at(0.5, 0.07), at(0.5, -0.07));
-        }
-      }
-      let lamp = -20;
+      let lamp = FIRST_LAMP, tree = 4 + random() * 8;
       for (let i = 1; i < rows.length; i++) {
-        const row = rows[i];
+        const row = rows[i], past = rows[i - 1];
         const d = off(row.x, row.z);
         // Nothing may stick up through a viaduct
         const under = d > -29 && d < 13.5;
-        if (main && row.along - lamp > 36) {
-          lamp = row.along;
-          const side = 1;
-          if (under || taken(row, side * (half + 0.7), 0.5)) continue;
-          const [x, y, z] = spot(row, side * (half + 0.7), 0);
-          if (Math.abs(d) < 160) props.use(STEEL).at(x, y, z, () => props.post(0.09, 0.06, 7.6, 6));
-          props.use(STREET_LIGHT).at(x - row.ox * side * 0.9, y + 7.6, z - row.oz * side * 0.9, () => props.box(0.5, 0.16, 0.5));
-        } else if (!main && Math.abs(d) < 170 && random() < (Math.abs(d) < 90 ? 0.3 : 0.6) && !taken(row, 0, 2.5)) this.parked(row, spot, half, random);
+        while (row.along >= lamp) {
+          // Where the shader has its pool of light
+          const t = clamp((lamp - past.along) / (row.along - past.along || 1), 0, 1);
+          const at = { ...row, x: past.x + (row.x - past.x) * t, z: past.z + (row.z - past.z) * t, along: lamp };
+          lamp += STREET_LAMPS;
+          if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5)) continue;
+          const [x, y, z] = spot(at, half + 0.7, 0), high = main ? 7.6 : 5.4;
+          if (Math.abs(d) < 160) (main ? props : small).use(POST).at(x, y, z, (b) => b.post(0.09, 0.055, high, main ? 6 : 5));
+          (main ? props : small).use(STREET_LIGHT).at(x - row.ox * 0.9, y + high, z - row.oz * 0.9, (b) => b.box(0.5, 0.14, 0.5));
+        }
+        if (walk && Math.abs(d) < 170 && row.along > tree && !under) {
+          tree = row.along + 9 + random() * 14;
+          const side = random() < 0.5 ? 1 : -1, at = side * (half + walk - 0.6);
+          if (random() < (main ? 0.6 : 0.34) && !taken(row, at, 1)) {
+            const [x, y, z] = spot(row, at, 0);
+            this.trees.push({ x: x + origin.x, y, z: z + origin.z, name: random() < 0.7 ? 'oak' : 'birch', size: 0.36 + random() * 0.2 });
+          }
+        }
+        if (!main && !under && Math.abs(d) < 170 && !taken(row, 0, 2.5)) {
+          for (const side of half > 2.4 ? [1, -1] : [1]) {
+            if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3)) continue;
+            const [x, y, z] = spot(row, side * (half - 0.95), 0);
+            small.at(x, y, z, (b) => parkedCar(b, random), 0, Math.atan2(-row.oz, row.ox) + (random() < 0.5 ? Math.PI : 0));
+          }
+        }
       }
     }
   }
@@ -388,9 +366,9 @@ export class IstanbulBlock {
 
   /** The asphalt between the D-100 and the streets that join it. */
   private mouths() {
-    const { strand, pavement: b } = this;
+    const { strand, pavement } = this;
     for (const side of [1, -1] as const) {
-      let before: { open: number; points: Point[] } | null = null;
+      let before: { open: number; corners: number[] } | null = null;
       const steps = Math.max(1, Math.round((this.to - this.from) / 4));
       for (let i = 0; i <= steps; i++) {
         const s = this.from + ((this.to - this.from) * i) / steps;
@@ -398,33 +376,17 @@ export class IstanbulBlock {
         const open = side > 0 ? row.openRight : row.openLeft;
         const edge = side > 0 ? row.right : OPPOSING_OUTER;
         const at = (out: number): Point => this.place(s, edge + side * out, -0.08 * Math.min(1, Math.max(0, out) / FRONTAGE) + 0.004);
-        const now = { open, points: [at(-0.25), at(Math.max(open, 0.05) / 2), at(Math.max(open, 0.05))] };
+        const now = { open, corners: [-0.25, Math.max(open, 0.05) / 2, Math.max(open, 0.05)].map((out) => pavement.point(at(out), out, s, open, MOUTH)) };
         if (before && (open || before.open)) {
-          b.use(LANE);
           for (let k = 0; k < 2; k++) {
-            const [p, q, r, t] = [before.points[k], before.points[k + 1], now.points[k + 1], now.points[k]];
-            if (side > 0) b.face(p, q, r, t);
-            else b.face(q, p, t, r);
+            const [p, q, r, t] = [before.corners[k], before.corners[k + 1], now.corners[k + 1], now.corners[k]];
+            if (side > 0) pavement.quad(p, q, r, t);
+            else pavement.quad(q, p, t, r);
           }
         }
         before = now;
       }
     }
-  }
-
-  /** A car left at the kerb. */
-  private parked<T extends { ox: number; oz: number }>(row: T, spot: (row: T, d: number, up: number) => Point, half: number, random: () => number) {
-    const side = random() < 0.5 ? 1 : -1;
-    const [x, y, z] = spot(row, side * (half - 1), 0);
-    const color = CAR_PAINTS[Math.floor(random() * CAR_PAINTS.length)];
-    const long = 3.9 + random() * 0.7;
-    this.props.at(x, y, z, (b) => {
-      b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 0.62, 0, () => b.box(1.72, 0.66, long, 0.16));
-      b.use({ color: 0x15191d, rough: 0.12 }).at(0, 1.16, 0.18, () => b.box(1.46, 0.5, long * 0.52, 0.2));
-      b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 1.43, 0.18, () => b.box(1.3, 0.06, long * 0.4, 0.03));
-      b.use({ color: 0x101112, rough: 0.9 });
-      for (const end of [-1, 1]) b.at(0, 0.31, end * long * 0.31, () => b.box(1.74, 0.62, 0.6, 0.18));
-    }, 0, Math.atan2(-row.oz, row.ox));
   }
 
   /** What holds the road up where it is a bridge itself. */

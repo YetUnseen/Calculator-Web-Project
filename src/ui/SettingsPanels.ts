@@ -1,3 +1,4 @@
+import type { DriveMode } from '../data/driveModes';
 import type { RoadChoice, SeatConfig } from '../save/saveData';
 import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
 import type { TransmissionMode } from '../sim/types';
@@ -14,16 +15,18 @@ const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number)
   fov: { scale: 1, text: (v) => `${v}°` }
 };
 
-export type Toggle = 'gauges' | 'units' | 'mirror' | 'mute' | 'quality' | 'blur';
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur';
 
 /** What each control does. */
 export interface SettingsActions {
   setCamera(index: number): void;
   setTransmission(mode: TransmissionMode): void;
+  setDriveMode(mode: DriveMode): void;
   setWeather(index: number): void;
   /** The places on the D-100 that a drive can start from. */
   readonly places: readonly string[];
   setTraffic(level: number): void;
+  setFreeLane(lane: number): void;
   setRoad(road: RoadChoice): void;
   setStart(place: number): void;
   setAssist(mode: AssistMode): void;
@@ -36,14 +39,19 @@ export interface SettingsActions {
 export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
+  driveMode: DriveMode;
   weather: number;
   traffic: number;
+  /** How busy the real road is, for the level that follows it, or null for the other levels. */
+  live: string | null;
+  freeLane: number;
   road: RoadChoice;
   start: number;
   assist: SpeedAssist;
   metric: boolean;
   analog: boolean;
   mirror: boolean;
+  minimap: boolean;
   muted: boolean;
   motionBlur: boolean;
   quality: string;
@@ -66,8 +74,10 @@ export class SettingsPanels {
     };
     choose('data-set-camera', (value) => actions.setCamera(Number(value)));
     choose('data-set-trans', (value) => actions.setTransmission(value as TransmissionMode));
+    choose('data-set-mode', (value) => actions.setDriveMode(value as DriveMode));
     choose('data-set-weather', (value) => actions.setWeather(Number(value)));
     choose('data-set-traffic', (value) => actions.setTraffic(Number(value)));
+    choose('data-set-free-lane', (value) => actions.setFreeLane(Number(value)));
     choose('data-set-road', (value) => actions.setRoad(value as RoadChoice));
     for (const list of all<HTMLSelectElement>('[data-start]')) {
       list.append(...actions.places.map((name, i) => new Option(name, String(i))));
@@ -98,11 +108,17 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, weather, traffic, road, start, assist, metric, analog, mirror, muted, motionBlur, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, weather, traffic, live, freeLane, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
+    this.mark('data-set-mode', driveMode);
     this.mark('data-set-weather', weather);
     this.mark('data-set-traffic', traffic);
+    this.mark('data-set-free-lane', freeLane);
+    for (const note of all('[data-live-traffic]')) {
+      note.hidden = live === null;
+      note.textContent = live;
+    }
     this.mark('data-set-road', road);
     for (const list of all<HTMLSelectElement>('[data-start]')) {
       list.value = String(start);
@@ -115,6 +131,7 @@ export class SettingsPanels {
       gauges: analog ? 'Analog' : 'Digital',
       units: speedUnit(metric),
       mirror: mirror ? 'On' : 'Off',
+      minimap: minimap ? 'On' : 'Off',
       mute: muted ? 'Off' : 'On',
       blur: motionBlur ? 'On' : 'Off',
       quality

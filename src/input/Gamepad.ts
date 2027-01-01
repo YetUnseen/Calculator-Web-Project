@@ -4,7 +4,7 @@ const TRIGGER_DEAD_ZONE = 0.04;
 /** Buttons of a standard gamepad while driving. */
 export const PAD_ACTIONS: Record<number, string> = {
   0: 'clutch', 1: 'handbrake', 2: 'headlights', 3: 'camera', 4: 'shiftDown', 5: 'shiftUp',
-  8: 'garage', 9: 'pause', 10: 'horn', 12: 'cruise', 13: 'hazards', 14: 'signalLeft', 15: 'signalRight'
+  8: 'garage', 9: 'pause', 10: 'horn', 11: 'driveMode', 12: 'cruise', 13: 'hazards', 14: 'signalLeft', 15: 'signalRight'
 };
 const BRAKE = 6;
 const THROTTLE = 7;
@@ -21,6 +21,8 @@ export function shapeStick(value: number) {
 interface GamepadHandlers {
   inMenu(): boolean;
   drive(steer: number, throttle: number, brake: number): void;
+  /** Where the right stick points, in radians: 0 is up, and it grows to the right. Null while nobody touches it. */
+  look(direction: number | null): void;
   press(id: string): unknown;
   release(id: string): void;
   menu(id: string): void;
@@ -74,6 +76,7 @@ export class Gamepad {
       this._request = 0;
       this.releaseAll();
       this.handlers.drive(0, 0, 0);
+      this.handlers.look(null);
       return;
     }
     this._request = requestAnimationFrame(this._read);
@@ -82,7 +85,11 @@ export class Gamepad {
       const { value } = pad.buttons[button];
       return value > TRIGGER_DEAD_ZONE ? value : 0;
     };
-    if (!handlers.inMenu()) handlers.drive(shapeStick(pad.axes[0]), trigger(THROTTLE), trigger(BRAKE));
+    if (!handlers.inMenu()) {
+      handlers.drive(shapeStick(pad.axes[0]), trigger(THROTTLE), trigger(BRAKE));
+      const [, , x = 0, y = 0] = pad.axes;
+      handlers.look(Math.hypot(x, y) > 0.55 ? Math.atan2(x, -y) : null);
+    }
 
     pad.buttons.forEach(({ pressed }, button) => {
       if (pressed === this._down.has(button)) return;

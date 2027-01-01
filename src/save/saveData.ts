@@ -4,7 +4,9 @@ import {
 } from '../data/cars';
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
+import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
 import type { TransmissionMode } from '../sim/types';
+import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
 export const STORAGE_KEY = 'highway_drive_save_v1';
 const BACKUP_KEY = STORAGE_KEY + '_unreadable';
@@ -17,6 +19,8 @@ export type QualityMode = (typeof QUALITY_MODES)[number];
 export const CAMERA_COUNT = 4;
 export const WEATHER_COUNT = 6;
 export const DEFAULT_SEAT_CONFIG = { y: 0, z: 0, pitchDeg: 0, fov: 74 };
+
+export type { TouchSettings } from './touch';
 
 export interface SeatConfig {
   y: number;
@@ -33,6 +37,8 @@ export interface Settings {
   metric: boolean;
   camera: number;
   mirror: boolean;
+  /** The map in the corner. */
+  minimap: boolean;
   weather: number;
   quality: QualityMode;
   road: RoadChoice;
@@ -40,8 +46,12 @@ export interface Settings {
   start: number;
   /** See `TRAFFIC_LEVELS`. */
   traffic: number;
+  /** The lane that other cars leave free, from the left, or -1 for none. */
+  freeLane: number;
   motionBlur: boolean;
   muted: boolean;
+  driveMode: DriveMode;
+  touch: TouchSettings;
   bindings: Bindings;
 }
 
@@ -78,13 +88,17 @@ function makeDefaultSettings(): Settings {
     metric: true,
     camera: 0,
     mirror: true,
+    minimap: true,
     weather: 0,
     quality: 'AUTO',
     road: 'D100',
     start: 0,
     traffic: 1,
+    freeLane: -1,
     motionBlur: true,
     muted: false,
+    driveMode: 'NORMAL',
+    touch: makeDefaultTouch(),
     bindings: { ...DEFAULT_BINDINGS }
   };
 }
@@ -157,14 +171,18 @@ function sanitizeSettings(raw: unknown): Settings {
     metric: bool(raw.metric, def.metric),
     camera: clamp(Math.floor(finite(raw.camera, 0)), 0, CAMERA_COUNT - 1),
     mirror: bool(raw.mirror, def.mirror),
+    minimap: bool(raw.minimap, def.minimap),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
-    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
+    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 5),
+    freeLane: clamp(Math.floor(finite(raw.freeLane, -1)), -1, 3),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
+    driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
+    touch: sanitizeTouch(raw.touch),
     bindings
   };
 }

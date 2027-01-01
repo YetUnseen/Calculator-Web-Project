@@ -5,6 +5,7 @@ import type { Weather } from '../data/weather';
 import { Cockpit } from '../cockpit/Cockpit';
 import type { BeamMode, CarSpecs } from '../sim/types';
 import type { CarGlow } from './TrafficView';
+import { OwnCaster } from './Casters';
 import { addWheels, BodyModel, type Detail, type Lights } from './Fleet';
 import { bodyOf } from './shapes';
 import { modelInfo } from './models';
@@ -20,7 +21,7 @@ const TINTS: Record<string, [number, number, number]> = {
 };
 /** How far the body sits below or above where it was built, in metres. */
 const RIDE: Record<string, number> = { low: -0.022, slammed: -0.042, high: 0.045 };
-const ROOF_KIND: Record<string, number> = { stock: 0, carbon: 2, paint: 3 };
+const ROOF_KIND: Record<string, number> = { carbon: 2, paint: 3 };
 
 const colorOf = (field: StyleField, id: string) => {
   const hex = styleHex(field, id);
@@ -34,7 +35,7 @@ export function dress(uniforms: BodyUniforms, custom: CustomStyle, ownRim: numbe
   if (stripe) uniforms.uStripe.value.set(stripe.r, stripe.g, stripe.b, 1);
   uniforms.uFinish.value.fromArray(FINISHES[custom.finish as keyof typeof FINISHES] ?? FINISHES.stock);
   const roof = colorOf('roof', custom.roof) ?? new Color();
-  uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
+  if (custom.roof !== 'stock') uniforms.uRoof.value.set(roof.r, roof.g, roof.b, ROOF_KIND[custom.roof] ?? 1);
   uniforms.uLook.value.set(
     custom.trim === 'black' ? 1 : 0, custom.taillights === 'smoke' ? 1 : custom.taillights === 'clear' ? 2 : 0,
     Math.max(0, STYLING.stripeForm.options.findIndex(({ id }) => id === custom.stripeForm)), custom.finish === 'flip' ? 2 : custom.finish === 'pearl' ? 1 : 0
@@ -65,6 +66,8 @@ export class PlayerCar {
   readonly model: BodyModel;
   readonly wheels: Wheels;
   readonly cabin = new Group();
+  /** Throws its shadow on the road; there is none in the garage. */
+  private readonly caster: OwnCaster | null = null;
   private readonly plates: Group;
   readonly cockpit: Cockpit;
   readonly shape;
@@ -98,6 +101,15 @@ export class PlayerCar {
     this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors, custom);
     this.cabin.add(this.cockpit.group);
     scene.add(...this.model.openWindows());
+    this.model.mesh.castShadow = this.wheels.mesh.castShadow = false;
+    if (!mirrors) return;
+    this.caster = new OwnCaster(archetype, custom);
+    scene.add(this.caster.mesh);
+  }
+
+  /** Readies its shadow for one of the shadow maps, or takes it away again with -1. */
+  cast(map: number) {
+    this.caster?.show(map);
   }
 
   /** Colour of the light below the car, if it has one. */
@@ -132,6 +144,9 @@ export class PlayerCar {
     this.cabin.matrixWorldNeedsUpdate = true;
     this.plates.matrix.copy(body);
     this.plates.matrixWorldNeedsUpdate = true;
+    if (!this.caster) return;
+    this.caster.mesh.matrix.copy(body);
+    this.caster.mesh.matrixWorldNeedsUpdate = true;
   }
 
   /** @param night how dark it is, 0 to 1 */
@@ -155,7 +170,7 @@ export class PlayerCar {
     const { shape, body } = this;
     const { design } = shape.shape;
     if (design) {
-      return design.exhaust.flatMap(({ x, y }) => (x ? [-x, x] : [0]).map((side) => new Vector3(side, y, shape.z1 + 0.05).applyMatrix4(body)));
+      return design.exhaust.flatMap(({ x, y, side }) => (side ? [side * x] : x ? [-x, x] : [0]).map((at) => new Vector3(at, y, shape.z1 + 0.05).applyMatrix4(body)));
     }
     const count = shape.shape.exhausts;
     if (!count) return [];
@@ -185,6 +200,7 @@ export class PlayerCar {
     this.wheels.mesh.geometry.dispose();
     this.cabin.removeFromParent();
     this.plates.removeFromParent();
+    this.caster?.dispose();
     const plates = this.plates.children.map((part) => {
       const { geometry, material } = part as Mesh<PlaneGeometry, MeshStandardMaterial>;
       geometry.dispose();

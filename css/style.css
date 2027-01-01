@@ -15,11 +15,16 @@
   --narrow: "Barlow Condensed", "Arial Narrow", sans-serif;
   --road: Overpass, "Highway Gothic", system-ui, sans-serif;
   --edge: 16px;
+  /* Width of the map, and what it takes from the corner with a gap */
+  --map: clamp(168px, 15vw, 236px);
+  --map-room: calc(var(--map) + 10px);
   --safe-l: max(var(--edge), env(safe-area-inset-left));
   --safe-r: max(var(--edge), env(safe-area-inset-right));
   --safe-t: max(var(--edge), env(safe-area-inset-top));
   --safe-b: max(var(--edge), env(safe-area-inset-bottom));
 }
+
+html.no-map { --map-room: 0px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
@@ -193,7 +198,7 @@ kbd {
 
 .hud-tools { position: absolute; top: var(--safe-t); display: flex; background: var(--panel); border-radius: 6px; overflow: hidden; }
 .hud-tools-left { left: var(--safe-l); }
-.hud-tools-right { right: var(--safe-r); }
+.hud-tools-right { right: calc(var(--safe-r) + var(--map-room)); }
 .tool { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .tool + .tool { border-left: 1px solid var(--line); }
 .tool .icon { width: 18px; height: 18px; }
@@ -214,33 +219,32 @@ kbd {
   border-radius: 11px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 3px 10px rgba(0, 0, 0, .35);
 }
-.guide { display: flex; flex-direction: column; align-items: flex-end; font-family: var(--road); }
-.guide-exit {
-  margin: 0 12px -2px 0;
-  padding: 5px 9px 3px;
-  border-radius: 5px 5px 0 0;
-  background: var(--sign);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-  font: 700 12px/1 var(--road);
-}
-.guide-face { min-width: 230px; padding: 10px 16px 7px; border-radius: 7px; background: var(--sign); box-shadow: inset 0 0 0 2px var(--sign), inset 0 0 0 3.5px var(--ink); text-align: center; }
-.guide-road { font: 600 12px/1.3 var(--road); opacity: .85; }
-.guide-line { display: flex; align-items: baseline; justify-content: center; gap: 14px; font: 700 19px/1.35 var(--road); white-space: nowrap; }
-.guide-line span { font-size: 16px; font-variant-numeric: tabular-nums; }
-.guide.city .guide-face, .guide.real .guide-face { background: #1d4f91; box-shadow: inset 0 0 0 2px #1d4f91, inset 0 0 0 3.5px var(--ink); }
-.guide.city .guide-line, .guide.ramp .guide-line { font-size: 15px; }
-.guide-only { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: stretch; margin-top: -4px; padding: 7px 12px 5px; border-radius: 0 0 7px 7px; background: var(--amber); color: #15130c; font: 800 14px/1 var(--road); }
-.guide-only .icon { width: 15px; height: 15px; stroke-width: 3; }
-.hud-notes { display: flex; gap: 8px; }
+
+/* The map in the corner */
+.hud-corner { position: absolute; top: var(--safe-t); right: var(--safe-r); width: var(--map); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.map { position: relative; display: block; width: 100%; border: 2px solid #101214; border-radius: 9px; overflow: hidden; background: #333a36; box-shadow: 0 2px 9px rgba(0, 0, 0, .35); text-align: left; }
+.map[hidden] { display: none; }
+.map canvas { display: block; width: 100%; aspect-ratio: 1.42; }
+.map-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 9px 3px; background: #15181a; font: 600 14px/1.25 var(--road); }
+.map-line strong { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.map-line span { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-line.exit { background: var(--amber); color: #15130c; }
+.map-line.exit span { color: inherit; }
+.hud-notes { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .note { padding: 5px 10px 4px; border-radius: 4px; background: var(--panel); font: 600 14px/1.1 var(--text); }
 .note.caution { background: var(--amber); color: #15130c; }
 
-.alerts { position: absolute; z-index: 30; left: 50%; top: 32%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-align: center; text-shadow: 0 1px 3px rgba(0, 0, 0, .75), 0 0 14px rgba(0, 0, 0, .35); white-space: nowrap; }
-.toast { font: 600 18px/1.3 var(--text); animation: appear .14s ease-out; }
-.bonus { font: 700 28px/1.1 var(--narrow); font-variant-numeric: tabular-nums; color: var(--ink); animation: appear .14s ease-out; }
+/* Messages: under the money, out of the way of the road */
+.alerts { position: absolute; z-index: 30; left: var(--safe-l); top: calc(var(--safe-t) + 50px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(340px, 44vw); pointer-events: none; }
+html.in-room .alerts { top: calc(var(--safe-t) + 190px); }
+.alerts > * { padding: 6px 12px 5px; border-radius: 6px; background: var(--panel); animation: appear .16s ease-out; }
+.toast { font: 600 15px/1.3 var(--text); }
+.bonus { font: 700 21px/1.1 var(--narrow); font-variant-numeric: tabular-nums; color: #8fe0ae; }
 .bonus.fine { color: #ff8176; }
-@keyframes appear { from { opacity: 0; transform: translateY(6px); } }
-html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; }
+@keyframes appear { from { opacity: 0; transform: translateX(-10px); } }
+html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-width: none; transform: translateX(-50%); align-items: center; }
+#game-canvas { touch-action: none; }
+#game-canvas.turning { cursor: grabbing; }
 
 .hint { position: absolute; left: var(--safe-l); bottom: var(--safe-b); display: grid; grid-template-columns: repeat(2, auto); gap: 7px 18px; padding: 12px 14px; border-radius: 6px; background: var(--panel); font-size: 14px; color: var(--dim); transition: opacity .6s; }
 .hint span { display: flex; align-items: center; gap: 4px; }
@@ -269,6 +273,11 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; }
 .limit { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 9px; border: 5.5px solid #c62a22; border-radius: 50%; background: #f4f4f2; color: #15181a; font: 700 18px/1 var(--narrow); letter-spacing: -.02em; }
 .limit.over { box-shadow: 0 0 0 3px var(--red); }
 .dash-digital { display: flex; align-items: flex-end; gap: 18px; }
+.mode { min-height: 22px; margin-right: 8px; padding: 1px 8px 0; border-radius: 4px; background: rgba(243, 241, 234, .12); font: 600 14px/20px var(--narrow); }
+.mode.sport { background: var(--red); color: #fff; }
+.mode.track { background: var(--amber); color: #15130c; }
+.mode.drift { background: var(--blue); color: #10151a; }
+.seg-modes button { font-size: 13px; }
 .gear { position: relative; padding-bottom: 7px; }
 .gear strong { font: 700 34px/1 var(--narrow); }
 .gear strong.redline { color: var(--red); }
@@ -337,6 +346,12 @@ html.analog .limit { display: none; }
 .toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; border-bottom: 1px solid var(--line); font-weight: 500; }
 .toggle span { color: var(--dim); }
 @media (hover: hover) { .toggle:hover span { color: var(--ink); } }
+#pause-tab-controls .settings { margin-bottom: 24px; }
+@media (hover: none) { html.touch #pause-tab-controls > :not(.settings) { display: none; } }
+.settings .sub { margin: 10px 0 7px; font-weight: 500; }
+.settings .pair { margin-top: 12px; }
+.slider.first { padding-top: 10px; }
+.slider[hidden] { display: none; }
 .slider { display: grid; grid-template-columns: 1fr auto; padding-bottom: 8px; }
 .slider output { color: var(--dim); font-variant-numeric: tabular-nums; }
 .slider input { grid-column: span 2; }
@@ -523,23 +538,50 @@ html:not([data-state="driving"]) #hud-tags { visibility: hidden; }
 .pads { display: none; }
 html.touch .pads { display: block; }
 html.touch kbd, html.touch .hint { display: none; }
-.touch-side { position: absolute; bottom: var(--safe-b); display: grid; gap: 8px; }
-.touch-left { left: var(--safe-l); }
-.touch-right { right: var(--safe-r); justify-items: end; }
+.pads { opacity: var(--opacity, 1); }
+.pads [hidden] { display: none; }
+.touch-only { display: none; }
+html.touch .touch-only { display: block; }
+.touch-side { position: absolute; bottom: var(--safe-b); display: grid; gap: 8px; transform: scale(var(--size, 1)); }
+.touch-left, .swapped .touch-right { left: var(--safe-l); right: auto; justify-items: start; transform-origin: left bottom; }
+.touch-right, .swapped .touch-left { left: auto; right: var(--safe-r); justify-items: end; transform-origin: right bottom; }
+.swapped .touch-pedals { flex-direction: row-reverse; }
 .touch-btn { display: grid; place-items: center; min-width: 52px; height: 46px; padding: 0 10px; border-radius: 8px; background: rgba(18, 21, 23, .62); font-weight: 600; font-size: 14px; touch-action: none; }
 .touch-btn.pressed { background: rgba(243, 241, 234, .85); color: var(--asphalt); }
 .touch-btn.on { color: var(--green); }
 #touch-lights.on { color: var(--blue); }
 #touch-hazards.on, #touch-handbrake.on { color: var(--red); }
-.touch-steer { position: relative; display: flex; align-items: center; justify-content: space-between; width: clamp(172px, 28vw, 230px); height: 86px; padding: 0 16px; border-radius: 12px; background: rgba(18, 21, 23, .62); touch-action: none; }
+.touch-steer { position: relative; display: none; align-items: center; justify-content: space-between; width: clamp(172px, 28vw, 230px); height: 86px; padding: 0 16px; border-radius: 12px; background: rgba(18, 21, 23, .62); touch-action: none; }
 .touch-steer-knob { position: absolute; left: 50%; top: 11px; width: 64px; height: 64px; margin-left: -32px; border-radius: 10px; background: rgba(243, 241, 234, .85); }
+[data-steering="SLIDER"] .touch-steer { display: flex; }
+.touch-arrows, .touch-wheel { display: none; }
+[data-steering="ARROWS"] .touch-arrows { display: flex; }
+.touch-arrow { width: clamp(84px, 13vw, 108px); height: 92px; border-radius: 12px; }
+.touch-arrow .icon { width: 30px; height: 30px; }
+.touch-wheel { width: 158px; height: 158px; border-radius: 50%; background: rgba(18, 21, 23, .5); touch-action: none; pointer-events: auto; cursor: grab; }
+[data-steering="WHEEL"] .touch-wheel { display: block; }
+.touch-wheel svg { display: block; width: 100%; height: 100%; fill: rgba(243, 241, 234, .72); transform: rotate(var(--turn, 0rad)); transition: transform .18s ease-out; pointer-events: none; }
+.touch-wheel.pressed svg { fill: rgba(243, 241, 234, .9); transition: none; }
+.touch-wheel .rim { fill: none; stroke: rgba(243, 241, 234, .85); stroke-width: 9; }
+.touch-wheel .top { fill: var(--amber); }
 .touch-pedal { height: 104px; width: 78px; font-size: 16px; }
 .touch-brake { height: 80px; align-self: end; }
 .touch-flash { width: 64px; height: 64px; align-self: end; }
 .touch-btn, .touch-steer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .touch-gas { background: rgba(11, 90, 64, .85); }
 .touch-clutch { width: 100%; }
-html:not(.manual) .touch-clutch, html.automatic .touch-gears { display: none; }
+html:not(.manual) [data-group="clutch"], html.automatic .touch-gears, .auto-gas .touch-gas { display: none; }
+.auto-gas .touch-brake { width: 96px; height: 104px; }
+
+/* Moving the controls about */
+.touch-editor { display: none; }
+html.touch-editing .touch-editor { position: absolute; z-index: 3; top: calc(var(--safe-t) + 8px); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: max-content; max-width: calc(100vw - 20px); padding: 10px 14px; border-radius: 8px; background: var(--asphalt); pointer-events: auto; }
+.touch-editor p { font-weight: 600; }
+html.touch-editing #hud > :not(.pads):not(.touch-editor), html.touch-editing .menu, html.touch-editing .alerts { visibility: hidden; }
+html.touch-editing .pads { opacity: 1; }
+html.touch-editing .pads [data-group] { border-radius: 12px; outline: 2px dashed rgba(243, 241, 234, .75); outline-offset: 3px; pointer-events: auto; touch-action: none; cursor: move; }
+html.touch-editing .pads [data-group] * { pointer-events: none !important; }
+html.touch-editing .pads .moving { outline-color: var(--amber); }
 
 @media (max-width: 1420px) { .tool span:not(.bank) { display: none; } }
 @media (max-width: 1180px) {
@@ -555,19 +597,19 @@ html.touch .limit { width: 38px; height: 38px; margin-bottom: 6px; border-width:
 html.touch .revs { margin-bottom: 3px; }
 html.touch .dash-foot { min-height: 0; }
 html.touch .dash-analog { width: 260px; }
-html.touch .assist { bottom: auto; top: calc(var(--safe-t) + 50px); left: auto; right: var(--safe-r); transform: none; }
+html.touch .assist { bottom: auto; top: calc(var(--safe-t) + 50px); left: auto; right: calc(var(--safe-r) + var(--map-room)); transform: none; }
 html.touch .tool { padding: 0 13px; height: 42px; }
 
 /* Low windows and phones on their side */
 @media (max-height: 560px) {
-  :root { --edge: 10px; }
+  :root { --edge: 10px; --map: clamp(132px, 19vw, 176px); }
   .mirror { width: 210px; border-width: 4px; }
   .hud-top { gap: 6px; }
-  .guide-exit { display: none; }
-  .guide-face { padding: 6px 12px 3px; min-width: 190px; }
-  .guide-road { display: none; }
-  .guide-line { font-size: 15px; }
-  .guide-line span { font-size: 14px; }
+  .map-line { padding: 2px 7px 1px; font-size: 12.5px; }
+  .alerts { top: calc(var(--safe-t) + 48px); max-width: 32vw; }
+  html.in-room .alerts { top: calc(var(--safe-t) + 88px); }
+  .bonus { font-size: 18px; }
+  .toast { font-size: 14px; }
   .speed strong { font-size: 58px; }
   .limit { width: 40px; height: 40px; border-width: 5px; font-size: 16px; }
   .menu-side, .menu-main { padding-top: 22px; padding-bottom: 18px; }
@@ -590,8 +632,15 @@ html.touch .tool { padding: 0 13px; height: 42px; }
 
 /* Narrow windows and phones held upright */
 @media (max-width: 720px) {
-  .hud-top { top: calc(var(--safe-t) + 52px); }
-  .mirror { width: 230px; }
+  :root { --map: clamp(120px, 36vw, 168px); }
+  /* The tools need the whole width, so the mirror and the map come under them */
+  .hud-tools-right { right: var(--safe-r); }
+  .hud-corner { top: calc(var(--safe-t) + 50px); }
+  .hud-top { top: calc(var(--safe-t) + 50px); left: var(--safe-l); transform: none; align-items: flex-start; }
+  .mirror { width: calc(100vw - var(--safe-l) - var(--safe-r) - var(--map-room)); max-width: 250px; }
+  .alerts { top: calc(var(--safe-t) + 122px); max-width: 52vw; }
+  html.in-room .alerts { top: calc(var(--safe-t) + 158px); }
+  html.touch .assist { top: calc(var(--safe-t) + 190px); right: var(--safe-r); }
   .dash { min-width: 250px; }
   .hint { display: none; }
   .radio { width: min(320px, calc(100vw - 2 * var(--edge))); }
@@ -621,12 +670,17 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .rooms-note { min-height: 22px; font-size: 14px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
+  .tool, html.touch .tool { padding: 0 9px; }
   .touch-steer { width: 39vw; padding: 0 10px; }
+  .touch-arrow { width: 19vw; min-width: 0; }
+  .touch-wheel { width: 39vw; height: 39vw; }
+  /* Both rows of buttons do not fit next to each other */
+  .pads:not(.swapped) .touch-extras, .pads.swapped .touch-extras { margin-bottom: 54px; }
   .touch-steer-knob { width: 52px; margin-left: -26px; }
   .touch-flash { width: 50px; min-width: 0; }
   .touch-pedal { width: 16.5vw; min-width: 0; }
-  html.touch .dash { bottom: calc(var(--safe-b) + 236px); }
-  html.touch.manual .dash { bottom: calc(var(--safe-b) + 290px); }
+  html.touch .dash { bottom: calc(var(--safe-b) + 246px); }
+  html.touch:not(.automatic) .dash { bottom: calc(var(--safe-b) + 300px); }
   .garage::before { inset: auto 0 0 0; width: auto; height: 46%; }
   .garage-panel { width: auto; right: 0; top: 54%; padding: 14px 20px 24px; }
   .garage-head { flex-wrap: wrap; gap: 4px 16px; height: auto; padding: var(--safe-t) 20px 0; }
@@ -642,3 +696,8 @@ html.touch .tool { padding: 0 13px; height: 42px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
 .own-plate input { width: 220px; height: 52px; padding: 0 12px; border: 3px solid #101214; border-left: 26px solid #1d4fa3; border-radius: 6px; background: #eceeee; color: #15181c; font: 700 27px Overpass, "Arial Narrow", Arial, sans-serif; letter-spacing: .02em; text-align: center; text-transform: uppercase; }
 .own-plate input::placeholder { color: #8d949a; opacity: 1; }
+/* Small phones held sideways: the speed needs room between the thumbs */
+@media (max-width: 720px) and (orientation: landscape) {
+  .touch-flash { width: 44px; min-width: 0; padding: 0; }
+  .touch-pedal { width: 68px; }
+}

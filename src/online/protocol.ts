@@ -33,6 +33,8 @@ export interface RoomConfig {
   change: number;
   /** See `TRAFFIC_LEVELS`; -1 for an empty road. */
   traffic: number;
+  /** The lane that the traffic leaves free, from the left, or -1 for none. */
+  freeLane: number;
   /** Per cent of ordinary grip. */
   grip: number;
   /** Per cent of ordinary damage. */
@@ -78,7 +80,8 @@ export const FLAG = { brake: 1, left: 2, right: 4, lights: 8, highBeams: 16, cra
 /** One car of the traffic: `[id, type, paint, s, d, speed, yaw, flags]`. */
 export type TrafficState = [id: number, type: number, paint: number, s: number, d: number, v: number, yaw: number, flags: number];
 export const TRAFFIC_FLAG = { brake: 1, left: 2, right: 4, beacon: 8 } as const;
-export const MAX_TRAFFIC = 90;
+/** More than there can be, even in a jam. */
+export const MAX_TRAFFIC = 200;
 
 export type ToServer =
   | { k: 'ping'; t: number }
@@ -125,7 +128,7 @@ export function cleanText(value: unknown, length: number) {
 }
 
 export const DEFAULT_ROOM: RoomConfig = {
-  name: '', about: '', password: '', slots: MAX_DRIVERS, road: 'D100', start: 0, weather: 0, change: 0, traffic: 1, grip: 100, damage: 100,
+  name: '', about: '', password: '', slots: MAX_DRIVERS, road: 'D100', start: 0, weather: 0, change: 0, traffic: 1, freeLane: -1, grip: 100, damage: 100,
   contact: true, gearbox: 'ANY', assist: true, inside: false, tuned: true, cars: []
 };
 
@@ -143,6 +146,7 @@ export function cleanRoom(raw: unknown): RoomConfig {
     weather: whole(from.weather, 0, WEATHER_PRESETS.length - 1, def.weather),
     change: oneOf(from.change, CHANGES, def.change),
     traffic: whole(from.traffic, -1, TRAFFIC_LEVELS.length - 1, def.traffic),
+    freeLane: whole(from.freeLane, -1, 3, def.freeLane),
     grip: whole(from.grip, 80, 110, def.grip),
     damage: oneOf(from.damage, DAMAGES, def.damage),
     contact: yes(from.contact, def.contact),

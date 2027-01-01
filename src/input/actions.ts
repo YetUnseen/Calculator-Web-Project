@@ -25,6 +25,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'shiftDown', group: 'Driving & Shifting', label: 'Shift Down', key: 'KeyQ' },
   { id: 'clutch', group: 'Driving & Shifting', label: 'Clutch (Manual)', key: 'ShiftLeft', held: true },
   { id: 'transmission', group: 'Driving & Shifting', label: 'Change Transmission', key: 'KeyM' },
+  { id: 'driveMode', group: 'Driving & Shifting', label: 'Drive Mode (Sport, Track ...)', key: 'Digit1' },
   { id: 'cruise', group: 'Driving & Shifting', label: 'Cruise Control', key: 'KeyU' },
   { id: 'limiter', group: 'Driving & Shifting', label: 'Speed Limiter', key: 'KeyY' },
   { id: 'assistDown', group: 'Driving & Shifting', label: 'Cruise / Limit −5', key: 'Minus', alternates: ['BracketLeft', 'NumpadSubtract'], repeat: true },

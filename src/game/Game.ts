@@ -3,10 +3,13 @@ import { GameLoop } from '../core/loop';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { WEATHER_PRESETS } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
+import { DRIVE_MODES, DRIVE_MODE_TUNING, type DriveMode } from '../data/driveModes';
 import { Keyboard } from '../input/Keyboard';
+import { LookControls } from '../input/LookControls';
 import { TouchControls } from '../input/TouchControls';
 import { keyName } from '../input/actions';
-import { TRAFFIC_LEVELS } from '../sim/flow';
+import { LIVE, TRAFFIC_LEVELS } from '../sim/flow';
+import { LiveTraffic } from './LiveTraffic';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
@@ -15,7 +18,9 @@ import { Session } from '../online/Session';
 import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
+import { loadFullModel } from '../vehicles/models';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
+import { makeDefaultTouch, type TouchSettings } from '../save/touch';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
 import { LANE_CENTERS } from '../sim/traffic';
@@ -24,10 +29,12 @@ import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
 import { KeySettings } from '../ui/KeySettings';
+import { Minimap } from '../ui/Minimap';
 import { Modal } from '../ui/Modal';
 import { RoomHud, Rooms } from '../ui/Rooms';
 import { SettingsPanels, SetupDrawer, type Toggle } from '../ui/SettingsPanels';
 import { Toasts } from '../ui/Toasts';
+import { TouchPanel } from '../ui/TouchPanel';
 import { byId, setUpTabs } from '../ui/dom';
 import { loadFonts } from '../ui/fonts';
 import { formatMoney, formatSpeed } from '../ui/format';
@@ -93,6 +100,9 @@ export class Game {
   private keyboard: Keyboard;
   private gamepad: Gamepad;
   private touch: TouchControls;
+  private touchPanel: TouchPanel;
+  private look: LookControls;
+  private minimap: Minimap;
   private keySettings: KeySettings;
   private radio: Radio;
 
@@ -103,12 +113,17 @@ export class Game {
   /** The car on the road is not the one the player chose in the garage yet. */
   private carIsOld = false;
   private usesTouch = false;
+  private editsTouch = false;
   private keySteer = 0;
   private touchSteer = 0;
   private padSteer = 0;
   private padThrottle = 0;
   private padBrake = 0;
   private readonly holds = new Map<string, number>();
+  private readonly live = new LiveTraffic(() => {
+    this.followLive();
+    this.syncSettings();
+  });
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
@@ -146,12 +161,18 @@ export class Game {
     this.buildDrive();
     yield 0.78;
     this.buildInterface();
+    await loadFullModel(this.economy.getActiveCarSpecs().archetype);
     this.view.setCar(this.economy.getActiveCarSpecs());
     this.view.setGarageCar(this.economy.getActiveCarSpecs());
     yield 0.82;
     yield* part(this.view.warmUp(), 0.82, 0.97, 25);
     this.restartDrive();
     this.bindPage();
+    setInterval(() => {
+      if (this.conditions.traffic !== LIVE) return;
+      this.followLive();
+      this.syncSettings();
+    }, 60000);
     this.resize();
     yield 0.98;
     this._redraw();
@@ -176,9 +197,12 @@ export class Game {
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
     this.drive.trafficLevel = economy.settings.traffic;
+    this.drive.traffic.freeLane = economy.settings.freeLane;
     this.applyWeather(economy.settings.weather);
     view.setDrive(this.drive);
     this.dashboard = new Dashboard(this.drive, economy);
+    this.minimap = new Minimap(view.world);
+    this.minimap.visible = economy.settings.minimap;
     this.loop = new GameLoop({ step: (dt) => this.step(dt), frame: (dt, alpha) => this.frame(dt, alpha) });
   }
 
@@ -201,6 +225,7 @@ export class Game {
 
   private setState(next: State) {
     if (next === this.state) return;
+    this.editTouch(false);
     const before = this.state;
     this.state = next;
     document.documentElement.dataset.state = next;
@@ -277,6 +302,7 @@ export class Game {
   }
 
   private restartDrive() {
+    this.followLive();
     this.drive.restart();
     if (this.session) {
       // Not everyone in the same place
@@ -312,7 +338,23 @@ export class Game {
     if (this.roomDecides()) return;
     this.economy.changeSetting('traffic', level);
     this.drive.trafficLevel = level;
-    this.changed(`${TRAFFIC_LEVELS[level]} traffic`);
+    this.followLive();
+    this.changed(level === LIVE ? this.live.now.text : `${TRAFFIC_LEVELS[level]} traffic`);
+  }
+
+  /** Keeps the traffic as busy as the real road is, if the player asked for that. */
+  private followLive() {
+    if (this.conditions.traffic !== LIVE) return;
+    this.live.refresh();
+    this.drive.liveIndex = this.live.now.index;
+  }
+
+  /** A lane that the others leave to the player, or -1. Those who are in it change over. */
+  private setFreeLane(lane: number) {
+    if (this.roomDecides()) return;
+    this.economy.changeSetting('freeLane', lane);
+    this.drive.traffic.freeLane = lane;
+    this.changed(lane < 0 ? 'Traffic in every lane' : `No traffic in the ${['left', 'second', 'third', 'right'][lane]} lane`);
   }
 
   private setRoad(road: RoadChoice, start: number) {
@@ -350,6 +392,7 @@ export class Game {
 
   private step(dt: number) {
     if (this.state === 'garage') return;
+    if (this.usesTouch && this.economy.settings.touch.autoGas) this.updatePedals();
     this.session?.before(dt);
     this.drive.step(dt);
     this.session?.after(dt);
@@ -404,6 +447,7 @@ export class Game {
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
     this.hud.update(dt, dashboard, this.hudOptions);
+    this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
     if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
   }
 
@@ -579,6 +623,8 @@ export class Game {
     if (!session) return;
     const { room } = session;
     drive.trafficLevel = room.traffic;
+    drive.traffic.freeLane = room.freeLane ?? -1;
+    this.followLive();
     drive.grip = room.grip / 100;
     drive.player.damageScale = room.damage / 100;
     drive.assist.allowed = room.assist;
@@ -623,6 +669,8 @@ export class Game {
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
+    drive.traffic.freeLane = economy.settings.freeLane;
+    this.followLive();
     if (this.before) {
       drive.setTransmission(this.before.transmission);
       economy.changeSetting('camera', this.before.camera);
@@ -669,8 +717,10 @@ export class Game {
     this.settingsPanels = new SettingsPanels({
       setCamera: (index) => this.setCamera(index),
       setTransmission: (mode) => this.setTransmission(mode),
+      setDriveMode: (mode) => this.setDriveMode(mode),
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
+      setFreeLane: (lane) => this.setFreeLane(lane),
       places: this.map?.places.map(({ name }) => name) ?? [],
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
@@ -718,6 +768,7 @@ export class Game {
     this.gamepad = new Gamepad({
       inMenu: () => this.state !== 'driving',
       drive: (steer, throttle, brake) => this.readPad(steer, throttle, brake),
+      look: (direction) => view.rig.point(direction),
       press: (id) => this.press(id),
       release: (id) => this.release(id),
       menu: (id) => this.pressMenu(id)
@@ -728,8 +779,21 @@ export class Game {
       steer: (amount) => {
         this.touchSteer = amount;
         this.updateSteer();
-      }
+      },
+      noTilt: () => {
+        this.changeTouch({ steering: 'SLIDER' });
+        this.toasts.message('The phone does not tell how it is held, so the slider steers', 3.5);
+      },
+      moved: (shape, layout) => economy.changeSetting('touch', Object.assign(economy.settings.touch, { [shape]: layout }))
     });
+    this.touch.apply(economy.settings.touch);
+    this.touchPanel = new TouchPanel({
+      current: () => economy.settings.touch,
+      change: (changes) => this.changeTouch(changes),
+      editLayout: () => this.editTouch(true),
+      reset: () => this.changeTouch(makeDefaultTouch())
+    });
+    this.look = new LookControls(byId('game-canvas'), view.rig, () => this.state === 'driving');
     this.keySettings = new KeySettings(economy.settings.bindings, this.keyboard, (bindings) => {
       economy.changeSetting('bindings', bindings);
       this.keyboard.setBindings(bindings);
@@ -747,6 +811,9 @@ export class Game {
   private bindButtons() {
     const onClick = (id: string, action: () => void) => byId(id).addEventListener('click', action);
     onClick('btn-pause', () => this.setState('paused'));
+    onClick('hud-mode', () => this.press('driveMode'));
+    onClick('btn-touch-done', () => this.editTouch(false));
+    onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
     onClick('btn-radio', () => this.radio.toggle());
     onClick('btn-rooms', () => this.openRooms());
@@ -813,6 +880,7 @@ export class Game {
     // Browsers may refuse sound until the page is tapped, for example if the game took a while to load
     const wakeAudio = () => {
       if (this.loop.running) this.audio.start();
+      if (this.usesTouch) this.touch.wake();
     };
     window.addEventListener('pointerup', wakeAudio);
     window.addEventListener('keydown', wakeAudio);
@@ -834,17 +902,38 @@ export class Game {
     }, { once: true });
   }
 
+  private changeTouch(changes: Partial<TouchSettings>) {
+    const touch = { ...this.economy.settings.touch, ...changes };
+    this.economy.changeSetting('touch', touch);
+    this.touch.apply(touch);
+    if (this.usesTouch) this.touch.wake();
+    this.updatePedals();
+    this.syncSettings();
+  }
+
+  /** The player moves the controls about, over the paused road. */
+  private editTouch(on: boolean) {
+    if (on && this.state === 'driving') this.setState('paused');
+    if (on === this.editsTouch || (on && this.state !== 'paused')) return;
+    this.editsTouch = on;
+    document.documentElement.classList.toggle('touch-editing', on);
+    this.hud.setActive(on);
+    this.touch.edit(on);
+  }
+
   private setTouch(on: boolean) {
     if (on === this.usesTouch) return;
     this.usesTouch = on;
     document.documentElement.classList.toggle('touch', on);
     this.resize();
+    this.touch.place();
     if (!this.loop.running) this._redraw();
   }
 
   private releaseControls() {
     this.keyboard.releaseAll();
     this.touch.releaseAll();
+    this.look.releaseAll();
     this.gamepad.releaseAll();
     this.padSteer = 0;
     this.padThrottle = 0;
@@ -859,8 +948,11 @@ export class Game {
 
   private updatePedals() {
     const held = (id: string) => ((this.holds.get(id) ?? 0) > 0 ? 1 : 0);
-    this.drive.input.throttle = Math.max(held('throttle'), this.padThrottle);
-    this.drive.input.brake = Math.max(held('brake'), this.padBrake);
+    const { drive } = this;
+    drive.input.brake = Math.max(held('brake'), this.padBrake);
+    // The cruise control holds the speed better than a full throttle
+    const auto = this.usesTouch && this.economy.settings.touch.autoGas && this.state === 'driving' && !drive.input.brake && drive.assist.mode !== 'cruise';
+    drive.input.throttle = auto ? 1 : Math.max(held('throttle'), this.padThrottle);
   }
 
   private readPad(steer: number, throttle: number, brake: number) {
@@ -921,7 +1013,8 @@ export class Game {
   }
 
   private pressPause() {
-    if (this.state === 'garage') this.setState(this.garageFrom);
+    if (this.editsTouch) this.editTouch(false);
+    else if (this.state === 'garage') this.setState(this.garageFrom);
     else if (this.state === 'rooms') this.setState(this.roomsFrom);
     else if (this.state === 'paused') this.setState('driving');
     else if (this.drawer.isOpen) this.drawer.toggle(false);
@@ -940,6 +1033,9 @@ export class Game {
         this.setTransmission(TRANSMISSION_MODES[next % TRANSMISSION_MODES.length]);
         return true;
       }
+      case 'driveMode':
+        this.setDriveMode(DRIVE_MODES[(DRIVE_MODES.indexOf(this.drive.player.driveMode) + 1) % DRIVE_MODES.length]);
+        return true;
       case 'weather':
         this.setWeather((settings.weather + 1) % WEATHER_PRESETS.length);
         return true;
@@ -1129,6 +1225,11 @@ export class Game {
         this.placeMirror();
         this.changed(settings.mirror ? 'Mirror on' : 'Mirror off');
         break;
+      case 'minimap':
+        economy.changeSetting('minimap', !settings.minimap);
+        this.minimap.visible = settings.minimap;
+        this.changed(settings.minimap ? 'Map on' : 'Map off');
+        break;
       case 'blur':
         economy.changeSetting('motionBlur', !settings.motionBlur);
         this.changed(!settings.motionBlur ? 'Motion blur off' : this.view.quality.tier.motionBlur ? 'Motion blur on' : 'Motion blur needs low graphics or higher');
@@ -1145,6 +1246,11 @@ export class Game {
         break;
       default:
     }
+  }
+
+  private setDriveMode(mode: DriveMode) {
+    this.drive.setDriveMode(mode);
+    this.changed(`${DRIVE_MODE_TUNING[mode].name} mode`);
   }
 
   private setSeat(changes: Partial<SeatConfig>) {
@@ -1171,17 +1277,22 @@ export class Game {
     classList.toggle('manual', transmission === 'MANUAL');
     classList.toggle('automatic', transmission === 'AUTO');
     classList.toggle('analog', analog);
+    this.touchPanel.sync(settings.touch);
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
+      driveMode: drive.player.driveMode,
       weather: this.conditions.weather,
       traffic: this.conditions.traffic,
+      live: this.conditions.traffic === LIVE ? this.live.now.text : null,
+      freeLane: this.conditions.freeLane,
       road: this.view.route.map ? 'D100' : 'COAST',
       start: this.conditions.start,
       assist: drive.assist,
       metric: settings.metric,
       analog,
       mirror: settings.mirror,
+      minimap: settings.minimap,
       muted: settings.muted,
       motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
       quality: view.quality.label,
@@ -1204,7 +1315,7 @@ export class Game {
     const { economy } = this;
     const { player } = this.drive;
     const distance = `${(player.distanceMeters / 1000).toFixed(2)} km`;
-    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive`;
+    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive${economy.sessionFines ? `, ${formatMoney(economy.sessionFines)} in fines` : ''}`;
     byId('pause-stat-dist').textContent = distance;
     byId('pause-stat-bank').textContent = formatMoney(economy.getBank());
     byId('pause-stat-passes').textContent = String(economy.cleanPasses);
@@ -1217,7 +1328,9 @@ export class Game {
     const { player } = this.drive;
     this.crashedFor = 0;
     economy.save();
-    byId('crash-reason').textContent = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    const reason = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    // The police saw it
+    byId('crash-reason').textContent = this.drive._ticketPause > 0 ? `${reason} Written up for reckless driving: −${formatMoney(this.drive.lastFine)}.` : reason;
     byId('crash-distance').textContent = `${(player.distanceMeters / 1000).toFixed(2)} km`;
     byId('crash-top-speed').textContent = formatSpeed(player.topSpeedKmh, economy.settings.metric);
     byId('crash-earned').textContent = formatMoney(economy.sessionEarned);

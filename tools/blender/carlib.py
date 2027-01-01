@@ -313,14 +313,14 @@ class Car:
         if floor: self.mesh(move(p), skin.normals(p), back.reshape(-1, 3), floor)
         if wall:
             e = skin.rim(*names); a, b = skin.v[e[:, 0]], skin.v[e[:, 1]]; c, d = move(b), move(a)
-            n = np.cross(b - a, d - a); n = -n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            n = np.cross(b - a, d - a); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
             # Neighbouring walls share their light
             acc = np.zeros_like(skin.v); np.add.at(acc, e[:, 0], n); np.add.at(acc, e[:, 1], n)
             sm = acc / np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-9)
             na = np.where((sm[e[:, 0]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 0]], n); nb = np.where((sm[e[:, 1]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 1]], n)
             m = len(e); i = np.arange(m)
             v = np.vstack([a, b, c, d]); nn = np.vstack([na, nb, nb, na])
-            self.mesh(v, nn, np.vstack([np.stack([i, i + 2 * m, i + m], 1), np.stack([i, i + 3 * m, i + 2 * m], 1)]), wall)
+            self.mesh(v, nn, np.vstack([np.stack([i, i + m, i + 2 * m], 1), np.stack([i, i + 2 * m, i + 3 * m], 1)]), wall)
 
     def bm(self, bm, material, smooth_angle=35, matrix=None, mirror=False):
         """Takes over something made with Blender's tools."""
@@ -456,14 +456,20 @@ class Kit:
         a = np.linspace(-0.35, math.pi + 0.35, 48); p = [(z + math.cos(t) * rx, y + math.sin(t) * ry) for t in a]
         self.s.cut('arch', SIDE, Polygon([(p[0][0], low)] + p + [(p[-1][0], low)]), where=lambda q: q[:, 0] > 0.5, facing=0.0)
 
-    def wells(self, wheels, arches):
+    def wells(self, wheels, arches, turn=0.5, down=None):
+        """The housings round the wheels. `turn`: how far they reach below the axle, as an angle; `down`: the height their ends go straight down to."""
         for (x, y, z, r, w), (rx, ry) in zip(wheels, arches):
-            a = np.linspace(-0.5, math.pi + 0.5, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
-            rows = [[b.verts.new((q, y + math.sin(t) * (ry + 0.012 + k), z + math.cos(t) * (rx + 0.012 + k))) for t in a] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
+            a = np.linspace(-turn, math.pi + turn, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
+            at = [(math.sin(t), math.cos(t), None) for t in a]
+            if down is not None: at = [(0, at[0][1], down)] + at + [(0, at[-1][1], down)]; a = at
+            # Going down they stay behind a sill that is tucked under
+            tuck = lambda s, low: 0 if down is None else 0.05 if low is not None else 0.05 * min(1, max(0, -s / turn - 0.3))
+            rows = [[b.verts.new((q - tuck(s, low) * (q == out), y + s * (ry + 0.012 + k) if low is None else low, z + c * (rx + 0.012 + k))) for s, c, low in at] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
             for p, q in zip(rows[:-1], rows[1:]):
                 for i in range(len(a) - 1): b.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
             c = b.verts.new((inn, y, z))
             for i in range(len(a) - 1): b.faces.new((rows[2][i], rows[2][i + 1], c))
+            if down is not None: b.faces.new((rows[2][-1], rows[2][0], c))
             me = bpy.data.meshes.new('w'); b.normal_update(); b.to_mesh(me); b.free(); v = np.array([q.co for q in me.vertices]); mid = np.array([x, y, z])
             for f in me.polygons:
                 if np.dot(np.array(f.normal), mid - np.array(f.center)) < 0 and abs(f.normal[0]) < .8: f.flip()
@@ -513,6 +519,6 @@ def field_z(skin, x, y, end='front'):
     return f(np.array([x]), np.array([y]))[0]
 
 
-def roundel(car, at, axis, r=0.041):
-    """A round badge without anyone's mark on it."""
-    car.lathe([(0, .0035), (r * .62, .003), (r * .64, .0022)], 'satin', at, axis, 28, out=True); car.lathe([(r * .64, .003), (r * .9, .003)], 'gloss', at, axis, 28, out=True); car.lathe([(r * .9, .0032), (r * .95, .0045), (r, .003), (r, -.006)], 'chrome', at, axis, 28, out=True)
+def roundel(car, at, axis, r=0.041, only=''):
+    """A round badge without anyone's mark on it. `only`: ':left' or ':right' for a badge beside the middle."""
+    car.lathe([(0, .0035), (r * .62, .003), (r * .64, .0022)], 'satin' + only, at, axis, 28, out=True); car.lathe([(r * .64, .003), (r * .9, .003)], 'gloss' + only, at, axis, 28, out=True); car.lathe([(r * .9, .0032), (r * .95, .0045), (r, .003), (r, -.006)], 'chrome' + only, at, axis, 28, out=True)

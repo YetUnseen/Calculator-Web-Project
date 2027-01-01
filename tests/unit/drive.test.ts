@@ -16,7 +16,7 @@ function makeDrive(listener?: DriveListener, carId?: string) {
     economy.state.activeCarId = carId;
   }
   const route = new CityRouteController();
-  const drive = new Drive(route, new RoadFeatures(route), economy, listener);
+  const drive = new Drive(route, new RoadFeatures(route), economy, listener, 5);
   drive.setWeather(WEATHER_PRESETS[0]);
   drive.restart();
   return drive;
@@ -32,6 +32,8 @@ test('random driving in full traffic stays sound, and every crash can be restart
   for (const { id } of PLAYER_CARS) {
     const drive = makeDrive({ crash: () => crashes++ }, id);
     const { player, input } = drive;
+    drive.trafficLevel = 2;
+    drive.restart();
     // Cars that break more easily than usual, for enough crashes
     player.damageScale = 2;
     player.applyCarSpecs(drive.economy.getActiveCarSpecs());
@@ -61,7 +63,7 @@ test('random driving in full traffic stays sound, and every crash can be restart
 test('driving earns money, and a stop or the shoulder does not', () => {
   const drive = makeDrive();
   drive.traffic.vehicles.length = 0;
-  drive.traffic.targetCount = 0;
+  drive.trafficLevel = -1;
   const { state } = drive.economy;
   for (let i = 0; i < 60 * 5; i++) drive.step(STEP);
   assert.equal(state.bank, 0);

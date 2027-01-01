@@ -8,12 +8,29 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 `steam/` is a separate native edition in C++ and shares no code with this one.
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
-highway with exits into cities. Settings also has the traffic, from light to rush hour, and the place to start from.
+highway with exits into cities. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
+a lane that the traffic leaves free.
+
+`Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
+traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
+when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
 
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
-the handbrake (button B on a gamepad), `G` for the garage and `I` for online rooms. The garage's Style tab changes how a
-car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number plate with your own text in the
-style of several countries.
+the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with
+the mouse or a finger turns the camera round the car, or looks around inside it; the right stick does the same, and a
+double click brings the camera back. The map in the corner shows more of the road when it is clicked.
+
+The drive modes are Comfort, Normal, Sport, Track and Drift. They change the engine's pull, the gearbox, steering, springs,
+grip and how far the car may slide. Normal is the car as the garage describes it.
+
+On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
+on, size, visibility and sensitivity, which buttons are shown, and Move the controls, which lets you drag every part
+elsewhere.
+
+The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number
+plate with your own text in the style of several countries.
+
+Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
 ## Online rooms
 
@@ -72,17 +89,19 @@ minutes.
 
 Each car you can drive is drawn after a real one, named in the garage and in `src/vehicles/designs/`. A design gives the
 car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
-into a body. Three of them (Bavaria 3 M Sport, Stern V8 Coupe and Bavaria V8 Saloon) are modelled in Blender instead,
-measured from photographs: see below. `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have
-nothing to do with this game, and their badges are left out.
+into a body. Those with a file in `data/cars/` are modelled in Blender instead, measured from photographs: see below.
+`src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
+with this game, and their badges are left out.
 
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
 into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
 
-The scripts in `tools/blender/` build those three with Blender's Python module: `python tools/blender/build.py` writes the
-models, and `node tools/cars.mjs` packs them into `data/cars/`, from where `npm run build` puts them into `dist/cars.js`.
+The scripts in `tools/blender/` build those with Blender's Python module: `python tools/blender/build.py` writes the
+models, and `node tools/cars.mjs` packs them into `data/cars/`, in full, light for traffic, and very simple for
+far away. `npm run build` puts the simple versions into `dist/cars.js` and each full one into `dist/cars/`, fetched when that
+car is driven or shown. `node tools/look.mjs` takes pictures of cars and places and measures what a frame costs.
 
 ### The D-100
 
@@ -90,8 +109,8 @@ models, and `node tools/cars.mjs` packs them into `data/cars/`, from where `npm 
 holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.js`. `src/sim/d100.ts` reads them and
 `src/world/Istanbul.ts` draws them.
 
-The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and buildings that reached into a street
-are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
+The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and
+buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented, and the 500T bus is drawn from imagination.
 
 The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
@@ -101,7 +120,7 @@ scipy and rasterio, and run from the top folder with a `work/` folder for downlo
 Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
 Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.
 
-Apart from the three cars from Blender, all shapes and textures of the cars, plants and buildings are made by code when
+Apart from the cars from Blender, all shapes and textures of the cars, plants and buildings are made by code when
 the game starts; there are no image files. The fonts are Barlow and Overpass, both under the SIL Open Font License.
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality

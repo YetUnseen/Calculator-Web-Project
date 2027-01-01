@@ -1,13 +1,14 @@
 import { LANE } from '../core/lanes';
-import { flowAt, type Flow } from './flow';
+import { flowAt, newFlow, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
+import type { DriveMode } from '../data/driveModes';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { HighwayEconomy } from './economy';
 import type { RoadFeatures } from './roadFeatures';
 import type { City, CityRouteController } from './route';
 import type {
-  BeamMode, BlindSpot, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
+  BeamMode, BlindSpot, CollisionEvent, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
 import { HighwayPlayer } from './player';
@@ -24,6 +25,13 @@ const LIGHT_GAP_SECONDS = 0.035;
 const FLASH_NOTICED_SECONDS = 0.4;
 const FINE_SHOWN_SECONDS = 3.2;
 const RADAR_TOLERANCE_KMH = 5;
+/** How far away the police can see what the player does: in front of them, and behind. */
+const POLICE_SEE_BACK = 120;
+const POLICE_SEE_AHEAD = 80;
+/** A blow below this many metres per second is how people park in Istanbul. */
+const WORTH_A_TICKET_MS = 2;
+const BARRIER_WORTH_A_TICKET = 0.24;
+const TICKET_PAUSE_SECONDS = 10;
 const NO_BLIND_SPOT = Object.freeze({ left: false, right: false, leftClose: false, rightClose: false });
 export const WIPER_MODES = ['AUTO', 'LOW', 'HIGH', 'OFF'] as const;
 export type WiperMode = (typeof WIPER_MODES)[number];
@@ -50,6 +58,8 @@ export interface DriveEvents {
   /** The end of the real road. */
   roadEnd: void;
   radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
+  /** Hit something where the police could see it, or hit the police. */
+  recklessFine: { ticket: number; hitPolice: boolean };
   radarPass: { speedKmh: number; limitKmh: number };
   radarBeep: { urgency: number };
   blindSpotWarning: void;
@@ -71,9 +81,16 @@ export class Drive {
   _lastRadarSlot: number;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
+  /** How busy the real road is at the moment, in per cent, for the level that follows it. */
+  liveIndex = 39;
+  /** The same, but without jumps while driving. */
+  _live = 39;
+  /** Seconds until the next ticket for reckless driving. */
+  _ticketPause = 0;
   /** Share of the ordinary grip that a room gives its road. */
   grip = 1;
-  readonly flow: Flow = { load: 1, pace: 1 };
+  readonly flow: Flow = newFlow();
+  _seenLevel = 1;
   _flowSeed = 0;
   _nextPlace: number;
   _atEnd: boolean;
@@ -108,14 +125,18 @@ export class Drive {
     route: CityRouteController,
     features: RoadFeatures,
     economy: HighwayEconomy,
-    listener: DriveListener = {}
+    listener: DriveListener = {},
+    /** Makes the traffic of this drive repeatable. */
+    seed?: number
   ) {
     this.route = route;
     this.features = features;
     this.economy = economy;
     this.listener = listener;
     this.player = new HighwayPlayer(route, features, economy.getActiveCarSpecs(), economy.getTransmission());
-    this.traffic = new HighwayTraffic(route, features, { targetCount: 26 });
+    this.player.setDriveMode(economy.settings.driveMode);
+    this.traffic = new HighwayTraffic(route, features, { seed });
+    this.traffic.flow = this.flow;
     this.assist = new SpeedAssist(this.player, (reason) => this._emit('assist', { reason, assist: this.assist }));
 
     /** What the driver is doing. Steer is -1 (left) to 1 (right). */
@@ -150,7 +171,8 @@ export class Drive {
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
     this._lastRadarSlot = -1;
-    this._flowSeed = Math.random();
+    this._flowSeed = this.traffic.rng();
+    this._ticketPause = 0;
     this._nextPlace = this.route.map?.nextPlace(this.player.s) ?? 0;
     this._atEnd = false;
     this._radarBeepPause = 0;
@@ -179,8 +201,9 @@ export class Drive {
     this._resetState();
     this._updateBeams();
     this.economy.resetSession();
-    if (this.trafficLevel < 0) this.traffic.targetCount = 0;
-    else if (!this.traffic.targetCount) this.traffic.targetCount = 26;
+    this._seenLevel = this.trafficLevel;
+    this._live = this.liveIndex;
+    this._updateFlow();
     this.traffic.reset(this.player.s, this.player.getLaneIndex(), this.weather);
   }
 
@@ -201,6 +224,11 @@ export class Drive {
     if (!this.economy.setTransmission(mode)) return false;
     this.player.setTransmissionMode(mode);
     return true;
+  }
+
+  setDriveMode(mode: DriveMode) {
+    this.economy.changeSetting('driveMode', mode);
+    this.player.setDriveMode(mode);
   }
 
   // --- Driver controls ----------------------------------------------------------------------
@@ -261,6 +289,17 @@ export class Drive {
 
   // --- Simulation ---------------------------------------------------------------------------
 
+  /** How busy the road is here. A level that was just chosen shows at once, at some distance. */
+  _updateFlow() {
+    const { traffic, trafficLevel } = this;
+    this._live = trafficLevel === this._seenLevel ? this._live + clamp(this.liveIndex - this._live, -0.01, 0.01) : this.liveIndex;
+    flowAt(this.player.s, trafficLevel, this._flowSeed, this.route.map, this.flow, this._live);
+    traffic.on = trafficLevel >= 0;
+    if (trafficLevel === this._seenLevel) return;
+    this._seenLevel = trafficLevel;
+    traffic.refill();
+  }
+
   _updateBeams() {
     if (this.player.crashed) this.beamMode = 'off';
     else if (this.weather.isNight) this.beamMode = this.nightBeams;
@@ -293,6 +332,7 @@ export class Drive {
     this._flashTime = Math.max(0, this._flashTime - dt);
     this._flashGap = Math.max(0, this._flashGap - dt);
     this._flashNoticed = Math.max(0, this._flashNoticed - dt);
+    this._ticketPause = Math.max(0, this._ticketPause - dt);
     this._updateBeams();
     if (!this._cleanStart && player.distanceMeters >= CLEAN_START_METERS) {
       this._cleanStart = true;
@@ -307,9 +347,7 @@ export class Drive {
 
     const { city } = this.zone;
     const payMult = weather.weatherMult * (city ? city.cashMult : 1);
-    const { load, pace } = flowAt(player.s, this.trafficLevel, this._flowSeed, this.route.map, this.flow);
-    traffic.targetCount = this.trafficLevel < 0 ? 0 : Math.round(clamp((25 + clamp((player.speedKmh - 140) / 28, 0, 5)) * load, 6, 54));
-    traffic.pace = pace;
+    this._updateFlow();
 
     const stepInput = this._stepInput;
     stepInput.throttle = input.throttle;
@@ -374,11 +412,13 @@ export class Drive {
       case 'minor':
         economy.onCollision();
         this._emit('contact', event);
+        this._answerToPolice(event);
         break;
       case 'crash':
         this.assist.reset();
         this.releaseControls();
         this._updateBeams();
+        this._answerToPolice(event);
         this._emit('crash', { intensity: event.intensity, unlockedCar: economy.recordCrash().unlockedCar });
         break;
       case 'shift_denied':
@@ -398,8 +438,32 @@ export class Drive {
         break;
       case 'barrier':
         this._emit('barrier', event);
+        if (event.intensity >= BARRIER_WORTH_A_TICKET) this._answerToPolice();
         break;
     }
+  }
+
+  /** A ticket for hitting something in sight of the police: one for everything that happens in a short while. */
+  _answerToPolice(hit?: CollisionEvent) {
+    const { player, traffic, economy } = this;
+    const npc = hit?.npc;
+    const hitPolice = npc?.typeKey === 'police' || hit?.patrol === true;
+    if (!hitPolice && hit) {
+      if (hit.type === 'minor' && hit.impactMs < WORTH_A_TICKET_MS) return;
+      // Someone ran into the player
+      if (npc && npc.s < player.s - (npc.length + player.length) * 0.4) return;
+    }
+    const police = npc && hitPolice ? npc : traffic.policeNear(player.s, POLICE_SEE_BACK, POLICE_SEE_AHEAD);
+    if (!police) return;
+    const pause = this._ticketPause;
+    this._ticketPause = Math.max(pause, pause > 0 ? 3 : TICKET_PAUSE_SECONDS);
+    if (pause > 0) return;
+    traffic.alertPolice(police);
+    const amount = Math.round((900 + clamp(player.speedKmh, 0, 300) * 5) / 50) * 50;
+    const { ticket } = economy.applyFine(hitPolice ? amount * 2 : amount);
+    this.lastFine = ticket;
+    this._fineTime = FINE_SHOWN_SECONDS;
+    this._emit('recklessFine', { ticket, hitPolice });
   }
 
   _followRoute() {

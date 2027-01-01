@@ -1,11 +1,14 @@
 import {
-  AmbientLight, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, Mesh,
-  MeshDepthMaterial, MeshStandardMaterial, OrthographicCamera, RGBADepthPacking, Scene, ShaderMaterial, Sphere, Vector3,
-  WebGLRenderTarget, LinearFilter, LinearMipmapLinearFilter, type Texture, type WebGLRenderer
+  AmbientLight, BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshDepthMaterial,
+  MeshStandardMaterial, OrthographicCamera, RGBADepthPacking, Scene, ShaderMaterial, Sphere, Vector3, WebGLRenderTarget, type Material,
+  type Texture, type WebGLRenderer
 } from 'three';
+import { send } from '../render/buffers';
 import { clamp, smoothstep } from '../core/math';
 import { lit, shared } from '../render/shared';
 import type { Tier } from '../render/quality';
+import { shadowsNearby } from './detail';
 import type { Ground, Land } from './Land';
 import { SEA_LEVEL } from './Land';
 import type { Strand } from './RoadNetwork';
@@ -182,9 +185,14 @@ export class Forest {
   private readonly fade = { value: 120 };
   private readonly filledAt = new Vector3(1e9, 0, 0);
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
-  private grass: InstancedMesh | null = null;
+  private grass: Mesh<InstancedBufferGeometry> | null = null;
   private readonly sheet: Texture;
   private readonly strips = new Map<string, Float32Array>();
+  /** The strip of grass being sown, a few tufts a frame. */
+  private sowing: Sowing | null = null;
+  /** What the places of the tufts are counted from, and where the player was last. */
+  private readonly grassAt = new Vector3();
+  private sownAt = Infinity;
   private tick = 0;
   private dirty = false;
 
@@ -200,6 +208,7 @@ export class Forest {
       mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(NEAR_CAPACITY * 3).fill(1), 3);
       mesh.customDepthMaterial = depth;
       mesh.castShadow = true;
+      shadowsNearby(mesh);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.count = 0;
@@ -231,16 +240,15 @@ export class Forest {
     if (grass) {
       grass.removeFromParent();
       grass.geometry.dispose();
-      grass.dispose();
+      (grass.material as Material).dispose();
       this.grass = null;
     }
     this.strips.clear();
+    this.sowing = null;
     if (tier.grass === 0) return;
-    const mesh = this.grass = new InstancedMesh(tuft(), grassMaterial(this.sheet), tier.grass);
-    mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(tier.grass * 3).fill(1), 3);
+    const mesh = this.grass = new Mesh(tuft(tier.grass), grassMaterial(this.sheet));
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    mesh.count = 0;
     this.group.add(mesh);
   }
 
@@ -302,6 +310,8 @@ export class Forest {
     this.cells.clear();
     this.fixed.clear();
     this.strips.clear();
+    this.sowing = null;
+    this.sownAt = Infinity;
     this.filledAt.x = 1e9;
   }
 
@@ -394,8 +404,8 @@ export class Forest {
       this.filledAt.copy(at);
       this.dirty = false;
       this.fill(at);
-      if (this.grass) this.fillGrass(this.grass, strand, playerS);
     }
+    if (this.grass && this.growGrass(this.grass, strand, playerS)) missing++;
     return missing > 0;
   }
 
@@ -449,63 +459,80 @@ export class Forest {
       for (const { x, y, z, name, size } of list) {
         const options = this.byName.get(name)!;
         const pick = Math.abs(Math.floor(x * 7.3 + z * 3.1));
-        put(x, y, z, size, pick % 6.28, options[pick % options.length], 1, 1, 1);
+        if ((pick % 101) / 101 > this.tier.trees + 0.2) continue;
+        const shade = 0.84 + ((pick % 37) / 37) * 0.32, warm = ((pick % 23) / 23 - 0.5) * 0.14;
+        put(x, y, z, size, pick % 6.28, options[pick % options.length], shade * (1 + warm), shade, shade * (1 - warm));
       }
     }
     near.forEach((mesh, i) => {
       mesh.count = counts[i];
       mesh.visible = counts[i] > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor!.needsUpdate = true;
+      if (!counts[i]) return;
+      send(mesh.instanceMatrix, counts[i]);
+      send(mesh.instanceColor!, counts[i]);
     });
     pictures.count = pictured;
-    pictures.instanceMatrix.needsUpdate = true;
-    pictureInfo.needsUpdate = true;
-    pictureTint.needsUpdate = true;
+    for (const attribute of [pictures.instanceMatrix, pictureInfo, pictureTint]) send(attribute, pictured);
   }
 
-  /** Grass on both sides of the road, in strips that are worked out once. */
-  private fillGrass(mesh: InstancedMesh, strand: Strand, playerS: number) {
-    const reach = 3;
-    const perStrip = Math.floor(this.tier.grass / (reach * 2 + 1));
-    const { x: ox, z: oz } = this.group.position;
-    const k0 = Math.floor((playerS + 26) / GRASS_STRIP);
-    let count = 0;
-    const live = new Set<string>();
-    for (let k = k0 - reach; k <= k0 + reach; k++) {
-      const key = `${strand.from}/${k}`;
-      live.add(key);
-      let strip = this.strips.get(key);
-      if (!strip) this.strips.set(key, strip = this.sowStrip(strand, k, perStrip));
-      const e = mesh.instanceMatrix.array;
-      const color = mesh.instanceColor!.array;
-      for (let i = 0; i < strip.length && count < this.tier.grass; i += 7, count++) {
-        const size = strip[i + 3], turn = strip[i + 4];
-        const c = Math.cos(turn) * size, s = Math.sin(turn) * size;
-        const o = count * 16;
-        e[o] = c; e[o + 1] = 0; e[o + 2] = -s; e[o + 3] = 0;
-        e[o + 4] = 0; e[o + 5] = strip[i + 5]; e[o + 6] = 0; e[o + 7] = 0;
-        e[o + 8] = s; e[o + 9] = 0; e[o + 10] = c; e[o + 11] = 0;
-        e[o + 12] = strip[i] - ox; e[o + 13] = strip[i + 1]; e[o + 14] = strip[i + 2] - oz; e[o + 15] = 1;
-        const tint = Math.floor(strip[i + 6] / 10), shade = strip[i + 6] - tint * 10;
-        const base = GRASS_TINTS[tint];
-        color[count * 3] = base[0] * shade; color[count * 3 + 1] = base[1] * shade; color[count * 3 + 2] = base[2] * shade;
-      }
+  /**
+   * Grass on both sides of the road, in strips that are worked out once: a few tufts a frame, well before the strip comes near.
+   * @returns whether some is still missing
+   */
+  private growGrass(mesh: Mesh<InstancedBufferGeometry>, strand: Strand, playerS: number) {
+    const moved = Math.abs(playerS - this.sownAt);
+    this.sownAt = playerS;
+    // Strips at most `GRASS_REACH` away, and the next one in the direction of travel
+    const middle = Math.floor((playerS + 26) / GRASS_STRIP), first = middle - GRASS_REACH, last = middle + GRASS_REACH + 1;
+    const perStrip = Math.floor(this.tier.grass / (last - first + 1));
+    let changed = false, missing = 0;
+    for (const key of this.strips.keys()) {
+      const [from, k] = key.split('/');
+      if (from === `${strand.from}` && Number(k) >= first && Number(k) <= last) continue;
+      this.strips.delete(key);
+      changed = true;
     }
-    for (const key of this.strips.keys()) if (!live.has(key)) this.strips.delete(key);
-    mesh.count = count;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.needsUpdate = true;
+    // At a jump everything at once
+    let work = moved > GRASS_STRIP ? Infinity : clamp((perStrip * moved * 1.7) / GRASS_STRIP, 40, 400);
+    for (let k = first; k <= last; k++) {
+      const key = `${strand.from}/${k}`;
+      if (this.strips.has(key)) continue;
+      if (work <= 0) { missing++; continue; }
+      if (this.sowing?.key !== key) this.sowing = this.startStrip(strand, k, key, perStrip);
+      work -= this.sowSome(strand, this.sowing, work);
+      if (this.sowing.left) { missing++; continue; }
+      this.strips.set(key, new Float32Array(this.sowing.out));
+      this.sowing = null;
+      changed = true;
+    }
+    if (changed) {
+      const { geometry } = mesh, tufts = (geometry.getAttribute('aTuft') as InterleavedBufferAttribute).data, array = tufts.array as Float32Array;
+      this.grassAt.set(Math.round(this.filledAt.x), 0, Math.round(this.filledAt.z));
+      let at = 0;
+      for (const strip of this.strips.values()) {
+        if (at + strip.length > array.length) break;
+        array.set(strip, at);
+        for (let i = at; i < at + strip.length; i += TUFT) { array[i] -= this.grassAt.x; array[i + 2] -= this.grassAt.z; }
+        at += strip.length;
+      }
+      geometry.instanceCount = at / TUFT;
+      mesh.visible = at > 0;
+      send(tufts, at / TUFT);
+    }
+    mesh.position.copy(this.grassAt).sub(this.group.position);
+    return missing > 0;
   }
 
-  private sowStrip(strand: Strand, k: number, count: number) {
-    const random = randomFrom(k * 7919 + 13);
-    const out: number[] = [];
-    const s0 = k * GRASS_STRIP;
-    const middle = strand.point(s0 + GRASS_STRIP / 2, 0, 0, new Vector3());
-    const samples = this.land.near(middle.x, middle.z, -640);
-    const p = new Vector3();
-    for (let i = 0; i < count; i++) {
+  private startStrip(strand: Strand, k: number, key: string, count: number): Sowing {
+    const middle = strand.point((k + 0.5) * GRASS_STRIP, 0, 0, new Vector3());
+    return { key, s0: k * GRASS_STRIP, left: count, random: randomFrom(k * 7919 + 13), samples: this.land.near(middle.x, middle.z, -640), out: [] };
+  }
+
+  /** Sows up to `most` more tufts of a strip, and says how many it tried. */
+  private sowSome(strand: Strand, sowing: Sowing, most: number) {
+    const { s0, random, samples, out } = sowing, p = SPOT, tried = Math.min(sowing.left, Math.ceil(most));
+    sowing.left -= tried;
+    for (let i = 0; i < tried; i++) {
       const s = s0 + random() * GRASS_STRIP;
       const row = strand.row(s);
       const right = random() < 0.62;
@@ -520,17 +547,35 @@ export class Forest {
       const y = Math.max(height, p.y + verge);
       const kind = biome[2] > 0.5 ? 2 : biome[1] > 0.5 ? 1 : biome[3] > 0.5 ? 3 : 0;
       if (kind === 2 && random() < 0.72) continue;
-      out.push(p.x, y - 0.03, p.z, 0.45 + random() * 0.5, random() * 6.28, (0.26 + random() * 0.4) * clamp(0.5 + out1 * 0.12, 0.5, 1.25), kind * 10 + 0.75 + random() * 0.5);
+      const size = 0.45 + random() * 0.5, turn = random() * 6.28, high = (0.26 + random() * 0.4) * clamp(0.5 + out1 * 0.12, 0.5, 1.25);
+      const shade = 0.75 + random() * 0.5, [r, g, b] = GRASS_TINTS[kind];
+      out.push(p.x, y - 0.03, p.z, turn, size, high, r * shade, g * shade, b * shade);
     }
-    return new Float32Array(out);
+    return tried;
   }
+}
+
+/** Numbers that describe a tuft: its place, how far it is turned, how wide and high it is, and its colour. */
+const TUFT = 9;
+/** How many strips of grass there are on both sides of the one where the player is. */
+const GRASS_REACH = 3;
+const SPOT = new Vector3();
+
+interface Sowing {
+  key: string;
+  s0: number;
+  /** Tufts still to try. */
+  left: number;
+  random: () => number;
+  samples: ReturnType<Land['near']>;
+  out: number[];
 }
 
 const GRASS_TINTS = [[0.66, 0.68, 0.42], [1.15, 0.84, 0.5], [1.3, 0.82, 0.5], [0.52, 0.58, 0.42]];
 
-/** Two crossed cards of grass, one metre high. */
-function tuft() {
-  const geometry = new BufferGeometry();
+/** Two crossed cards of grass, one metre high, and room for so many of them. */
+function tuft(most: number) {
+  const geometry = new InstancedBufferGeometry();
   const position: number[] = [], normal: number[] = [], uv: number[] = [], sway: number[] = [], index: number[] = [];
   for (let k = 0; k < 2; k++) {
     const turn = (k * Math.PI) / 2 + 0.3;
@@ -549,6 +594,12 @@ function tuft() {
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
   geometry.setAttribute('aSway', new BufferAttribute(new Float32Array(sway), 2));
   geometry.setIndex(index);
+  const tufts = new InstancedInterleavedBuffer(new Float32Array(most * TUFT), TUFT);
+  tufts.setUsage(DynamicDrawUsage);
+  geometry.setAttribute('aTuft', new InterleavedBufferAttribute(tufts, 4, 0));
+  geometry.setAttribute('aSize', new InterleavedBufferAttribute(tufts, 2, 4));
+  geometry.setAttribute('aTint', new InterleavedBufferAttribute(tufts, 3, 6));
+  geometry.instanceCount = 0;
   geometry.boundingSphere = new Sphere(new Vector3(), 1e4);
   return geometry;
 }
@@ -556,14 +607,16 @@ function tuft() {
 function grassMaterial(sheet: Texture) {
   return lit(new MeshStandardMaterial({ map: sheet, roughness: 0.9, side: DoubleSide, alphaTest: 0.34 }), {
     key: 'grass',
-    vertexPars: `${WIND} varying float vTip;`,
-    vertex: `vTip=position.y;
-      #ifdef USE_INSTANCING
-        float away=distance((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xyz,cameraPosition);
-        transformed*=1.-smoothstep(55.,88.,away); sway(transformed,instanceMatrix[3].xyz);
-      #endif`,
-    fragmentPars: 'varying float vTip;',
-    color: `diffuseColor.rgb*=.42+.75*vTip; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*(.35+.6*vTip)); diffuseColor.rgb*=1.-.2*uWet;`,
+    vertexPars: `${WIND} attribute vec4 aTuft; attribute vec2 aSize; attribute vec3 aTint; varying float vTip; varying vec3 vTint;`,
+    vertex: `vTip=position.y; vTint=aTint;
+      {
+        float away=distance((modelMatrix*vec4(aTuft.xyz,1.)).xyz,cameraPosition);
+        transformed*=1.-smoothstep(55.,88.,away); sway(transformed,aTuft.xyz);
+        float c=cos(aTuft.w)*aSize.x, s=sin(aTuft.w)*aSize.x;
+        transformed=aTuft.xyz+vec3(c*transformed.x+s*transformed.z,aSize.y*transformed.y,c*transformed.z-s*transformed.x);
+      }`,
+    fragmentPars: 'varying float vTip; varying vec3 vTint;',
+    color: `diffuseColor.rgb*=vTint*(.42+.75*vTip); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.84,.9),uSnow*(.35+.6*vTip)); diffuseColor.rgb*=1.-.2*uWet;`,
     normal: 'normal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz);',
     liteFacing: 'N=vec3(0.,1.,0.);'
   });

@@ -3,6 +3,7 @@ import {
 } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import { lit } from '../render/shared';
+import { shadowsNearby } from './detail';
 import { SEA_LEVEL, type Ground, type Land } from './Land';
 import { fbm, noise } from './noise';
 
@@ -20,6 +21,9 @@ const PALETTES: { a: RGB; b: RGB; soil: RGB; rock: RGB }[] = [
   { a: [0.38, 0.19, 0.095], b: [0.27, 0.19, 0.095], soil: [0.42, 0.21, 0.1], rock: [0.4, 0.15, 0.068] },
   { a: [0.055, 0.092, 0.03], b: [0.1, 0.115, 0.045], soil: [0.12, 0.095, 0.065], rock: [0.185, 0.185, 0.19] }
 ];
+
+/** The land around the real road: grass, mown and dry, and worn earth. */
+const CITY_LAND: { a: RGB; b: RGB; soil: RGB } = { a: [0.036, 0.061, 0.017], b: [0.083, 0.088, 0.036], soil: [0.13, 0.105, 0.07] };
 
 const mix3 = (out: RGB, a: RGB, b: RGB, t: number) => {
   out[0] = a[0] + (b[0] - a[0]) * t;
@@ -44,7 +48,7 @@ export function groundMaterial(key = 'ground') {
         float rocky=smoothstep(.16,.34,steep*(.7+.75*m.b)+vGround.x*.5+(g.a-.5)*.12);
         c=mix(c,mix(vec3(.2,.195,.185),vec3(.42,.165,.075),clamp(vGround.w,0.,1.))*(.5+g.b*.7),rocky);
         float town=clamp(-vGround.z,0.,1.), paved=max(vGround.z,0.); vec3 paving=vec3(.27,.262,.25)*(.6+g.b*.5)*(.75+.4*m.g);
-        if(town>0.){ paving=mix(vec3(.155,.153,.15),vec3(.2,.178,.145),smoothstep(.42,.75,m.b))*(.65+g.b*.6)*(.85+.3*m.r); town*=1.-smoothstep(.52,.72,m.g)*.7; paved=town; }
+        if(town>0.){ paving=mix(vec3(.1,.098,.095),vec3(.15,.13,.1),smoothstep(.42,.75,m.b))*(.65+g.b*.6)*(.85+.3*m.r); paved=smoothstep(.25,.9,town)*smoothstep(.5,.66,m.g)*.75; }
         c=mix(c,paving,paved); gRough=1.;
       #else
       vec4 m=texture2D(tMacro,p/128.), m2=texture2D(tMacro,p/512.+.37);
@@ -70,12 +74,14 @@ export function groundMaterial(key = 'ground') {
       vec4 k=relief(CONCRETE,p/8.); vec3 kf=finish(CONCRETE,p/8.).xyz;
       vec2 slab=abs(fract(p/4.)-.5); float joint=smoothstep(.49,.5,max(slab.x,slab.y))*fine;
       vec3 paving=vec3(.27,.262,.25)*(.5+k.b*.8)*(.75+.4*m.g)*(1.-.4*joint);
-      // Between the houses of a real town lie streets, yards and worn earth. It is marked by a value below zero
+      // Between the houses of a real town lie grass, worn earth and gravel. It is marked by a value below zero
       float town=clamp(-vGround.z,0.,1.), paved=max(vGround.z,0.);
       if(town>0.){
-        vec4 y=texture2D(tMacro,p/210.+.13); float yard=smoothstep(.52,.72,y.g), worn=smoothstep(.42,.75,y.b);
-        paving=mix(vec3(.155,.153,.15),vec3(.2,.178,.145),worn)*(.6+k.b*.7)*(.85+.3*m.r);
-        town*=1.-yard*.7; paved=town;
+        vec4 y=texture2D(tMacro,p/83.+.13), t=texture2D(tMacro,p/19.+.41);
+        // Dry places, clover, and paths that people have worn
+        c=mix(c,c*vec3(1.75,1.35,1.5)+vec3(.014,.009,.003),smoothstep(.42,.62,t.g*.55+y.r*.45)*.7); c=mix(c,c*vec3(.62,.82,.6),smoothstep(.54,.66,t.b)*.7);
+        float path=abs(texture2D(tMacro,p/167.+.7).r-.5)*60.+(g.b-.5)*1.5; c=mix(c,vec3(.15,.125,.09)*(.5+g.b),smoothstep(1.1,.5,path)*.7);
+        paving=mix(vec3(.1,.098,.095),vec3(.15,.13,.1),smoothstep(.42,.75,y.b))*(.6+k.b*.7)*(.85+.3*m.r); paved=smoothstep(.25,.9,town)*smoothstep(.48,.62,y.g+.16*(g.b-.5))*.75;
       }
       c=mix(c,paving,paved); gBump=mix(gBump,slope(k)*.4,paved); gRough=mix(gRough,kf.y,paved); gOpen=mix(gOpen,kf.x,paved);
       #endif
@@ -109,6 +115,16 @@ interface Node {
   usedAt: number;
 }
 
+/** A patch being made, and how far it has come. */
+interface Job {
+  node: Node;
+  samples: ReturnType<Land['near']>;
+  row: number;
+  minY: number;
+  maxY: number;
+  geometry: BufferGeometry | null;
+}
+
 function sharedIndex() {
   const index: number[] = [];
   const at = (x: number, z: number) => z * SIDE + x;
@@ -140,10 +156,15 @@ const tint: RGB = [0, 0, 0];
 const tint2: RGB = [0, 0, 0];
 
 /** The colour of bare or grassy ground somewhere. Returns a shared list. */
-export function groundTint(x: number, z: number, biome: Ground['biome'], offRoad: number): RGB {
+export function groundTint(x: number, z: number, biome: Ground['biome'], offRoad: number, real = false): RGB {
   const wide = fbm(x * 0.006, z * 0.006, 4, 21) * 0.9 + 0.5;
   const patch = smoothstep(0.35, 0.75, fbm(x * 0.017, z * 0.017, 3, 27) + 0.42);
   const verge = smoothstep(14, 2, offRoad);
+  if (real) {
+    mix3(tint, CITY_LAND.a, CITY_LAND.b, clamp(wide, 0, 1));
+    mix3(tint, tint, CITY_LAND.soil, clamp(patch * 0.34, 0, 1));
+    return tint;
+  }
   let r = 0, g = 0, b = 0;
   for (let k = 0; k < 4; k++) {
     if (biome[k] === 0) continue;
@@ -167,6 +188,7 @@ export class Terrain {
   private readonly nodes = new Map<string, Node>();
   private readonly index = sharedIndex();
   private queue: Node[] = [];
+  private job: Job | null = null;
   private tick = 0;
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
 
@@ -175,6 +197,7 @@ export class Terrain {
   reset() {
     for (const node of this.nodes.values()) this.drop(node);
     this.nodes.clear();
+    this.job = null;
   }
 
   private drop(node: Node) {
@@ -207,7 +230,8 @@ export class Terrain {
 
   /**
    * @param x where the camera is
-   * @param budget how many patches may be made now
+   * @param budget how many patches may be made now; while driving 0, for a little time a frame instead
+   * @returns how many are still missing
    */
   update(x: number, y: number, z: number, budget: number) {
     this.tick++;
@@ -220,7 +244,23 @@ export class Terrain {
     }
     const urgency = (node: Node) => (node.mesh ? 1 : 0) * 3 + Math.hypot(node.x - x, node.z - z) / node.size;
     this.queue.sort((a, b) => urgency(a) - urgency(b));
-    for (let i = 0; i < Math.min(budget, this.queue.length); i++) this.build(this.queue[i]);
+    if (budget) {
+      this.job = null;
+      for (let i = 0; i < Math.min(budget, this.queue.length); i++) this.shape(this.begin(this.queue[i]), Infinity);
+    } else {
+      // A patch takes a few thousandths of a second, which one would feel: so it is made a few rows at a time
+      const until = performance.now() + (this.queue.length > 8 ? 3 : 1.2);
+      const next = this.queue[Symbol.iterator]();
+      do {
+        if (!this.job) {
+          let { value } = next.next();
+          while (value?.mesh && !value.stale) ({ value } = next.next());
+          if (!value) break;
+          this.job = this.begin(value);
+        }
+        if (this.shape(this.job, until)) this.job = null;
+      } while (performance.now() < until);
+    }
     if (this.tick % 60 === 0) {
       for (const node of this.nodes.values()) {
         if (this.tick - node.usedAt < 180) continue;
@@ -258,15 +298,24 @@ export class Terrain {
     return !!node.mesh;
   }
 
-  private build(node: Node) {
+  private begin(node: Node): Job {
+    // It may be asked for again while it is being made
+    node.stale = false;
+    return { node, samples: this.land.near(node.x, node.z, node.size * 0.71), row: 0, minY: Infinity, maxY: -Infinity, geometry: null };
+  }
+
+  /** Works on a patch until it is done, or the time is up. Gives whether it is done. */
+  private shape(job: Job, until: number) {
+    const { node, samples } = job;
+    // Nobody wants it any more
+    if (this.nodes.get(node.key) !== node) return true;
     const { size } = node;
     const cell = size / CELLS;
     const x0 = node.x - size / 2;
     const z0 = node.z - size / 2;
-    const samples = this.land.near(node.x, node.z, size * 0.71);
     const count = SIDE * SIDE + SIDE * 4;
-    const geometry = node.mesh?.geometry ?? new BufferGeometry();
-    if (!node.mesh) {
+    const geometry = job.geometry ??= node.mesh?.geometry ?? new BufferGeometry();
+    if (!geometry.index) {
       geometry.setIndex(this.index);
       for (const [name, width] of [['position', 3], ['normal', 3], ['color', 3], ['aGround', 4]] as const) {
         geometry.setAttribute(name, new BufferAttribute(new Float32Array(count * width), width));
@@ -279,9 +328,12 @@ export class Terrain {
     const { ground } = this;
     const margin = Math.max(0, cell - 4) * 0.7 + 1.5;
     const wide = SIDE + 2;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let j = 0; j < wide; j++) {
+    let { minY, maxY } = job;
+    for (let j = job.row; j < wide; j++) {
+      if (j > job.row && performance.now() > until) {
+        Object.assign(job, { row: j, minY, maxY });
+        return false;
+      }
       for (let i = 0; i < wide; i++) {
         const x = x0 + (i - 1) * cell;
         const z = z0 + (j - 1) * cell;
@@ -295,7 +347,7 @@ export class Terrain {
         positions[v * 3] = x - node.x;
         positions[v * 3 + 1] = y;
         positions[v * 3 + 2] = z - node.z;
-        groundTint(x, z, ground.biome, ground.offRoad);
+        groundTint(x, z, ground.biome, ground.offRoad, !!this.land.map);
         colors[v * 3] = tint[0];
         colors[v * 3 + 1] = tint[1];
         colors[v * 3 + 2] = tint[2];
@@ -305,7 +357,7 @@ export class Terrain {
         const beach = coast * smoothstep(SEA_LEVEL + 6, SEA_LEVEL + 1, y);
         grounds[v * 4] = beach > 0 ? -beach : 0;
         grounds[v * 4 + 1] = cap;
-        grounds[v * 4 + 2] = this.land.map ? -smoothstep(0.12, 0.5, ground.urban) : ground.urban * smoothstep(70, 45, ground.offRoad);
+        grounds[v * 4 + 2] = this.land.map ? -(0.25 + 0.75 * smoothstep(0.12, 0.5, ground.urban)) : ground.urban * smoothstep(70, 45, ground.offRoad);
         grounds[v * 4 + 3] = clamp(mesa * 1.0 + coast * 0.35, 0, 1);
       }
     }
@@ -339,16 +391,18 @@ export class Terrain {
     for (const name of ['position', 'normal', 'color', 'aGround']) geometry.getAttribute(name).needsUpdate = true;
     node.minY = minY;
     node.maxY = maxY;
-    node.stale = false;
     geometry.boundingSphere = new Sphere(new Vector3(0, (minY + maxY) / 2, 0), Math.hypot(size * 0.72, (maxY - minY) / 2 + drop));
     if (!node.mesh) {
       node.mesh = new Mesh(geometry, this.material);
       node.mesh.position.set(node.x, 0, node.z);
       node.mesh.receiveShadow = true;
       node.mesh.castShadow = size <= 256;
+      // In the city there are houses enough to throw long shadows
+      if (this.land.map) shadowsNearby(node.mesh);
       node.mesh.visible = false;
       this.group.add(node.mesh);
     }
+    return true;
   }
 }
 

@@ -1,18 +1,19 @@
-import { LANE, wide } from '../core/lanes';
+import { LANE } from '../core/lanes';
 import { clamp, lerp } from '../core/math';
 import type { EngineTone } from '../data/cars';
 import type { EngineCurve } from '../data/chassis';
+import { DRIVE_MODE_TUNING, type DriveMode, type DriveModeTuning } from '../data/driveModes';
 import type { RoadFeatures } from './roadFeatures';
 import type { CityRouteController } from './route';
 import type {
-  CarSpecs, HazardInfo, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
+  CollisionEvent, CarSpecs, HazardInfo, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
   TransmissionMode
 } from './types';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { ENGINES, estimateMass } from '../data/chassis';
 import { TRANSMISSION_MODES } from '../save/saveData';
 import { Chassis } from './Chassis';
-import type { HighwayTraffic } from './traffic';
+import { PATROL_D, type HighwayTraffic } from './traffic';
 
 const IDLE_RPM_NORM = 820 / 7000;
 const MAX_REVERSE_MS = 22 / 3.6;
@@ -149,6 +150,11 @@ export class HighwayPlayer {
   _bounds = {} as RoadBounds;
   _events: PlayerEvent[];
   transmissionMode: TransmissionMode;
+  driveMode: DriveMode = 'NORMAL';
+  _mode: DriveModeTuning = DRIVE_MODE_TUNING.NORMAL;
+  _specs: CarSpecs;
+  /** Where the engine thinks the pedal is. */
+  _pedal = 0;
   features: RoadFeatures;
   route: CityRouteController;
 
@@ -177,6 +183,7 @@ export class HighwayPlayer {
 
   applyCarSpecs(specs: CarSpecs) {
     const { length, width } = ARCHETYPES[specs.archetype];
+    this._specs = specs;
     this.archetype = specs.archetype;
     this.length = length;
     this.width = width;
@@ -202,6 +209,19 @@ export class HighwayPlayer {
     this.chassis.setSpecs(specs, length, width);
     this._tuneEngine(specs.zeroTo100Sec * (1 - 0.04 * Math.min(1, specs.turboLevel)));
     if (this.gear > this.gearCount) this.gear = this.gearCount;
+    this.setDriveMode(this.driveMode);
+  }
+
+  /** The garage's figures are those of the normal mode, so the engine is tuned before this. */
+  setDriveMode(id: DriveMode) {
+    const mode = DRIVE_MODE_TUNING[id], { _specs: specs } = this;
+    this.driveMode = id;
+    this._mode = mode;
+    this.shiftTimeMult = specs.shiftTimeMult * mode.shiftTime;
+    this.rollStiffness = specs.rollStiffness * mode.springs;
+    this.steerResponseMult = specs.steerResponseMult * mode.steering;
+    this.exhaustLevel = specs.exhaustLevel + mode.noise;
+    this.chassis.setMode(mode);
   }
 
   /** Air resistance per (m/s)^2 that makes the engine run out of breath at the car's top speed. */
@@ -362,6 +382,7 @@ export class HighwayPlayer {
     this._needleCooldown = 0;
     this.lastCrashReason = '';
     this._lastThrottle = 0;
+    this._pedal = 0;
     this._events.length = 0;
     this._rememberView();
     this.updateView(1);
@@ -434,7 +455,7 @@ export class HighwayPlayer {
   _maybeEmitBackfire(events: PlayerEvent[], baseIntensity: number) {
     if (this._backfireCooldown > 0) return;
     if (this.engineTone === 'ev_dual') return;
-    if (!(this.turboLevel > 0.4 || this.exhaustLevel >= 1)) return;
+    if (!(this.turboLevel > 0.4 || this.exhaustLevel >= 1 || this._mode.pops)) return;
     const intensity = clamp(
       baseIntensity + this.exhaustLevel * 0.08 + Math.max(0, this.turboLevel - 0.6) * 0.25,
       0.4,
@@ -610,8 +631,9 @@ export class HighwayPlayer {
       let rawNorm = clamp(IDLE_RPM_NORM + (vPos / Math.max(4, gTop)) * (1.0 - IDLE_RPM_NORM), IDLE_RPM_NORM, 1.12);
 
       if (mode === 'AUTO' && this.shiftCutTimer <= 0) {
-        const upThresh = 0.66 + throttle * 0.25;
-        const downThresh = brake > 0.1 ? 0.46 : 0.35;
+        const { up, late, down } = this._mode;
+        const upThresh = up + throttle * late;
+        const downThresh = brake > 0.1 ? Math.min(down + 0.11, up - 0.2) : down;
 
         if (rawNorm > upThresh && this.gear < this.gearCount && throttle > 0.05) {
           const from = this.gear;
@@ -665,7 +687,7 @@ export class HighwayPlayer {
         torqueMult = 0;
       } else if (this.shiftCutTimer > 0) {
         const ratio = this.getGearTopSpeedMs(this.gear) / this.maxSpeedMs;
-        torqueMult = (mode === 'SEMI' ? 0.22 : 0.06) * this.power * this._torqueAt(rawNorm) / ratio;
+        torqueMult = (mode === 'SEMI' ? 0.22 : 0.06) * this.power * this._mode.power * this._torqueAt(rawNorm) / ratio;
       } else {
         const kickBoost =
           this.shiftKickTimer > 0
@@ -677,7 +699,7 @@ export class HighwayPlayer {
         // Turbo engines pull less until the turbo has caught up
         const boost = clamp((this.rpm - 1850) / 3700, 0, 1);
         const lag = 0.30 * this.turboLevel * Math.max(0, boost * throttle - this.turboBoost);
-        torqueMult = this.power * this._torqueAt(pulling) / ratio * (1 - lag) * kickBoost;
+        torqueMult = this.power * this._mode.power * this._torqueAt(pulling) / ratio * (1 - lag) * kickBoost;
       }
     }
 
@@ -712,7 +734,7 @@ export class HighwayPlayer {
       this._maybeEmitBackfire(events, 0.55 + (this.rpmNorm - 0.80) * 1.4);
     } else if (downshiftBlip) {
       this._maybeEmitBackfire(events, 0.46 + clamp(this.rpmNorm - 0.5, 0, 0.45) * 0.7);
-    } else if (this._prevThrottle > 0.55 && throttle < 0.12 && this.rpmNorm > 0.76) {
+    } else if (this._prevThrottle > 0.55 && throttle < 0.12 && this.rpmNorm > 0.76 - 0.18 * this._mode.pops) {
       this._maybeEmitBackfire(events, 0.45 + (this.rpmNorm - 0.70) * 1.1);
     }
 
@@ -780,7 +802,9 @@ export class HighwayPlayer {
     const steerDir = clamp(input.steer, -1, 1);
 
     const v = this.speed;
-    let effThrottle = throttle;
+    const { pedalRate, pedalCurve } = this._mode;
+    this._pedal = throttle > this._pedal ? Math.min(throttle, this._pedal + pedalRate * dt) : throttle;
+    let effThrottle = pedalCurve === 1 ? this._pedal : this._pedal ** pedalCurve;
     if (cruiseTargetMs > 0 && brake <= 0.05 && !handbrake && this.gear > 0 && !this.clutchPressed) {
       const err = cruiseTargetMs - v;
       if (err > -0.5) {
@@ -1036,8 +1060,9 @@ export class HighwayPlayer {
     if (!this.crashed) {
       const rInfo = this.features.getRadarInfo(this.s - 10, this._radar);
       if (rInfo && this._lastRadarHitSlot !== rInfo.slot) {
-        if (this._resolveStaticObstacle(rInfo.radarS, wide(9.15), 4.65, 1.86, 'Collided with parked radar patrol unit', events)) {
+        if (this._resolveStaticObstacle(rInfo.radarS, PATROL_D, 5.04, 1.9, 'Collided with parked radar patrol unit', events)) {
           this._lastRadarHitSlot = rInfo.slot;
+          (events[events.length - 1] as CollisionEvent).patrol = true;
         }
       }
     }

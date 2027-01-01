@@ -1,10 +1,11 @@
 import {
-  BackSide, BoxGeometry, CanvasTexture, Color, DirectionalLight, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry,
+  BackSide, BoxGeometry, CanvasTexture, Color, DirectionalLight, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry,
   PMREMGenerator, Scene, SRGBColorSpace, Vector3, type ShaderMaterial, type WebGLRenderer, type WebGLRenderTarget, type Material
 } from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp } from '../core/math';
 import type { CarSpecs } from '../sim/types';
+import { loadFullModel } from '../vehicles/models';
 import { PlayerCar } from '../vehicles/PlayerCar';
 import { CarGlow } from '../vehicles/TrafficView';
 import type { Look } from '../world/looks';
@@ -40,7 +41,7 @@ const FLOOR_SHADER = {
     #ifdef PLAIN
       #define SAMPLES 5
     #else
-      #define SAMPLES 20
+      #define SAMPLES 16
     #endif
     ${SURFACE_GLSL} uniform sampler2D tDiffuse; uniform vec3 uGlowColor, uCar; varying vec4 vUv; varying vec3 vP;
     float line(float x,float at,float half_){ float w=fwidth(x)+.004; return smoothstep(half_+w,half_-w,abs(x-at)); }
@@ -62,10 +63,12 @@ const FLOOR_SHADER = {
       vec2 toCar=max(abs(vP.xz)-uCar.xz,0.); c+=uGlowColor*exp(-dot(toCar,toCar)*2.2)*(.3+base*3.);
       // What the polish mirrors, blurred by the finish
       vec3 eye=normalize(cameraPosition-vP); float f=.045+.7*pow(1.-max(eye.y,0.),4.);
-      vec2 uv=vUv.xy/vUv.w+slope(k)*.006; float turn=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;
+      vec2 uv=vUv.xy/vUv.w+slope(k)*.006;
       float spread=.004+.022*kf.y*wear; vec3 seen=vec3(0.);
-      for(int i=0;i<SAMPLES;i++){ float r=sqrt((float(i)+.5)/float(SAMPLES))*spread, a=turn+float(i)*2.4;
-        seen+=min(texture2D(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r).rgb,vec3(2.4)); }
+      // Every sample stands for its share of the blurred spot: a coarser level of the mirror's picture, so that no pattern shows
+      float level=max(0.,log2(spread*float(textureSize(tDiffuse,0).x)*2.2/sqrt(float(SAMPLES))));
+      for(int i=0;i<SAMPLES;i++){ float r=sqrt((float(i)+.5)/float(SAMPLES))*spread, a=float(i)*2.4;
+        seen+=min(textureLod(tDiffuse,uv+vec2(cos(a),sin(a)*1.8)*r,level).rgb,vec3(2.4)); }
       c+=seen/float(SAMPLES)*f*mix(1.,.55,wear)*(1.-paint*.5);
       gl_FragColor=vec4(c,1.); ${SAFE_GLSL}
     }`
@@ -147,6 +150,9 @@ export class Showroom {
     }
     this.floor = new Reflector(new PlaneGeometry(HALL * 2, HALL * 2), { textureWidth: 1024, textureHeight: 576, shader: FLOOR_SHADER, multisample: 0 });
     this.floor.rotation.x = -Math.PI / 2;
+    const seen = this.floor.getRenderTarget().texture;
+    seen.generateMipmaps = true;
+    seen.minFilter = LinearMipmapLinearFilter;
     // The floor keeps copies of its uniforms, so these are handed over afterwards
     Object.assign((this.floor.material as ShaderMaterial).uniforms, { tSurf: shared.tSurf, tMacro: shared.tMacro, tRipples: shared.tRipples });
     const key = new DirectionalLight(0xfff4e6, 0.9);
@@ -254,6 +260,10 @@ export class Showroom {
       this.spin = -1.6;
     }
     this.fit();
+    if (car.model.whole) return;
+    void loadFullModel(specs.archetype).then((loaded) => {
+      if (loaded && this.car === car) this.setCar(specs, sheetSize);
+    });
   }
 
   setFrame(width: number, height: number, area: FreeArea) {

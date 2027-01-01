@@ -65,6 +65,26 @@ export const PLAYER_CARS: readonly CarDef[] = [
     desc: 'Dependable daily compact saloon. Light, nimble, and easy to place in traffic.'
   },
   {
+    id: 'atmaca_sl',
+    name: 'Atmaca 1600 SL',
+    category: 'Old Saloon',
+    group: 'street',
+    price: 1400,
+    archetype: 'sahin',
+    baseTopSpeedKmh: 165,
+    baseAccel: 4.4,
+    baseBrake: 13.2,
+    baseGrip: 0.93,
+    weatherGrip: 0.88,
+    durability: 1.12,
+    engineTone: 'i4',
+    hornType: 'compact',
+    turboLevel: 0,
+    defaultColor: 0xe9e6dc,
+    after: 'Tofas Sahin',
+    desc: 'Every street in the city knows it. Slow, light and rear-driven: lift off in a bend and the tail comes round.'
+  },
+  {
     id: 'sport_sedan',
     name: 'Apex GT Sedan',
     category: 'Sport Sedan',
@@ -253,6 +273,25 @@ export const PLAYER_CARS: readonly CarDef[] = [
     defaultColor: 0xea580c,
     after: 'Ford Mustang Shelby GT500',
     desc: 'Supercharged V8 fastback with brutal low-end torque and heavy highway presence.'
+  },
+  {
+    id: 'celestia_turbo',
+    name: 'Celestia 3.0 Turbo',
+    category: 'Turbo Coupe',
+    group: 'sport',
+    price: 21000,
+    archetype: 'supra',
+    baseTopSpeedKmh: 276,
+    baseAccel: 9.5,
+    baseBrake: 18.8,
+    baseGrip: 1.20,
+    weatherGrip: 1.05,
+    durability: 1.06,
+    engineTone: 'i6_high',
+    turboLevel: 1.08,
+    defaultColor: 0xf2b90f,
+    after: 'Toyota GR Supra (A90)',
+    desc: 'Short, wide and low, with a long nose full of turbocharged straight six. It turns in at once and pushes hard out of every bend.'
   },
   {
     id: 'c_coupe',

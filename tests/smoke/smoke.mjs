@@ -167,7 +167,7 @@ check('drives through a city and back', async (page) => {
     const { drive } = g;
     const { player, traffic } = drive;
     const seen = new Set();
-    traffic.targetCount = 0;
+    drive.trafficLevel = -1;
     drive.input.throttle = 0.5;
     for (let i = 0; i < 60 * 240; i++) {
       traffic.vehicles.length = 0;
@@ -344,6 +344,95 @@ check('plays by touch on a phone', async (page) => {
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 10);
   assert.equal(await page.evaluate(() => window.scrollY + document.documentElement.scrollLeft), 0);
 }, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  await game(page, 'g => { g.loop.stop(); g.loop.start = () => {}; }');
+  const fingers = await page.context().newCDPSession(page);
+  const touch = (type, ...points) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const at = async (selector, x = 0.5, y = 0.5) => {
+    const box = await page.locator(selector).boundingBox();
+    return { x: box.x + box.width * x, y: box.y + box.height * y };
+  };
+  const steer = () => game(page, 'g => g.drive.input.steer');
+  const choose = (changes) => game(page, '(g, changes) => g.changeTouch(changes)', changes);
+
+  await touch('touchStart', await at('.touch-steer', 0.8));
+  assert.ok(await steer() > 0.5);
+  await touch('touchEnd');
+  assert.equal(await steer(), 0);
+
+  await choose({ steering: 'ARROWS' });
+  await touch('touchStart', await at('[data-touch="left"]'));
+  assert.equal(await steer(), -1);
+  await touch('touchMove', await at('[data-touch="right"]'));
+  assert.equal(await steer(), 1);
+  await touch('touchEnd');
+
+  await choose({ steering: 'WHEEL', autoGas: true });
+  await touch('touchStart', await at('.touch-wheel', 0.5, 0.1));
+  await touch('touchMove', await at('.touch-wheel', 0.1, 0.5));
+  await game(page, 'g => g.step(1 / 60)');
+  assert.ok(await steer() < -0.3);
+  assert.equal(await game(page, 'g => g.drive.input.throttle'), 1);
+  await touch('touchEnd');
+
+  await choose({ steering: 'TILT', autoGas: false });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 60, gamma: 30 })));
+  assert.ok(Math.abs(await steer()) > 0.2);
+
+  // Moved about, and still there the next time
+  await choose({ steering: 'ARROWS', swapped: true });
+  await game(page, 'g => g.editTouch(true)');
+  const from = await at('[data-group="signals"]');
+  await touch('touchStart', from);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', { x: from.x - i * 8, y: from.y - i * 20 });
+  await touch('touchEnd');
+  await game(page, 'g => g.editTouch(false)');
+  await page.reload();
+  await unlock(page);
+  const kept = await game(page, 'g => g.economy.settings.touch');
+  assert.deepEqual([kept.steering, kept.swapped], ['ARROWS', true]);
+  const now = await at('[data-group="signals"]');
+  assert.ok(Math.abs(now.x - from.x + 40) < 3 && Math.abs(now.y - from.y + 100) < 3, `signals at ${now.x}, ${now.y}`);
+}, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+check('turns the camera, changes the drive mode and shows the map', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  const yaw = () => game(page, 'g => Math.abs(g.view.rig.yaw)');
+  await page.mouse.move(480, 250);
+  await page.mouse.down();
+  await page.mouse.move(940, 250, { steps: 5 });
+  await game(page, 'g => { for (let i = 0; i < 20; i++) g.draw(1 / 20); }');
+  assert.ok(await yaw() > 2.5);
+  await page.mouse.up();
+  await page.mouse.dblclick(480, 250);
+  await game(page, 'g => { for (let i = 0; i < 20; i++) g.draw(1 / 20); }');
+  assert.ok(await yaw() < 0.05);
+
+  const launch = 'g => g.drive.player.chassis._springRate';
+  const normal = await game(page, launch);
+  await page.keyboard.press('1');
+  assert.equal(await game(page, 'g => g.drive.player.driveMode'), 'SPORT');
+  assert.ok(await game(page, launch) > normal);
+  await page.locator('#hud-mode', { hasText: 'Sport' }).waitFor();
+
+  // Messages stay out of the middle of the picture
+  const reach = await game(page, `g => {
+    g.toasts.bonus('+$45 close pass');
+    return document.getElementById('hud-bonus-pill').getBoundingClientRect().right;
+  }`);
+  assert.ok(reach > 0 && reach < 960 * 0.35, `message reaches ${reach}`);
+  const colours = () => page.evaluate(() => {
+    const map = document.getElementById('hud-map');
+    return new Set(new Uint32Array(map.getContext('2d').getImageData(0, 0, map.width, map.height).data.buffer)).size;
+  });
+  assert.ok(await colours() > 5);
+  assert.notEqual(await text(page, '#guide-next'), '');
+}, { viewport: { width: 960, height: 540 }, allow: /readback/ });
 
 check('meets somebody in an online room', async (page) => {
   const port = 20000 + Math.floor(Math.random() * 20000);

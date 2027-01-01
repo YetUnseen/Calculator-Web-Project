@@ -6,7 +6,7 @@ import {
   type RoomConfig, type RoomInfo
 } from '../online/protocol';
 import type { Session } from '../online/Session';
-import { TRAFFIC_LEVELS } from '../sim/flow';
+import { LANE_NAMES, LEVELS_IN_ORDER, TRAFFIC_LEVELS } from '../sim/flow';
 import { byId, create, setUpTabs } from './dom';
 
 const STORE_NAME = 'highway_drive_name';
@@ -54,7 +54,8 @@ const sections = (places: readonly string[]): { title: string; fields: Field[] }
         { key: 'road', label: 'Road', kind: 'pick', options: [['D100', 'D-100 Istanbul'], ['COAST', 'Coast highway']] },
         { key: 'start', label: 'Start', kind: 'list', options: places.map((name, i) => [i, name] as const) }
       ] satisfies Field[] : []),
-      { key: 'traffic', label: 'Traffic', kind: 'list', options: [[-1, 'None'], ...TRAFFIC_LEVELS.map((name, i) => [i, name] as const)] },
+      { key: 'traffic', label: 'Traffic', kind: 'list', options: [[-1, 'None'], ...LEVELS_IN_ORDER.map((level) => [level, TRAFFIC_LEVELS[level]] as const)] },
+      { key: 'freeLane', label: 'Lane without traffic', kind: 'list', options: [[-1, 'None'], ...LANE_NAMES.map((name, i) => [i, name] as const)] },
       { key: 'grip', label: 'Track grip', kind: 'slide', from: 80, to: 110, step: 1, unit: '%' }
     ]
   },
@@ -181,11 +182,11 @@ class RoomForm {
 
 /** What there is to know about a room before joining it. */
 function facts(room: RoomInfo, places: readonly string[]): [string, string][] {
-  const { road, start, traffic, weather, change, grip, damage, contact, gearbox, assist, inside, tuned, cars } = room;
+  const { road, start, traffic, freeLane, weather, change, grip, damage, contact, gearbox, assist, inside, tuned, cars } = room;
   return [
     ['Road', road === 'D100' ? `D-100 from ${places[start] ?? places[0] ?? 'Tuzla'}` : 'Coast highway'],
     ['Weather', `${WEATHER_PRESETS[weather].name}${change ? `, changes every ${change} min` : ''}`],
-    ['Traffic', TRAFFIC_LEVELS[traffic] ?? 'None'],
+    ['Traffic', `${TRAFFIC_LEVELS[traffic] ?? 'None'}${traffic >= 0 && freeLane >= 0 ? `, ${LANE_NAMES[freeLane].toLowerCase()} lane free` : ''}`],
     ['Track grip', `${grip}%`],
     ['Damage', damage ? `${damage}%` : 'Off'],
     ['Collisions', contact ? 'On' : 'Off'],
@@ -436,6 +437,7 @@ export class RoomHud {
 
   show(session: Session | null) {
     this.panel.classList.toggle('hidden', !session);
+    document.documentElement.classList.toggle('in-room', session !== null);
     this.since = 1;
     if (!session) for (const tag of this.pool) tag.hidden = true;
   }
