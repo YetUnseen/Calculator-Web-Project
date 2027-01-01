@@ -153,6 +153,28 @@ void main(){
   gl_FragColor=vec4(min(c.rgb,vec3(30.))*max(share,glint),1.);
 }`;
 
+/**
+ * Corners darken within two metres, which is right for a street. Inside a car everything is that near to everything
+ * else, and would turn black: close to the camera only what nearly touches darkens.
+ */
+function keepShadeSmallNearby(pass: N8AOPostPass) {
+  type Quad = { material: ShaderMaterial };
+  const inner = pass as unknown as { configureAOPass(...options: unknown[]): void; configureDenoisePass(...options: unknown[]): void; effectShaderQuad: Quad; poissonBlurQuad: Quad };
+  const change = ({ material }: Quad) => {
+    material.fragmentShader = material.fragmentShader.replace(/\) : (radius|worldRadius);/, ') : $1*mix(.07,1.,smoothstep(1.3,3.6,length(worldPos)));');
+    material.needsUpdate = true;
+  };
+  for (const [name, quad] of [['configureAOPass', 'effectShaderQuad'], ['configureDenoisePass', 'poissonBlurQuad']] as const) {
+    const before = inner[name].bind(pass);
+    // It makes a new material every time
+    inner[name] = (...options) => {
+      before(...options);
+      change(inner[quad]);
+    };
+    change(inner[quad]);
+  }
+}
+
 /** Everything that happens to the picture between drawing the scene and showing it. */
 export class Post {
   readonly grade = new GradeEffect();
@@ -200,6 +222,7 @@ export class Post {
         aoSamples: 16, denoiseSamples: 6, denoiseRadius: 10, gammaCorrection: false, transparencyAware: false
       });
       (pass as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
+      keepShadeSmallNearby(pass);
       composer.addPass(pass);
     }
     if (tier.motionBlur > 0) {

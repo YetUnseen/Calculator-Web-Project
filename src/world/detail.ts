@@ -6,6 +6,7 @@ export const REACH = [Infinity, 430, 170] as const;
 export type Level = 0 | 1 | 2;
 
 const middle = new Vector3(), eye = new Vector3();
+const isWidest = (shadowCamera: Camera) => (shadowCamera as OrthographicCamera).right > 240;
 
 /**
  * Leaves small things out of a mesh where nobody would see them: far away, and in the widest of the shadow maps.
@@ -17,7 +18,7 @@ function thinOut(mesh: Mesh, show: (levels: number) => void) {
     return far < REACH[2] ? 3 : far < REACH[1] ? 2 : 1;
   };
   mesh.onBeforeRender = (_renderer, _scene, camera) => show(levels(camera));
-  mesh.onBeforeShadow = (_renderer, _object, camera, shadowCamera) => show(Math.min(levels(camera), (shadowCamera as OrthographicCamera).right > 240 ? 1 : 3));
+  mesh.onBeforeShadow = (_renderer, _object, camera, shadowCamera) => show(Math.min(levels(camera), isWidest(shadowCamera) ? 1 : 3));
 }
 
 /** `ends` says where each level ends in the list of instances. */
@@ -53,4 +54,20 @@ export function layered(builders: readonly Builder[]) {
 
 export function thinGeometry(mesh: Mesh, ends: readonly number[]) {
   thinOut(mesh, (levels) => mesh.geometry.setDrawRange(0, ends[Math.min(levels, ends.length) - 1]));
+}
+
+/** Keeps a mesh out of the widest shadow map, where its shadow would be a few dots at best. */
+export function shadowsNearby(mesh: Mesh | InstancedMesh) {
+  let count = 0;
+  const instanced = 'isInstancedMesh' in mesh;
+  mesh.onBeforeShadow = (_renderer, _object, _camera, shadowCamera) => {
+    count = instanced ? mesh.count : mesh.geometry.drawRange.count;
+    if (!isWidest(shadowCamera)) return;
+    if (instanced) mesh.count = 0;
+    else mesh.geometry.setDrawRange(0, 0);
+  };
+  mesh.onAfterShadow = () => {
+    if (instanced) mesh.count = count;
+    else mesh.geometry.setDrawRange(0, count);
+  };
 }

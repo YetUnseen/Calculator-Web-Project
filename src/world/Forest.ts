@@ -8,6 +8,7 @@ import { send } from '../render/buffers';
 import { clamp, smoothstep } from '../core/math';
 import { lit, shared } from '../render/shared';
 import type { Tier } from '../render/quality';
+import { shadowsNearby } from './detail';
 import type { Ground, Land } from './Land';
 import { SEA_LEVEL } from './Land';
 import type { Strand } from './RoadNetwork';
@@ -207,6 +208,7 @@ export class Forest {
       mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(NEAR_CAPACITY * 3).fill(1), 3);
       mesh.customDepthMaterial = depth;
       mesh.castShadow = true;
+      shadowsNearby(mesh);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       mesh.count = 0;
@@ -457,7 +459,9 @@ export class Forest {
       for (const { x, y, z, name, size } of list) {
         const options = this.byName.get(name)!;
         const pick = Math.abs(Math.floor(x * 7.3 + z * 3.1));
-        put(x, y, z, size, pick % 6.28, options[pick % options.length], 1, 1, 1);
+        if ((pick % 101) / 101 > this.tier.trees + 0.2) continue;
+        const shade = 0.84 + ((pick % 37) / 37) * 0.32, warm = ((pick % 23) / 23 - 0.5) * 0.14;
+        put(x, y, z, size, pick % 6.28, options[pick % options.length], shade * (1 + warm), shade, shade * (1 - warm));
       }
     }
     near.forEach((mesh, i) => {

@@ -4111,6 +4111,25 @@ var PLAYER_CARS = [
     desc: "Supercharged V8 fastback with brutal low-end torque and heavy highway presence."
   },
   {
+    id: "celestia_turbo",
+    name: "Celestia 3.0 Turbo",
+    category: "Turbo Coupe",
+    group: "sport",
+    price: 21e3,
+    archetype: "supra",
+    baseTopSpeedKmh: 276,
+    baseAccel: 9.5,
+    baseBrake: 18.8,
+    baseGrip: 1.2,
+    weatherGrip: 1.05,
+    durability: 1.06,
+    engineTone: "i6_high",
+    turboLevel: 1.08,
+    defaultColor: 15907087,
+    after: "Toyota GR Supra (A90)",
+    desc: "Short, wide and low, with a long nose full of turbocharged straight six. It turns in at once and pushes hard out of every bend."
+  },
+  {
     id: "c_coupe",
     name: "Stern V8 Coupe",
     category: "V8 Coupe",

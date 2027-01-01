@@ -5,7 +5,9 @@ import { SHOP_COLUMNS, SHOP_ROWS, shopSigns } from './shopSigns';
 /** What a wall is made of. Kept in step with the shader. */
 export const GLASS = 0, STONE = 1, BRICK = 2, BANDS = 3, TIMBER = 4, STUCCO = 5, FLATS = 6, PLAIN = 7;
 /** Boxes that belong to a building: a row of balconies one above the other, the board over the shops, awnings, the yard, a hedge. */
-export const BALCONY = 8, BOARD = 9, CLOTH = 10, YARD = 11, HEDGE = 12;
+export const BALCONY = 8, BOARD = 9, CLOTH = 10, YARD = 11, HEDGE = 12, IVY = 14;
+/** What lies on top of a yard. */
+export const TILES_SMALL = 0, CAR_PARK = 1, GARDEN = 2, SLABS = 3;
 /** Halls of sheet metal. */
 export const SHED = 13;
 
@@ -233,19 +235,19 @@ void facade(inout vec3 c){
 
   if(abs(vFace.y)>.5){
     vec2 p=vAt.xz, rim2=vSize.xz*.5-abs(p); float rim=min(rim2.x,rim2.y), small=min(vSize.x,vSize.z), pick=h11(seed*53.);
-    bool yard=kind>10.5&&kind<11.5; float made=yard&&pick<.3?ASPHALT:yard&&pick<.62||kind>11.5&&kind<12.5?GROUND:CONCRETE;
+    bool yard=kind>10.5&&kind<11.5, green=kind>11.5&&kind<12.5||kind>13.5; float sort=vPaint.w; float made=yard&&abs(sort-1.)<.5?ASPHALT:yard&&abs(sort-2.)<.5||green?GROUND:CONCRETE;
     gAt=(p+seed*40.)/(made==CONCRETE?3.:2.); vec4 k=relief(made,gAt); vec4 m=texture2D(tMacro,(p+seed*90.)/26.);
 #ifndef LITE
     vec3 kf=finish(made,gAt).xyz; gBump=slope(k)*near; gOpen=mix(1.,kf.x,near); gRough=kf.y;
 #endif
     if(yard){
-      if(pick<.3){ // where cars are left
+      if(abs(sort-1.)<.5){ // where cars are left
         c=vec3(.075,.076,.08)*(.5+k.b)*(.8+.4*m.r); bool wider=vSize.x>vSize.z; float a=wider?p.x:p.y, b=wider?rim2.y:rim2.x;
         float px=fwidth(a); c=mix(c,vec3(.62),smoothstep(.05+px,.05,abs(fract(a/2.5)-.5)*2.5)*step(.3,b)*step(b,5.)*.8);
-      } else if(pick<.62) c=mix(vec3(.052,.075,.026),vec3(.13,.115,.06),smoothstep(.35,.75,m.g+.2*(m.b-.5)))*(.35+1.3*k.b);
-      else { vec2 q=(p+40.)/(pick<.8?.4:.6), f=abs(fract(q)-.5); c=(pick<.8?vec3(.3,.27,.24):vec3(.3,.3,.29))*(.55+.75*k.b)*(.78+.44*m.r)*(.93+.14*h21(floor(q))); c*=1.-.35*smoothstep(.45,.5,max(f.x,f.y))*near; }
+      } else if(abs(sort-2.)<.5) c=mix(vec3(.036,.06,.017),vec3(.115,.1,.055),smoothstep(.4,.8,m.g+.25*(m.b-.5)))*(.35+1.3*k.b);
+      else { bool tiny=sort<.5; vec2 q=(p+40.)/(tiny?vec2(.2,.1):vec2(.6)); if(tiny) q.x+=.5*mod(floor(q.y),2.); vec2 f=abs(fract(q)-.5); c=(tiny?mix(vec3(.25,.235,.22),vec3(.27,.18,.145),step(.5,pick)):vec3(.29,.285,.27))*(.55+.75*k.b)*(.78+.44*m.r)*(.93+.14*h21(floor(q))); c*=1.-.35*smoothstep(.45,.5,max(f.x,f.y))*near; }
       if(rim<.22) c=vec3(.34,.33,.31)*(.6+.6*k.b);
-    } else if(kind>11.5&&kind<12.5) c=paint*(.35+1.5*k.b)*(.7+.6*m.b);
+    } else if(green) c=paint*(.35+1.5*k.b)*(.7+.6*m.b);
     else if(small>4.5&&kind<13.5){
       // Flat roofs: felt, screed or paint against the rain, behind a low wall that shades one side
       vec3 felt=pick<.34?vec3(.12,.12,.125):pick<.62?vec3(.33,.32,.3):pick<.74?vec3(.27,.13,.09):pick<.82?vec3(.15,.21,.16):vec3(.42,.41,.39);
@@ -263,7 +265,7 @@ void facade(inout vec3 c){
   float v=foot+base, top=base+vSize.y; vec2 at=vec2(u,v); gPx=vec2(fwidth(u),fwidth(v))*.7+1e-4; gSpot=at;
 
   // What the wall is made of
-  bool bricks=kind>1.5&&kind<2.5, boards=kind>3.5&&kind<4.5, metal=kind>12.5, leaves=kind>11.5&&kind<12.5, plaster=kind>4.5&&kind<8.5;
+  bool bricks=kind>1.5&&kind<2.5, boards=kind>3.5&&kind<4.5, metal=kind>12.5&&kind<13.5, leaves=kind>11.5&&kind<12.5||kind>13.5, plaster=kind>4.5&&kind<8.5;
   gAt=at/(bricks||boards?2.:plaster?2.6:leaves?1.6:3.); float made=bricks?BRICK:boards?WOOD:plaster?PLASTER:leaves?GROUND:CONCRETE; vec4 k=relief(made,gAt);
 #ifdef LITE
   vec3 kf=vec3(1.,.85,smoothstep(.2,.4,k.b));
@@ -276,7 +278,14 @@ void facade(inout vec3 c){
   else if(boards) wall=weathered(paint*(.25+1.6*k.b),at,seed);
   c=wall;
 
-  if(leaves){ c=paint*(.3+1.6*k.b)*(.65+.7*texture2D(tMacro,at/9.+seed).b)*(.55+.45*smoothstep(0.,vSize.y,foot)); gBump*=1.8; return; }
+  if(leaves){
+    vec3 P=vWorld+uOrigin; vec2 w=vec2(P.x+P.z,P.y); vec4 big=texture2D(tMacro,w/29.+seed), tuft=texture2D(tMacro,w/3.1);
+    if(kind>13.5){ // plants set into a wall, in broad bands of different green
+      float t=big.r*.7+big.b*.45; paint=t<.42?paint:t<.5?vec3(.1,.13,.028):t<.58?vec3(.045,.075,.03):t<.63?vec3(.12,.04,.05):t<.72?vec3(.075,.1,.05):vec3(.16,.14,.035);
+    }
+    c=paint*(.25+1.7*k.b)*(.5+.95*tuft.b)*(.5+.5*smoothstep(0.,min(vSize.y,1.4),foot)); if(h11(seed*7.)>.62&&kind<13.) c=mix(c,h11(seed*3.)<.5?vec3(.5,.13,.2):vec3(.55,.5,.44),smoothstep(.62,.72,tuft.g)*near*.75);
+    gBump*=1.8; gOpen*=.55+.45*smoothstep(0.,.8,foot); return;
+  }
   if(kind>10.5&&kind<11.5){
     // The wall that holds a yard up
     vec2 q=at/vec2(.62,.3); q.x+=.5*mod(floor(q.y),2.); vec2 f=abs(fract(q)-.5)*vec2(.62,.3); float joint=smoothstep(.262,.3,max(f.x+.002,f.y+.148)); float stone=step(.45,h11(seed*17.));
