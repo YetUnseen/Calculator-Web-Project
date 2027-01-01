@@ -39,7 +39,7 @@ test('each road leads back to the other end, and the way back from the motorway 
   assert.deepEqual(way(motorway[1]), nma.places.map(({ name: place }) => place).reverse());
   assert.equal(way(motorway[2])[0], 'Pendik');
   // And from there the motorway can be taken again
-  assert.ok(exitTo(round[2], 'kurtkoy') && !round[1].branches.length);
+  assert.ok(exitTo(round[2], 'kurtkoy') && !exitTo(round[1], 'kurtkoy'));
   assert.ok(exitTo(round[2], 'kurtkoy').map.carriedOn(1e9).turnings.length === 1);
 });
 
@@ -222,7 +222,8 @@ test('an exit leads over the road that it leaves, and onto another', () => {
   // ... and round and round
   assert.ok(exitTo(turned.carriedOn(1e9), 'akyazi').map.turnings[0].over);
   // The one at Sabiha Gökçen is on the way to the motorway every time, and leads to the D-100 without going there
-  assert.deepEqual(nma.branches.map(({ exit: { id } }) => id), ['sabiha']);
+  assert.deepEqual(nma.branches[0].exit.id, 'sabiha');
+  assert.ok(nma.branches[1].s > 40000);
   assert.ok(exitTo(exitTo(round[2], 'kurtkoy').map, 'sabiha'));
   const way = exitTo(nma, 'sabiha').map, on = way.carriedOn(1e9);
   assert.ok(way.turnings[0].from < 15000);

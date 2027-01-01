@@ -165,7 +165,13 @@ One does not have to go to the end of a road to turn round. Some exits lead over
 | Driving | Exit | Where it comes out |
 | --- | --- | --- |
 | to the motorway | Sabiha Gökçen, after the airport tunnel | the way back, and with that the D-100 towards İstanbul |
-| back from Akyazı | Kurtköy | the motorway towards Akyazı again, so that it can be driven as a loop |
+| to Akyazı | Körfez, Akmeşe | the motorway back to İstanbul |
+| back from Akyazı | Akmeşe, Dilovası, Kurtköy | the motorway towards Akyazı again, so that it can be driven as a loop |
+| to Silivri | Pendik, Maltepe, Küçükçekmece, Kumburgaz | the D-100 back to Tuzla |
+| to Tuzla | Mimarsinan, Topkapı, Pendik | the D-100 towards Silivri again |
+
+Coming from the motorway one joins the D-100 towards İstanbul; for Tuzla one turns round at Pendik, four kilometres on. Whoever turns
+round on the toll road pays for both ways at the gate.
 
 Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
 the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı

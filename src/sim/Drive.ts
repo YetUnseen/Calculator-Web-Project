@@ -107,6 +107,9 @@ export class Drive {
   _onBridge = false;
   /** Where the player came onto the toll road, in metres of the survey. */
   _tollFrom: number | null = null;
+  /** What the way up to there cost, for those who turned round on the toll road, and which way they go now. */
+  private _tollSoFar = 0;
+  private _tollWay = 1;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
   /** How busy the real road is at the moment, in per cent, for the level that follows it. */
@@ -202,6 +205,7 @@ export class Drive {
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
     this._tollFrom = null;
+    this._tollSoFar = 0;
     this._driven = 0;
     this._cleanKm = 0;
     this._paidMeters = 0;
@@ -656,11 +660,17 @@ export class Drive {
     if (!map?.tolls.length) return;
     const { raw, way, s: at } = map.where(player.s);
     if (this._tollFrom === null && raw.motorway && isTolled(at)) this._tollFrom = at;
+    if (way !== this._tollWay && this._tollFrom !== null && raw.motorway) {
+      this._tollSoFar += tollBetween(this._tollFrom, at);
+      this._tollFrom = at;
+    }
+    this._tollWay = way;
     for (const { name, s, entry } of map.tolls) {
       if (fromS >= s + BARRIER || player.s < s + BARRIER) continue;
       const broken = player.speedKmh > BARRIER_KMH ? economy.applyFine(BARRIER_COST).ticket : 0;
       const gate = way * (s - map.shift(true, way));
-      const due = entry || this._tollFrom === null ? 0 : tollBetween(this._tollFrom, gate);
+      const due = entry || this._tollFrom === null ? 0 : this._tollSoFar + tollBetween(this._tollFrom, gate);
+      this._tollSoFar = 0;
       this._tollFrom = entry ? gate : null;
       if (!broken) this._count('tolls');
       this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d });

@@ -23,7 +23,7 @@ export class IstanbulSigns {
   /** In the order in which one comes to them. */
   private readonly places: Place[];
   /** The exits on this way. */
-  private readonly exits: readonly (Pick<Exit, 'id' | 'sign'> & Partial<Pick<Exit, 'ahead'>>)[];
+  private readonly exits: readonly (Pick<Exit, 'id' | 'sign'> & Partial<Pick<Exit, 'ahead' | 'from'>>)[];
 
   constructor(private readonly map: D100Map, private readonly way: Way) {
     const exits = exitsFrom(map.motorway, way);
@@ -251,10 +251,10 @@ export class IstanbulSigns {
     g.textAlign = 'center';
     text('SOS', 80, 82, 78, 140, 800);
     g.restore();
-    this.exits.forEach(({ sign, ahead }, i) => {
+    this.exits.forEach(({ sign, ahead, from }, i) => {
       const first = this.links + i * 3, turns = !!ahead;
-      // Signs are green where they lead to a motorway, or along it
-      const colour = (words: string) => (/Akyazı|O - 7/.test(words) ? GREEN : BLUE);
+      // Signs are green on the motorway, and where they lead to it
+      const colour = (words: string) => ((motorway && from && from.s > MOTORWAY_FROM) || /Akyazı|O - 7/.test(words) ? GREEN : BLUE);
       for (const [index, far] of [[0, '1000 m'], [2, '']] as const) board(first + index, colour(sign.join()), '#ffffff', () => {
         g.textAlign = 'left';
         text(sign[0], 24, far ? 42 : 54, 46, turns ? 180 : 210);
