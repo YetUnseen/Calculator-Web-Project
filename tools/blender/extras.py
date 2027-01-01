@@ -221,7 +221,7 @@ def slab(car, poly, material, place, thick=.012, bevel=.002, segments=2):
         if bevel: bmesh.ops.bevel(b, geom=[e for e in b.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-9], offset=bevel, segments=segments, affect='EDGES', profile=.5)
         bmesh.ops.triangulate(b, faces=b.faces)
         for q in b.verts: q.co = Vector(place(*q.co))
-        bmesh.ops.recalc_face_normals(b, faces=b.faces); me = bpy.data.meshes.new('b'); b.to_mesh(me); b.free(); car.take(me, material, 40); bpy.data.meshes.remove(me)
+        b.normal_update(); bmesh.ops.recalc_face_normals(b, faces=b.faces); me = bpy.data.meshes.new('b'); b.to_mesh(me); b.free(); car.take(me, material, 40); bpy.data.meshes.remove(me)
 
 
 def upright(x, lean=0.0):
@@ -290,9 +290,10 @@ def oval(car, material, place, at, a, b, nu=33, nv=5, flip=False):
     patch(car, material, lambda u, v: place(at[0] + a * u, at[1] + b * v * np.sqrt(np.maximum(1 - u * u, 0) + .002)), np.linspace(-1, 1, nu), np.linspace(-1, 1, nv), flip)
 
 
-def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint'):
-    """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there."""
+def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint', down=None):
+    """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there.
+    `down`: how low the housings behind reach, straight down from the end of the arch."""
     n = len(car.parts); car.sink(skin, 'arch', (-deep, 0, 0), None, material)
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
-    kit.wells(wheels, sizes, reach)
+    kit.wells(wheels, sizes, reach, down)
