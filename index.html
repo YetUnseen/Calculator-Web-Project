@@ -178,33 +178,48 @@
       </div>
 
       <!-- On-screen controls for touch screens -->
+      <!-- Controls for fingers. Every data-group can be moved by the player -->
       <div id="touch-controls" class="pads">
         <div class="touch-side touch-left">
-          <div class="row"><button type="button" class="touch-btn touch-clutch" data-touch="clutch">Clutch</button></div>
-          <div class="row">
+          <div class="row" data-group="clutch"><button type="button" class="touch-btn touch-clutch" data-touch="clutch">Clutch</button></div>
+          <div class="row" data-group="signals" data-extra="signals">
             <button type="button" class="touch-btn" id="touch-left" data-touch="signalLeft" aria-label="Left signal"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
             <button type="button" class="touch-btn" id="touch-hazards" data-touch="hazards" aria-label="Hazard lights"><svg class="icon" aria-hidden="true"><use href="#i-hazard"/></svg></button>
             <button type="button" class="touch-btn" id="touch-right" data-touch="signalRight" aria-label="Right signal"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
           </div>
-          <div class="touch-steer" data-touch="steer" aria-label="Steering"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg><span class="touch-steer-knob"></span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></div>
+          <div class="touch-steering" data-group="steer">
+            <div class="touch-steer" data-touch="steer" aria-label="Steering"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg><span class="touch-steer-knob"></span><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></div>
+            <div class="row touch-arrows">
+              <button type="button" class="touch-btn touch-arrow" data-touch="left" aria-label="Steer left"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
+              <button type="button" class="touch-btn touch-arrow" data-touch="right" aria-label="Steer right"><svg class="icon" aria-hidden="true"><use href="#i-right"/></svg></button>
+            </div>
+            <div class="touch-wheel" data-touch="wheel" aria-label="Steering wheel">
+              <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42" class="rim"/><path d="M9 45 34 43a17 17 0 0 1 32 0L91 45 91 55 66 57a17 17 0 0 1-10 9L54 91 46 91 44 66a17 17 0 0 1-10-9L9 55Z"/><path d="M47.5 4h5v9h-5z" class="top"/></svg>
+            </div>
+          </div>
         </div>
         <div class="touch-side touch-right">
-          <div class="row touch-gears">
+          <div class="row touch-gears" data-group="gears">
             <button type="button" class="touch-btn" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
             <button type="button" class="touch-btn" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
           </div>
-          <div class="row">
-            <button type="button" class="touch-btn" id="touch-handbrake" data-touch="handbrake" aria-label="Handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></button>
-            <button type="button" class="touch-btn" data-touch="wipers" aria-label="Wipers"><svg class="icon" aria-hidden="true"><use href="#i-wipers"/></svg></button>
-            <button type="button" class="touch-btn" data-touch="camera" aria-label="Camera"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg></button>
-            <button type="button" class="touch-btn" data-touch="horn" aria-label="Horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></button>
+          <div class="row touch-extras" data-group="extras">
+            <button type="button" class="touch-btn" id="touch-handbrake" data-touch="handbrake" data-extra="handbrake" aria-label="Handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="wipers" data-extra="wipers" aria-label="Wipers"><svg class="icon" aria-hidden="true"><use href="#i-wipers"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="camera" data-extra="camera" aria-label="Camera"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg></button>
+            <button type="button" class="touch-btn" data-touch="horn" data-extra="horn" aria-label="Horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></button>
           </div>
-          <div class="row">
-            <button type="button" class="touch-btn touch-flash" id="touch-lights" data-touch="headlights" aria-label="Headlights"><svg class="icon" aria-hidden="true"><use href="#i-beam-high"/></svg></button>
+          <div class="row touch-pedals" data-group="pedals">
+            <button type="button" class="touch-btn touch-flash" id="touch-lights" data-touch="headlights" data-extra="headlights" aria-label="Headlights"><svg class="icon" aria-hidden="true"><use href="#i-beam-high"/></svg></button>
             <button type="button" class="touch-btn touch-pedal touch-brake" data-touch="brake">Brake</button>
             <button type="button" class="touch-btn touch-pedal touch-gas" data-touch="throttle">Gas</button>
           </div>
         </div>
+      </div>
+      <div class="touch-editor" id="touch-editor">
+        <p>Drag the controls where you want them</p>
+        <button type="button" class="btn small" id="btn-touch-places">Put back</button>
+        <button type="button" class="btn small primary" id="btn-touch-done">Done</button>
       </div>
     </div>
 
@@ -337,6 +352,7 @@
         </div>
         <div class="pause-pane" role="tabpanel" id="pause-tab-settings"><div class="settings" data-live-settings></div></div>
         <div class="pause-pane" role="tabpanel" id="pause-tab-controls">
+          <div class="settings" data-touch-settings></div>
           <div class="keys-head"><p id="key-note" role="status"></p>
             <button type="button" class="btn small" id="btn-reset-keys">Reset keys</button></div>
           <div id="key-list"></div>
@@ -369,6 +385,20 @@
     </div>
   </div>
 
+  <template id="touch-settings">
+    <fieldset class="touch-only"><legend>Steering and buttons</legend>
+      <div class="seg"><button type="button" data-touch-steering="SLIDER">Slider</button><button type="button" data-touch-steering="ARROWS">Arrows</button><button type="button" data-touch-steering="WHEEL">Wheel</button><button type="button" data-touch-steering="TILT">Tilt</button></div>
+      <button type="button" class="toggle" data-touch-toggle="autoGas">Gas<span></span></button>
+      <button type="button" class="toggle" data-touch-toggle="swapped">Steering side<span></span></button>
+      <button type="button" class="toggle" data-touch-toggle="vibration">Vibration<span></span></button>
+      <label class="slider first"><span>Steering sensitivity</span><output></output><input type="range" data-touch-slider="sensitivity" min="50" max="200" step="5" /></label>
+      <label class="slider"><span>Button size</span><output></output><input type="range" data-touch-slider="size" min="80" max="130" step="5" /></label>
+      <label class="slider"><span>Button visibility</span><output></output><input type="range" data-touch-slider="opacity" min="30" max="100" step="5" /></label>
+      <p class="sub">Buttons shown</p>
+      <div class="seg seg-3"><button type="button" data-touch-extra="signals">Signals</button><button type="button" data-touch-extra="handbrake">Handbrake</button><button type="button" data-touch-extra="wipers">Wipers</button><button type="button" data-touch-extra="camera">Camera</button><button type="button" data-touch-extra="horn">Horn</button><button type="button" data-touch-extra="headlights">Headlights</button></div>
+      <div class="row pair"><button type="button" class="btn small" data-touch-layout>Move the controls</button><button type="button" class="btn small" data-touch-reset>Reset</button></div>
+    </fieldset>
+  </template>
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
     <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>

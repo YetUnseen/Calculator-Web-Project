@@ -5,6 +5,7 @@ import {
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import type { TransmissionMode } from '../sim/types';
+import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
 export const STORAGE_KEY = 'highway_drive_save_v1';
 const BACKUP_KEY = STORAGE_KEY + '_unreadable';
@@ -17,6 +18,8 @@ export type QualityMode = (typeof QUALITY_MODES)[number];
 export const CAMERA_COUNT = 4;
 export const WEATHER_COUNT = 6;
 export const DEFAULT_SEAT_CONFIG = { y: 0, z: 0, pitchDeg: 0, fov: 74 };
+
+export type { TouchSettings } from './touch';
 
 export interface SeatConfig {
   y: number;
@@ -44,6 +47,7 @@ export interface Settings {
   traffic: number;
   motionBlur: boolean;
   muted: boolean;
+  touch: TouchSettings;
   bindings: Bindings;
 }
 
@@ -88,6 +92,7 @@ function makeDefaultSettings(): Settings {
     traffic: 1,
     motionBlur: true,
     muted: false,
+    touch: makeDefaultTouch(),
     bindings: { ...DEFAULT_BINDINGS }
   };
 }
@@ -169,6 +174,7 @@ function sanitizeSettings(raw: unknown): Settings {
     traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
+    touch: sanitizeTouch(raw.touch),
     bindings
   };
 }
