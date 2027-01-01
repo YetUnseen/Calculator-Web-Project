@@ -126,6 +126,8 @@ export interface Design {
   /** How far back from the nose, and from the tail, their pictures reach over the top. */
   reach?: readonly [number, number];
   wheels: RimDesign;
+  /** A roof of bare carbon, unless another one is chosen in the garage. */
+  carbonRoof?: boolean;
   /** Front and rear tyres, where they stand further out than usual or differ. Others have those of their archetype on both axles. */
   tyres?: readonly [front: Tyre, rear: Tyre];
   /** Side windows as outlines, [metres from the front, height]. */
