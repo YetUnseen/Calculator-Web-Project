@@ -29,9 +29,14 @@ export class Tilt {
   private on = false;
   private heard = false;
   private timer = 0;
+  private readonly steer: (amount: number) => void;
+  private readonly missing: () => void;
 
   /** @param missing called if the phone cannot tell how it is held, or may not */
-  constructor(private readonly steer: (amount: number) => void, private readonly missing: () => void) {}
+  constructor(steer: (amount: number) => void, missing: () => void) {
+    this.steer = steer;
+    this.missing = missing;
+  }
 
   private readonly read = ({ beta, gamma }: DeviceOrientationEvent) => {
     if (beta === null || gamma === null) return;
