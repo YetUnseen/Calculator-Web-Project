@@ -28,6 +28,6 @@ export const corolla = draft({
   exhaust: [],
   mirror: { at: 1.72, up: 0.07, glass: [0.957, 1, 1.728, 0.168, 0.1] }, reach: [0.3, 0.3],
   wheels: { spokes: 10, form: 'twin', width: [0.032, 0.036], size: 0.755, hollow: 0.1, color: 0xb9c0c6 },
-  track: 0.766,
+  tyres: [[0.766, 0.317, 0.225], [0.766, 0.317, 0.225]],
   paint: () => {}
 });

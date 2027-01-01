@@ -204,14 +204,14 @@ export function addWheels(wheels: Wheels, id: ArchetypeId, ground: Matrix4, roll
   const body = bodyOf(id);
   const style = rimStyle(id);
   body.axles.forEach((axle, i) => {
-    const turned = i > 0 ? rearRoll : roll;
+    const turned = i > 0 ? rearRoll : roll, [out, radius, width] = axle.tyre;
     for (const side of [1, -1]) {
       for (const inset of axle.twin ? [0, body.wheelWidth + 0.03] : [0]) {
-        place.set(side * (body.track - inset), body.wheelRadius, axle.z);
+        place.set(side * (out - inset), radius, axle.z);
         turn.setFromAxisAngle(Y_AXIS, (side > 0 ? 0 : Math.PI) - (axle.steers ? steer : 0));
         lean.setFromAxisAngle(X_AXIS, side > 0 ? -turned : turned);
         turn.multiply(lean);
-        size.set(body.wheelWidth, body.wheelRadius, body.wheelRadius);
+        size.set(width, radius, radius);
         world.multiplyMatrices(ground, local.compose(place, turn, size));
         wheels.add(world.elements, rim, i > 0 ? rearBlur : blur, style, side);
       }

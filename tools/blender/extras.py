@@ -137,3 +137,134 @@ def round_tail(car, at, r, axis=(0, 0, 1), middle='red', ring=(.58, .90)):
     car.lathe(lay([(a + .01, -.020), (a + .015, -.012), (a + .05, -.0085), (m, -.0065), (b - .03, -.0085), (b, -.013), (b + .005, -.022)]), 'redbar', at, axis, 40, out=True)
     car.lathe(lay([(a - .055, -.020), (a - .045, -.0095), (a - .01, -.0095), (a, -.020)]), 'chrome', at, axis, 40, out=True)
     car.lathe(lay([(0, -.0085), (a * .45, -.0095), (a * .8, -.012), (a - .06, -.018)]), middle, at, axis, 32, out=True)
+
+
+def facing(normal):
+    """The view that looks straight at something with this normal, such as a lamp that leans back. Drawings in it: u sideways, v up."""
+    n = np.array(normal, float); n /= np.linalg.norm(n); u = np.cross([0, 1, 0], n); u /= np.linalg.norm(u)
+    if u[0] < 0: u = -u
+    v = np.cross(n, u); v = v if v[1] > 0 else -v
+    return View(u, v, -n)
+
+
+def soft_normals(v, f):
+    """Normals of a sheet of triangles, shared by neighbours."""
+    a, b, c = (v[f[:, i]] for i in range(3)); q = np.cross(b - a, c - a); n = np.zeros_like(v)
+    for i in range(3): np.add.at(n, f[:, i], q)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-15)
+
+
+def opening(car, skin, names, push, floor='hole', wall='black', r=.004, lip='paint', steps=3):
+    """Sinks regions into the body like `Car.sink`, with a rounded edge of radius `r`. `push`: the way its floor moves, or a function
+    of points that says so for each, which makes ramps and scoops: where it is nothing, the floor stays level with the body."""
+    names = [names] if isinstance(names, str) else names
+    f = skin.f[skin.faces(*names)]
+    if not len(f): return
+    way = push if callable(push) else lambda q: np.broadcast_to(np.array(push, float), q.shape)
+    if floor:
+        used, back = np.unique(f, return_inverse=True); p = skin.v[used]; p = p + way(p); f = back.reshape(-1, 3); car.mesh(p, soft_normals(p, f), f, floor)
+    e = skin.rim(*names); used, back = np.unique(e, return_inverse=True); e = back.reshape(-1, 2); p = skin.v[used]; n = skin.normals(p); go = way(p)
+    t = np.zeros_like(p); d = p[e[:, 1]] - p[e[:, 0]]; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12); np.add.at(t, e[:, 0], d); np.add.at(t, e[:, 1], d)
+    # Into the opening, along the surface
+    d = np.cross(n, t); d[p[:, 0] < 1e-6, 0] = 0; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    deep = np.linalg.norm(go, axis=1, keepdims=True); k = np.minimum(r, deep * .45); m = len(p)
+    if r > 0:
+        a = np.linspace(0, math.pi / 2, steps + 1); v = np.vstack([p + d * k * math.sin(q) - n * k * (1 - math.cos(q)) for q in a]); nn = np.vstack([n * math.cos(q) + d * math.sin(q) for q in a]); out = []
+        for j in range(steps): out += [np.stack([e[:, 0] + j * m, e[:, 1] + j * m, e[:, 1] + (j + 1) * m], 1), np.stack([e[:, 0] + j * m, e[:, 1] + (j + 1) * m, e[:, 0] + (j + 1) * m], 1)]
+        car.mesh(v, nn, np.vstack(out), lip)
+    if wall:
+        a = p + d * k - n * k; b = p + d * k + go; q = np.cross(p[e[:, 1]] - p[e[:, 0]], b[e[:, 0]] - a[e[:, 0]]); w = np.zeros_like(p); np.add.at(w, e[:, 0], q); np.add.at(w, e[:, 1], q)
+        w /= np.maximum(np.linalg.norm(w, axis=1, keepdims=True), 1e-15); f = np.vstack([np.stack([e[:, 0], e[:, 1], e[:, 1] + m], 1), np.stack([e[:, 0], e[:, 1] + m, e[:, 0] + m], 1)])
+        car.mesh(np.vstack([a, b]), np.vstack([w, w]), f, wall)
+
+
+def ramp(way, axis, start, end, curve=1.0):
+    """For `opening`: a floor that sinks from nothing at `start` to the whole of `way` at `end`, along x (0), y (1) or z (2)."""
+    w = np.array(way, float); return lambda p: w * np.clip((p[:, axis:axis + 1] - start) / (end - start), 0, 1) ** curve
+
+
+def foil(car, sections, material, n=12, tip=True):
+    """A wing from the middle of the car outwards. Each section: (x, front edge (z, y), back edge (z, y), thickness, bend downwards),
+    the last two as parts of its depth."""
+    s = (1 - np.cos(np.linspace(0, math.pi, n))) / 2; b = bmesh.new(); rings = []
+    for x, a, e, thick, bend in sections:
+        a, e = np.array(a, float), np.array(e, float); c = e - a; deep = np.linalg.norm(c); u = c / deep; w = np.array([-u[1], u[0]])
+        half = 5 * thick * (.2969 * np.sqrt(s) - .126 * s - .3516 * s ** 2 + .2843 * s ** 3 - .1015 * s ** 4) + .004 * s; mid = -bend * 4 * s * (1 - s)
+        over = [a + u * deep * q + w * deep * (m + h) for q, m, h in zip(s, mid, half)]; under = [a + u * deep * q + w * deep * (m - h) for q, m, h in zip(s, mid, half)]
+        rings.append([b.verts.new((x, q[1], q[0])) for q in over + under[-1:0:-1]])
+    m = len(rings[0])
+    for p, q in zip(rings[:-1], rings[1:]):
+        for i in range(m): b.faces.new((p[i], p[(i + 1) % m], q[(i + 1) % m], q[i]))
+    if tip: b.faces.new(rings[-1])
+    car.bm(b, material, 40)
+
+
+def slab(car, poly, material, place, thick=.012, bevel=.002, segments=2):
+    """A plate with rounded edges on both sides: end plates, swan necks, blades, fins. `place(u, v, w)` puts it into the car."""
+    for g in shapely.get_parts(poly):
+        if g.geom_type != 'Polygon' or g.area < 1e-8: continue
+        b = bmesh.new(); loop = [b.verts.new((u, v, thick / 2)) for u, v in list(g.exterior.simplify(2e-4).coords)[:-1]]; f = b.faces.new(loop); f.normal_update()
+        if f.normal.z < 0: f.normal_flip()
+        r = bmesh.ops.extrude_face_region(b, geom=[f]); down = [q for q in r['geom'] if isinstance(q, bmesh.types.BMVert)]
+        for q in down: q.co.z = -thick / 2
+        bmesh.ops.recalc_face_normals(b, faces=b.faces)
+        if bevel: bmesh.ops.bevel(b, geom=[e for e in b.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-9], offset=bevel, segments=segments, affect='EDGES', profile=.5)
+        bmesh.ops.triangulate(b, faces=b.faces)
+        for q in b.verts: q.co = Vector(place(*q.co))
+        bmesh.ops.recalc_face_normals(b, faces=b.faces); me = bpy.data.meshes.new('b'); b.to_mesh(me); b.free(); car.take(me, material, 40); bpy.data.meshes.remove(me)
+
+
+def upright(x, lean=0.0):
+    """Places what is drawn in the side view (z, y) at `x`, for `slab` and `Car.plate`; `lean`: how much further out it is per metre of height."""
+    return lambda z, y, w: (x + w + y * lean, y, z)
+
+
+def onto(kit, view=FRONT):
+    """Where the skin lies at (u, v), quicker than `Kit.on`: for nets and bars that follow it."""
+    d = Vector(view.d); back = view.d * 9
+    def find(u, v):
+        h = kit.tree.ray_cast(Vector(view.a @ np.array([u, v], float) - back), d)[0]
+        return None if h is None else np.array(h)
+    return find
+
+
+def net(kit, material, view, area, push, pitch=.03, wall=.0045, stretch=1.0, bars=None):
+    """A honeycomb behind an opening, moved from the skin by `push`; or `bars`: any other drawn lattice."""
+    find = onto(kit, view); push = np.array(push, float); last = [np.zeros(3)]; n = view.d
+    def place(u, v, t):
+        p = find(u, v); last[0] = p if p is not None else view.a @ np.array([u, v], float) + n * (n @ last[0]); return tuple(last[0] + push + n * t * -1)
+    kit.c.plate(bars if bars is not None else hexes(area, pitch, wall, stretch), material, place, 0)
+
+
+def recolour(car, since, material, where, only=None):
+    """Gives triangles of the parts from number `since` on another material where `where(middles)` says so."""
+    for i, (v, n, f, m) in enumerate(car.parts[since:], since):
+        if only and m != only: continue
+        at = where(v[f].mean(1))
+        if at.any(): car.parts[i] = (v, n, f[~at], m); car.parts.append((v, n, f[at], material))
+    car.parts = [(v[u], n[u], b.reshape(-1, 3), m) for v, n, f, m in car.parts if len(f) for u, b in [np.unique(f, return_inverse=True)]]
+
+
+def door_mirror(car, at, size, foot, outline=None, lower=-.18, cap='cap', dark='gloss', legs=1, tilt=0.0):
+    """A door mirror with a rounded housing, a thin frame and its glass set into it. `at`: the middle of its back, `size`: width, height,
+    depth; `outline`: its shape seen from behind, x outwards, in parts of its size; what lies under `lower` is dark; `foot`: where it stands
+    on the door; `tilt`: how far its outer end lies back."""
+    o = outline or [(-.50, -.18), (-.34, -.42), (.10, -.50), (.42, -.40), (.50, -.08), (.45, .32), (.26, .48), (-.20, .50), (-.44, .40)]
+    p = np.array(Polygon(smooth(o, n=5)).buffer(0).exterior.coords)[:-1]; p = p if Polygon(p).exterior.is_ccw else p[::-1]; mid = p.mean(0); w, h, d = size; b = bmesh.new(); rings = []; x, y, z = at
+    ring = lambda k, back, drop=0: [b.verts.new((x + (mid[0] + (u - mid[0]) * k) * w, y + (mid[1] + (v - mid[1]) * k) * h + drop, z + back + (mid[0] + (u - mid[0]) * k) * w * tilt)) for u, v in p]
+    for t in (0, .06, .2, .4, .6, .78, .9, .97, 1): rings.append(ring((1 - t ** 2.6 * .985) ** .5, -d * t, -h * .06 * t ** 2))
+    n = len(p); lip = [ring(1, 0), ring(.992, .003), ring(.965, .0045), ring(.935, .002), ring(.925, -.008)]; housing = [b.faces.new((e[i], e[(i + 1) % n], a[(i + 1) % n], a[i])) for a, e in zip(rings[:-1], rings[1:]) for i in range(n)] + [b.faces.new(rings[-1][::-1])]
+    frame = [b.faces.new((a[i], a[(i + 1) % n], e[(i + 1) % n], e[i])) for a, e in zip(lip[:-1], lip[1:]) for i in range(n)]
+    for f in frame: f.material_index = 1
+    line = np.array([0, y + lower * h, 0]); bmesh.ops.bisect_plane(b, geom=list(b.verts) + list(b.edges) + list(b.faces), plane_co=line, plane_no=(0, 1, 0), dist=1e-6)
+    for f in b.faces:
+        if f.calc_center_median().y < line[1]: f.material_index = 1
+    for which, material in ((0, cap), (1, dark)):
+        c = b.copy(); bmesh.ops.delete(c, geom=[f for f in c.faces if f.material_index != which], context='FACES'); bmesh.ops.triangulate(c, faces=c.faces); c.normal_update()
+        me = bpy.data.meshes.new('m'); c.to_mesh(me); c.free(); car.take(me, material, 50); bpy.data.meshes.remove(me)
+    b.free()
+    glass = Polygon([(mid[0] + (u - mid[0]) * .93, mid[1] + (v - mid[1]) * .93) for u, v in p])
+    car.plate(shapely.transform(glass, lambda q: q * [w, h]), 'mirror', lambda u, v, t: (x + u, y + v, z - .007 + u * tilt + t), 0)
+    a, foot = np.array([x - w * .24, y - h * .40, z - d * .45]), np.array(foot, float)
+    for k in ([0] if legs == 1 else [-1, 1]):
+        q = np.array([0, 0, d * .26 * k]); f = foot + q * 1.6; car.tube([tuple(e) for e in smooth3([f, f * .55 + (a + q) * .45 + [0, -.006, 0], a + q + [0, .012, 0]], 4)], lambda t: (.011 if legs > 1 else .014) + .008 * abs(2 * t - 1) ** 2, dark, sides=10, flat=1.0 if legs > 1 else 2.2, up=(0, 0, 1) if legs > 1 else (0, 1, 0))
