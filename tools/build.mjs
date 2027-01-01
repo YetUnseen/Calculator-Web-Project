@@ -45,6 +45,8 @@ await build({
   banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
 });
 
+await build({ ...server, entryPoints: ['server/traffic.ts'], outfile: 'api/traffic.js', format: 'esm' });
+
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });
   await ctx.watch();

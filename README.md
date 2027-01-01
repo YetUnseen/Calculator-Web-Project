@@ -8,7 +8,12 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 `steam/` is a separate native edition in C++ and shares no code with this one.
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
-highway with exits into cities. Settings also has the traffic, from light to rush hour, and the place to start from.
+highway with exits into cities. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
+a lane that the traffic leaves free.
+
+`Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
+traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
+when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
 
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
 the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with

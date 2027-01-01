@@ -669,6 +669,12 @@ export class GameAudio {
     });
   }
 
+  /** Two short howls of a police car close by. */
+  playSiren() {
+    if (!this._mayPlay('siren', 2)) return;
+    for (const at of [0.25, 1.15]) this._tone({ type: 'sawtooth', at, frequency: 620, steps: [[980, 0.2], [1320, 0.45], [980, 0.65]], volume: 0.022, length: 0.9 });
+  }
+
   playRadarPass() {
     if (!this._mayPlay('radarPass', 0.17)) return;
     this._tone({ type: 'sine', frequency: 660, steps: [[880, 0.07]], volume: 0.04, length: 0.16 });

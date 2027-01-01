@@ -61,7 +61,7 @@ test('random driving in full traffic stays sound, and every crash can be restart
 test('driving earns money, and a stop or the shoulder does not', () => {
   const drive = makeDrive();
   drive.traffic.vehicles.length = 0;
-  drive.traffic.targetCount = 0;
+  drive.trafficLevel = -1;
   const { state } = drive.economy;
   for (let i = 0; i < 60 * 5; i++) drive.step(STEP);
   assert.equal(state.bank, 0);

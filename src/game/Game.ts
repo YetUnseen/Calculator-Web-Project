@@ -8,7 +8,8 @@ import { Keyboard } from '../input/Keyboard';
 import { LookControls } from '../input/LookControls';
 import { TouchControls } from '../input/TouchControls';
 import { keyName } from '../input/actions';
-import { TRAFFIC_LEVELS } from '../sim/flow';
+import { LIVE, TRAFFIC_LEVELS } from '../sim/flow';
+import { LiveTraffic } from './LiveTraffic';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
@@ -119,6 +120,10 @@ export class Game {
   private padThrottle = 0;
   private padBrake = 0;
   private readonly holds = new Map<string, number>();
+  private readonly live = new LiveTraffic(() => {
+    this.followLive();
+    this.syncSettings();
+  });
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
@@ -163,6 +168,11 @@ export class Game {
     yield* part(this.view.warmUp(), 0.82, 0.97, 25);
     this.restartDrive();
     this.bindPage();
+    setInterval(() => {
+      if (this.conditions.traffic !== LIVE) return;
+      this.followLive();
+      this.syncSettings();
+    }, 60000);
     this.resize();
     yield 0.98;
     this._redraw();
@@ -187,6 +197,7 @@ export class Game {
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
     this.drive.trafficLevel = economy.settings.traffic;
+    this.drive.traffic.freeLane = economy.settings.freeLane;
     this.applyWeather(economy.settings.weather);
     view.setDrive(this.drive);
     this.dashboard = new Dashboard(this.drive, economy);
@@ -291,6 +302,7 @@ export class Game {
   }
 
   private restartDrive() {
+    this.followLive();
     this.drive.restart();
     if (this.session) {
       // Not everyone in the same place
@@ -326,7 +338,23 @@ export class Game {
     if (this.roomDecides()) return;
     this.economy.changeSetting('traffic', level);
     this.drive.trafficLevel = level;
-    this.changed(`${TRAFFIC_LEVELS[level]} traffic`);
+    this.followLive();
+    this.changed(level === LIVE ? this.live.now.text : `${TRAFFIC_LEVELS[level]} traffic`);
+  }
+
+  /** Keeps the traffic as busy as the real road is, if the player asked for that. */
+  private followLive() {
+    if (this.conditions.traffic !== LIVE) return;
+    this.live.refresh();
+    this.drive.liveIndex = this.live.now.index;
+  }
+
+  /** A lane that the others leave to the player, or -1. Those who are in it change over. */
+  private setFreeLane(lane: number) {
+    if (this.roomDecides()) return;
+    this.economy.changeSetting('freeLane', lane);
+    this.drive.traffic.freeLane = lane;
+    this.changed(lane < 0 ? 'Traffic in every lane' : `No traffic in the ${['left', 'second', 'third', 'right'][lane]} lane`);
   }
 
   private setRoad(road: RoadChoice, start: number) {
@@ -595,6 +623,8 @@ export class Game {
     if (!session) return;
     const { room } = session;
     drive.trafficLevel = room.traffic;
+    drive.traffic.freeLane = room.freeLane ?? -1;
+    this.followLive();
     drive.grip = room.grip / 100;
     drive.player.damageScale = room.damage / 100;
     drive.assist.allowed = room.assist;
@@ -639,6 +669,8 @@ export class Game {
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
+    drive.traffic.freeLane = economy.settings.freeLane;
+    this.followLive();
     if (this.before) {
       drive.setTransmission(this.before.transmission);
       economy.changeSetting('camera', this.before.camera);
@@ -688,6 +720,7 @@ export class Game {
       setDriveMode: (mode) => this.setDriveMode(mode),
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
+      setFreeLane: (lane) => this.setFreeLane(lane),
       places: this.map?.places.map(({ name }) => name) ?? [],
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
@@ -1251,6 +1284,8 @@ export class Game {
       driveMode: drive.player.driveMode,
       weather: this.conditions.weather,
       traffic: this.conditions.traffic,
+      live: this.conditions.traffic === LIVE ? this.live.now.text : null,
+      freeLane: this.conditions.freeLane,
       road: this.view.route.map ? 'D100' : 'COAST',
       start: this.conditions.start,
       assist: drive.assist,
@@ -1280,7 +1315,7 @@ export class Game {
     const { economy } = this;
     const { player } = this.drive;
     const distance = `${(player.distanceMeters / 1000).toFixed(2)} km`;
-    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive`;
+    byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive${economy.sessionFines ? `, ${formatMoney(economy.sessionFines)} in fines` : ''}`;
     byId('pause-stat-dist').textContent = distance;
     byId('pause-stat-bank').textContent = formatMoney(economy.getBank());
     byId('pause-stat-passes').textContent = String(economy.cleanPasses);
@@ -1293,7 +1328,9 @@ export class Game {
     const { player } = this.drive;
     this.crashedFor = 0;
     economy.save();
-    byId('crash-reason').textContent = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    const reason = player.lastCrashReason || 'You hit traffic too hard to drive on.';
+    // The police saw it
+    byId('crash-reason').textContent = this.drive._ticketPause > 0 ? `${reason} Written up for reckless driving: −${formatMoney(this.drive.lastFine)}.` : reason;
     byId('crash-distance').textContent = `${(player.distanceMeters / 1000).toFixed(2)} km`;
     byId('crash-top-speed').textContent = formatSpeed(player.topSpeedKmh, economy.settings.metric);
     byId('crash-earned').textContent = formatMoney(economy.sessionEarned);

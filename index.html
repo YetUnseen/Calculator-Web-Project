@@ -410,7 +410,10 @@
       <label class="pick"><span>Start from</span><select data-start></select></label>
       <p class="credit">Map data © OpenStreetMap contributors, Overture Maps Foundation</p>
     </fieldset>
-    <fieldset><legend>Traffic</legend><div class="seg"><button type="button" data-set-traffic="0">Light</button><button type="button" data-set-traffic="1">Normal</button><button type="button" data-set-traffic="2">Heavy</button><button type="button" data-set-traffic="3">Rush hour</button></div></fieldset>
+    <fieldset><legend>Traffic</legend><div class="seg seg-3"><button type="button" data-set-traffic="4">Empty</button><button type="button" data-set-traffic="0">Light</button><button type="button" data-set-traffic="1">Normal</button><button type="button" data-set-traffic="2">Heavy</button><button type="button" data-set-traffic="3">Rush hour</button><button type="button" data-set-traffic="5">Live</button></div>
+      <p class="credit" data-live-traffic hidden></p>
+    </fieldset>
+    <fieldset><legend>Lane without traffic</legend><div class="seg"><button type="button" data-set-free-lane="-1">None</button><button type="button" data-set-free-lane="0">Left</button><button type="button" data-set-free-lane="1">2nd</button><button type="button" data-set-free-lane="2">3rd</button><button type="button" data-set-free-lane="3">Right</button></div></fieldset>
     <fieldset><legend>Weather</legend><div class="seg seg-3"><button type="button" data-set-weather="0">Afternoon</button><button type="button" data-set-weather="1">Sunset</button><button type="button" data-set-weather="2">Night</button><button type="button" data-set-weather="3">Rain</button><button type="button" data-set-weather="4">Night rain</button><button type="button" data-set-weather="5">Snow</button></div></fieldset>
     <fieldset><legend>Speed assist</legend>
       <div class="seg"><button type="button" data-set-assist="off">Off</button><button type="button" data-set-assist="cruise">Cruise</button><button type="button" data-set-assist="limit">Limiter</button></div>

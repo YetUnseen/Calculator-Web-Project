@@ -6,7 +6,8 @@
   "fluid": true,
   "regions": ["fra1"],
   "functions": {
-    "api/rooms.js": { "maxDuration": 300 }
+    "api/rooms.js": { "maxDuration": 300 },
+    "api/traffic.js": { "maxDuration": 10 }
   },
   "headers": [
     {
