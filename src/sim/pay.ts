@@ -13,10 +13,10 @@ const WORTH: readonly (readonly [carsPerKm: number, share: number, hourly: numbe
   [5, 0.45, 0],
   [19, 0.72, 0],
   [30, 1, 0],
-  [100, 1.6, 0],
-  [180, 1.9, 56000],
-  [280, 2.2, 112000],
-  [380, 2.3, 120000]
+  [100, 1.8, 0],
+  [180, 2, 62000],
+  [280, 2.2, 125000],
+  [380, 2.3, 132000]
 ];
 
 /** How far behind and ahead cars count, in metres. Every quality draws traffic at least so far. */

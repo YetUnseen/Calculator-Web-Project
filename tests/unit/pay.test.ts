@@ -25,7 +25,7 @@ function hour(perKm: number, kmh: number, passes: number, freeLane = -1) {
 test('the busier the road, the more an hour on it earns, though one gets on more slowly', () => {
   // The speeds, cars and passes that a good driver really meets at each level, from empty to rush hour
   const hours = [[5, 147, 23], [18, 143, 80], [34, 136, 169], [100, 94, 148], [280, 26, 4]].map(([cars, kmh, passes]) => hour(cars, kmh, passes));
-  for (let i = 1; i < hours.length; i++) assert.ok(hours[i] > hours[i - 1] * 1.02, hours.map(Math.round).join(' '));
+  for (let i = 1; i < hours.length; i++) assert.ok(hours[i] > hours[i - 1] * 1.05, hours.map(Math.round).join(' '));
   assert.ok(hours[4] < 200000 && hours[0] > 10000, hours.map(Math.round).join(' '));
   for (let cars = 0; cars < 500; cars++) assert.ok(worthOf(cars + 1).share >= worthOf(cars).share && worthOf(cars + 1).hourly >= worthOf(cars).hourly);
 });
