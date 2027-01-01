@@ -78,19 +78,40 @@ export function windowLight({ deck, floor, belt }: Glasshouse, spots: Float32Arr
   for (let i = 0; i < 6; i++) out[i] = Math.min(1, out[i] * deep);
 }
 
-/** Works the light out at every corner of a part of the cabin. @param place from the part's own space to the car's */
-export function addWindowLight(geometry: BufferGeometry, place: Matrix4, house: Glasshouse, spots: Float32Array) {
-  const position = geometry.getAttribute('position'), count = position.count;
-  // Square roots, as the small numbers matter most
-  const ahead = new Uint8Array(count * 4), behind = new Uint8Array(count * 4);
-  const at = new Vector3(), light = new Float32Array(6);
-  for (let i = 0; i < count; i++) {
-    at.fromBufferAttribute(position, i).applyMatrix4(place);
-    windowLight(house, spots, at.x, at.y, at.z, light);
-    for (let k = 0; k < 3; k++) {
-      ahead[i * 4 + k] = Math.round(Math.sqrt(light[k]) * 255);
-      behind[i * 4 + k] = Math.round(Math.sqrt(light[k + 3]) * 255);
+/** How many places across, up and along the car the light is worked out at; in between it is mixed. */
+const ACROSS = 11, UP = 12, ALONG = 23;
+
+/**
+ * Works out the light at every point of the cabin, and writes it down together with what each point hangs on.
+ * @param rest where the things that move are when nothing happens
+ */
+export function addWindowLight(geometry: BufferGeometry, bones: readonly number[], rest: readonly Matrix4[], house: Glasshouse) {
+  const spots = windowSpots(house), { foot, back, floor, roof, sill } = house;
+  const from = [-sill - 0.1, floor, foot - 0.25], size = [sill * 2 + 0.2, roof - floor, back + 0.1 - foot + 0.25], light = new Float32Array(6);
+  const grid = new Float32Array(ACROSS * UP * ALONG * 6);
+  for (let k = 0, g = 0; k < ALONG; k++) {
+    for (let j = 0; j < UP; j++) {
+      for (let i = 0; i < ACROSS; i++, g += 6) {
+        windowLight(house, spots, from[0] + (size[0] * i) / (ACROSS - 1), from[1] + (size[1] * j) / (UP - 1), from[2] + (size[2] * k) / (ALONG - 1), light);
+        // Square roots, as the small numbers matter most
+        for (let c = 0; c < 6; c++) grid[g + c] = Math.sqrt(light[c]) * 255;
+      }
     }
+  }
+  const position = geometry.getAttribute('position'), count = position.count, at = new Vector3();
+  const ahead = new Uint8Array(count * 4), behind = new Uint8Array(count * 4);
+  const cell = (v: number, axis: number, n: number) => Math.min(Math.max(((v - from[axis]) / size[axis]) * (n - 1), 0), n - 1.001);
+  for (let v = 0; v < count; v++) {
+    at.fromBufferAttribute(position, v).applyMatrix4(rest[bones[v]]);
+    const x = cell(at.x, 0, ACROSS), y = cell(at.y, 1, UP), z = cell(at.z, 2, ALONG);
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = x - i, w = y - j, t = z - k;
+    const g = ((k * UP + j) * ACROSS + i) * 6, up = ACROSS * 6, on = UP * ACROSS * 6;
+    for (let c = 0; c < 6; c++) {
+      const row = (o: number) => grid[g + o + c] * (1 - u) + grid[g + o + 6 + c] * u;
+      const value = (row(0) * (1 - w) + row(up) * w) * (1 - t) + (row(on) * (1 - w) + row(on + up) * w) * t;
+      (c < 3 ? ahead : behind)[v * 4 + (c % 3)] = value;
+    }
+    ahead[v * 4 + 3] = bones[v];
   }
   geometry.setAttribute('aSkyA', new BufferAttribute(ahead, 4, true));
   geometry.setAttribute('aSkyB', new BufferAttribute(behind, 4, true));
