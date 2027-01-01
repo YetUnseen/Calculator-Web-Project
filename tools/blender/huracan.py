@@ -81,7 +81,7 @@ def model(cell=0.011):
     cowl = shape([(1.118, -.3), (1.118, 0), (1.135, .25), (1.20, .47), (1.32, .655), (1.43, .745), (1.495, .745), (1.375, .635), (1.262, .46), (1.196, .25), (1.18, 0), (1.18, -.3)]); cut('cowl', TOP, cowl, only='body', where=lambda p: p[:, 2] < 1.6)
     lid = P([(2.660, -.4), (2.660, .395), (2.72, .435), (3.20, .440), (3.82, .470), (3.985, .440), (4.010, .36), (4.010, -.4)], .02); cut('lid', TOP, lid, only='body', where=lambda p: p[:, 1] > .8)
     # --- wheel arches
-    k.arch(WF, RF, .362, .356); k.arch(WR, RR, .386, .374)
+    wheel_holes(k, WHEELS, [(.362, .356), (.386, .374)])
     # --- lamps: slim wedges that run back over the wings
     hv = facing((.36, .58, -.73)); hl = rounded(poly3(hv, [(.450, .486, .232), (.600, .470, .320), (.790, .492, .478), (.875, .535, .605), (.905, .594, .700), (.850, .632, .690), (.735, .602, .530), (.585, .562, .345), (.500, .540, .262)], smoothed=False), .006)
     cut('headlamp', hv, hl.buffer(-.001), where=ahead); k.ring(hv, hl, .005, where=ahead)
@@ -108,7 +108,7 @@ def model(cell=0.011):
     k.ring(SIDE, P([(2.350, .700), (2.362, .727), (2.560, .735), (2.572, .708)], .006), .003)
 
     k.shell({'trim': 'gloss', 'side': 'glass', 'screen': 'glass', 'cowl': 'black', 'headlamp': 'cover', 'black': 'black', 'skirt': 'black', 'tail': 'smoke', 'bar': 'redbar', 'reflector': 'red'})
-    since = len(c.parts); opening(c, s, 'arch', (-.035, 0, 0), None, 'paint', r=.006); recolour(c, since, 'black', lambda p: p[:, 1] < .188); housings(c, s, WHEELS, [(.362, .356), (.386, .374)])
+    tunnels(c, s, WHEELS, [(.362, .356), (.386, .374)], .188)
     # Head lamps: a dark bowl, two lenses, and a Y of light lying on its side
     c.sink(s, 'headlamp', tuple(hv.d * .034), 'lampin', 'lampin'); inside = lambda x, y, z, d=.018: tuple(np.array(k.on(hv, *hv((x, y, z)))[0]) + hv.d * d)
     for p, r in (((.620, .512, .36), .030), ((.560, .508, .30), .024)):

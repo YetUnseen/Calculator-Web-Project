@@ -97,10 +97,10 @@ def arch_lip(field, z, y, r, amount=.008, wide=.016, low=.2):
     return field.add(lambda u, v: amount * np.exp(-((np.hypot(u - z, v - y) - r) / wide) ** 2) * np.clip((v - low) / .06, 0, 1))
 
 
-def slat(car, at, path, width, thick, material='black', tilt=0.0):
+def slat(car, at, path, width, thick, material='black', tilt=0.0, ends=False):
     """One bar of a grille along a path, `width` deep into the car and tilted by degrees."""
     c, s = math.cos(math.radians(tilt)), math.sin(math.radians(tilt)); prof = [(a * c - b * s, a * s + b * c) for a, b in rrect(width, thick, thick * .45, 3)]
-    sweep(car, prof, [np.add(q, at) for q in path], material, ends=False)
+    sweep(car, prof, [np.add(q, at) for q in path], material, ends=ends)
 
 
 def loft(car, loops, material, angle=40, caps=(True, True), closed=True):
@@ -298,12 +298,37 @@ def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='p
     kit.wells(wheels, sizes, reach)
 
 
-def housings(car, skin, wheels, sizes, inner=.13, inset=.022):
-    """What is behind the wheel arches, like `Kit.wells`, but kept inside flanks that are drawn in further down (`skin.field.side`)."""
+def wheel_holes(kit, wheels, sizes, inner=.13):
+    """Cuts the wheel arches, and takes the underside of the body away where the wheels are."""
     for (x, y, z, r, w), (rx, ry) in zip(wheels, sizes):
-        a = np.linspace(-.45, math.pi + .45, 30); inn = x - w / 2 - inner; rows = []
-        for t, k in ((1, .002), (.5, .012), (0, .012)):
-            py, pz = y + np.sin(a) * (ry + k), z + np.cos(a) * (rx + k); out = np.minimum(x + w / 2 - .03, skin.field.side(pz, py) - inset); rows.append(np.stack([inn + (out - inn) * t, py, pz], 1))
-        m = len(a); v = np.vstack(rows + [[[inn, y, z]]]); f = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(2) for j in range(m - 1)]; tri = [q for a0, b0, c0, d0 in f for q in ((a0, b0, c0), (a0, c0, d0))] + [(2 * m + j, 2 * m + j + 1, 3 * m) for j in range(m - 1)]
+        kit.arch(z, y, rx, ry); kit.s.cut('below', TOP, box(z - .939 * rx, x - w / 2 - inner, z + .939 * rx, 1.2), only='body', where=lambda p: p[:, 1] < y, facing=-1)
+    kit.s.drop('below')
+
+
+def tunnels(car, skin, wheels, sizes, low, deep=.035, r=.007):
+    """After `wheel_holes`: soft edges turned inwards, black below `low`, and what is behind them."""
+    since = len(car.parts); opening(car, skin, 'arch', (-deep, 0, 0), None, 'paint', r=r); recolour(car, since, 'black', lambda p: p[:, 1] < low)
+    # Nothing crosses the opening under the wheel
+    for i in range(since, len(car.parts)):
+        v, n, f, m = car.parts[i]; mid = v[f].mean(1); cross = np.zeros(len(f), bool)
+        for (x, y, z, _, w), (rx, ry) in zip(wheels, sizes): cross |= (np.abs(mid[:, 2] - z) < .939 * rx - .012) & (mid[:, 1] < y - .36 * ry)
+        car.parts[i] = (v, n, f[~cross], m)
+    car.parts = [q for q in car.parts if len(q[2])]; housings(car, skin, wheels, sizes)
+
+
+def housings(car, skin, wheels, sizes, inner=.13, inset=.033):
+    """What is behind the wheel arches, like `Kit.wells`, but down to the underside of the body, and always inside its skin."""
+    def under(x, z):
+        y = np.linspace(.04, .5, 93); return y[np.argmax(skin.field(np.full(93, x), y, np.full(93, z)) < 0)] + .004
+    for (x, y, z, r, w), (rx, ry) in zip(wheels, sizes):
+        a = np.linspace(-.35, math.pi + .35, 30); inn = x - w / 2 - inner; rows = []; across_ = np.linspace(inn + .05, 1.06, 160)[:, None]
+        for t, k in ((1, -.006), (.5, .012), (0, .012)):
+            py, pz = y + np.sin(a) * (ry + k), z + np.cos(a) * (rx + k); py, pz = np.r_[under(x, pz[0]), py, under(x, pz[-1])], np.r_[pz[0], pz, pz[-1]]
+            wide = np.where(skin.field(np.broadcast_to(across_, (160, len(py))), np.broadcast_to(py, (160, len(py))), np.broadcast_to(pz, (160, len(py)))) < 0, across_, 0).max(0)
+            out = np.maximum(np.minimum(x + w / 2 - .03, wide - inset), inn + .05); px = inn + (out - inn) * t
+            # Low bodies: under the skin from above too
+            if t < 1: py = np.minimum(py, np.array([(lambda q: q[np.argmax(skin.field(np.full(len(q), a1), q, np.full(len(q), b1)) < 0)])(np.linspace(1.1, .3, 161)) for a1, b1 in zip(px, pz)]) - .014)
+            rows.append(np.stack([px, py, pz], 1))
+        m = len(a) + 2; v = np.vstack(rows + [[[inn, y, z]]]); f = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(2) for j in range(m - 1)]; tri = [q for a0, b0, c0, d0 in f for q in ((a0, b0, c0), (a0, c0, d0))] + [(2 * m + j, 2 * m + (j + 1) % m, 3 * m) for j in range(m)]
         f = np.array(tri); n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); mid = v[f].mean(1); look = np.array([x + .3, y, z]) - mid; flip = (n * look).sum(1) < 0; f[flip] = f[flip][:, ::-1]
         car.mesh(v, soft_normals(v, f), f, 'under')
