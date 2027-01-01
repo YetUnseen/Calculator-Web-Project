@@ -1,10 +1,12 @@
 import { wide } from '../core/lanes';
-import { BoxGeometry, Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material } from 'three';
+import { Group, Mesh, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
-import { BANDS, FLATS, GLASS, PLAIN, STONE, STUCCO } from './City';
+import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
+import { layered, thinGeometry } from './detail';
+import { Facades, Houses } from './houses';
 import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
 import { MEDIAN_D, OPPOSING_OUTER, type Strand } from './RoadNetwork';
@@ -25,21 +27,11 @@ const CAR_PAINTS = [0xe8eaeb, 0xe8eaeb, 0xc9cdd0, 0x8d949a, 0x2a2d31, 0x17191c, 
 const STONE_PALE = { color: 0xcfc7b6, rough: 0.85, grain: 1 };
 const LEAD = { color: 0x6f7a80, rough: 0.45, metal: 0.55 };
 
-/** The colours that flats in Istanbul are painted in. */
-const HOUSES = [0xe9dcc3, 0xe2c9a6, 0xd9b48f, 0xe8e4da, 0xd8a58a, 0xc9d2cf, 0xe6d6a8, 0xcfa98c, 0xf0ebe0, 0xc7b59d, 0xb9c4c9, 0xdcc0b0];
-const TILES = [0x8a4a36, 0x7b4232, 0x935442, 0x6f4538];
-const WALLS: Record<BuildingKind, { walls: number[]; colors: number[] }> = {
-  [BuildingKind.HOME]: { walls: [FLATS, FLATS, FLATS, FLATS, FLATS, STUCCO, STONE], colors: HOUSES },
-  [BuildingKind.SHOP]: { walls: [GLASS, BANDS, STONE, GLASS], colors: [0xa9adb0, 0xc6c0b4, 0xd6d2c8, 0x9a9c9c, 0xb3a894] },
-  [BuildingKind.WORKS]: { walls: [BANDS, PLAIN, BANDS], colors: [0xc3c6c6, 0xaeb4b8, 0xd4d0c4, 0x8f9aa3, 0xb7a58f] },
-  [BuildingKind.MOSQUE]: { walls: [STONE], colors: [0xcfc7b6] },
-  [BuildingKind.PUBLIC]: { walls: [STUCCO, STONE, BANDS], colors: [0xe4d3a4, 0xd9c7b0, 0xc4cbd0, 0xe0dacb] }
-};
 const TOWER_WALLS = { walls: [GLASS, BANDS, STONE], colors: [0xb9bcbc, 0xa9b0b4, 0xcfccc4, 0x9ba3a8, 0xc2bdb2] };
 /** Tinted glass reflects the sky, so it needs less colour of its own. */
 const TINTS = [0x5f7f92, 0x6f8790, 0x4a6677, 0x7a8c8e, 0x53707c];
 /** Tall blocks of flats, as in every newer part of the city. */
-const FLAT_WALLS = { walls: [FLATS, FLATS, STUCCO, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
+const FLAT_WALLS = { walls: [FLATS, FLATS, FLATS, BANDS], colors: [0xe6e2d8, 0xd9d2c4, 0xc9cdd0, 0xe0c9a8, 0xb9a48f] };
 /** The two tallest masts of the city are drawn as what they are. */
 const CAMLICA = 355, MASTS = 230;
 
@@ -49,35 +41,6 @@ export interface RealMaterials {
   street: Material;
 }
 
-/** Collects boxes with windows into one mesh. */
-class Facades {
-  private readonly matrices: Matrix4[] = [];
-  private readonly walls: number[] = [];
-  private readonly paints: number[] = [];
-  private static readonly unit = new BoxGeometry(1, 1, 1);
-
-  add(x: number, y: number, z: number, turn: number, w: number, h: number, d: number, kind: number, color: number, seed: number, busy: number, base: number) {
-    this.matrices.push(new Matrix4().compose(new Vector3(x, y + h / 2, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(w, h, d)));
-    this.walls.push(kind, seed, busy, base);
-    const c = new Color(color);
-    this.paints.push(c.r, c.g, c.b);
-  }
-
-  build(material: Material) {
-    if (!this.matrices.length) return null;
-    const mesh = new InstancedMesh(Facades.unit.clone(), material, this.matrices.length);
-    this.matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-    mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
-    mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 3));
-    mesh.computeBoundingSphere();
-    mesh.renderOrder = ORDER.building;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-}
-
-const UP = new Vector3(0, 1, 0);
 type Point = [number, number, number];
 
 /** A straight beam from `p` to `q`, `width` across and `thick` deep, whose top runs through both points. */
@@ -145,6 +108,8 @@ export class IstanbulBlock {
   readonly group = new Group();
   readonly trees = [];
   private readonly props = new Builder();
+  /** What is only worth drawing nearby. */
+  private readonly small = new Builder();
   private readonly pavement = new Builder();
   private readonly boards = new SignBuilder();
   private readonly origin = new Vector3();
@@ -173,8 +138,9 @@ export class IstanbulBlock {
     const { map, materials, signs, from, to } = this;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     const random = randomFrom(block * 7919 + 17);
-    const facades = new Facades();
-    for (const building of map.buildings(block)) this.building(facades, building, random);
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small);
+    const f = this.strand.path.frame((from + to) / 2), cos = Math.cos(f.heading), sin = Math.sin(f.heading);
+    for (const building of map.buildings(block)) this.building(houses, building, (building.x - f.x) * cos + (building.z - f.z) * sin, cos, sin, random);
     const mesh = facades.build(materials.facade);
     if (mesh) this.group.add(mesh);
     yield;
@@ -194,7 +160,12 @@ export class IstanbulBlock {
     });
 
     yield;
-    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true, ORDER.prop);
+    if (this.props.vertexCount + this.small.vertexCount) {
+      const { geometry, ends } = layered([this.props, this.small]);
+      const things = new Mesh(geometry, materials.prop);
+      if (this.small.vertexCount) thinGeometry(things, [ends[0], ends[1]]);
+      this.addMesh(things, true, ORDER.prop);
+    }
     if (this.pavement.vertexCount) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
     if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
   }
@@ -214,42 +185,19 @@ export class IstanbulBlock {
     return this.land.ground(x, z, this.land.near(x, z, 1), 0, this.ground).height;
   }
 
-  private building(facades: Facades, building: Building, random: () => number) {
-    const { x, z, turn, w, d, h, kind } = building;
+  /** @param d how far to the right of the road it stands; `cos` and `sin` are of the way the road goes */
+  private building(houses: Houses, building: Building, d: number, cos: number, sin: number, random: () => number) {
+    const { x, z, turn, kind } = building;
     const y = this.height(x, z);
     if (y < SEA_Y - 0.4) return;
     const px = x - this.origin.x, pz = z - this.origin.z;
-    const seed = random(), pick = random(), shade = random();
     if (kind === BuildingKind.MOSQUE) {
+      const seed = random();
       this.props.at(px, y, pz, (b) => drawMosque(b, building, seed), 0, turn);
       return;
     }
-    const { walls, colors } = h <= 42 || kind === BuildingKind.WORKS ? WALLS[kind] : kind === BuildingKind.HOME ? FLAT_WALLS : TOWER_WALLS;
-    // Courthouses, hospitals and the like are of stone
-    const wall = kind === BuildingKind.PUBLIC && h > 30 && w * d > 4000 ? STONE : walls[Math.floor(pick * walls.length)];
-    const below = 3.5;
-    facades.add(px, y - below, pz, turn, w, h + below, d, wall, wall === GLASS ? TINTS[Math.floor(shade * TINTS.length)] : colors[Math.floor(shade * colors.length)], seed, 0.2 + random() * 0.3, -below);
-    if (kind === BuildingKind.HOME && h < 34 && w * d < 620 && random() < 0.72) this.roof(px, y + h, pz, turn, w, d, TILES[Math.floor(random() * TILES.length)]);
-    else if (w * d > 90) {
-      // Lift housings and tanks on the flat roofs
-      const c = Math.cos(turn), n = Math.sin(turn);
-      const ax = (random() - 0.5) * w * 0.5, az = (random() - 0.5) * d * 0.5;
-      const size = 2.4 + random() * 2.6;
-      facades.add(px + ax * c + az * n, y + h, pz - ax * n + az * c, turn, size, 1.6 + random() * 1.8, size * 0.8, PLAIN, 0x8d8b86, seed, 0, 60);
-    }
-  }
-
-  /** A roof of red tiles that slopes to all four sides. */
-  private roof(x: number, y: number, z: number, turn: number, w: number, d: number, color: number) {
-    const long = w > d;
-    const a = (long ? w : d) / 2 + 0.5, c = (long ? d : w) / 2 + 0.5;
-    const rise = Math.min(3.4, c * 0.42), ridge = Math.max(0, a - c);
-    this.props.use({ color, rough: 0.85, grain: 0.7 }).at(x, y, z, (b) => {
-      b.face([-a, 0, c], [a, 0, c], [ridge, rise, 0], [-ridge, rise, 0]);
-      b.face([a, 0, -c], [-a, 0, -c], [-ridge, rise, 0], [ridge, rise, 0]);
-      b.face([a, 0, c], [a, 0, -c], [ridge, rise, 0], [ridge, rise, 0]);
-      b.face([-a, 0, -c], [-a, 0, c], [-ridge, rise, 0], [-ridge, rise, 0]);
-    }, 0, long ? turn : turn + Math.PI / 2);
+    const way = d > -8 ? -1 : 1;
+    houses.add(building, px, y, pz, Math.abs(d > -8 ? d - 10 : d + 26), cos * way, sin * way, random);
   }
 
   private place(s: number, d: number, up: number): Point {
@@ -418,7 +366,7 @@ export class IstanbulBlock {
     const [x, y, z] = spot(row, side * (half - 1), 0);
     const color = CAR_PAINTS[Math.floor(random() * CAR_PAINTS.length)];
     const long = 3.9 + random() * 0.7;
-    this.props.at(x, y, z, (b) => {
+    this.small.at(x, y, z, (b) => {
       b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 0.62, 0, () => b.box(1.72, 0.66, long, 0.16));
       b.use({ color: 0x15191d, rough: 0.12 }).at(0, 1.16, 0.18, () => b.box(1.46, 0.5, long * 0.52, 0.2));
       b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 1.43, 0.18, () => b.box(1.3, 0.06, long * 0.4, 0.03));
