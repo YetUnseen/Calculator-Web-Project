@@ -2,6 +2,7 @@ import { wide } from '../core/lanes';
 import { Color, Matrix4, Quaternion, Euler, Vector3, type Scene } from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
+import { BUS_LINES, busAt, lineOf } from '../data/buses';
 import { Glares, GroundPatches } from '../render/Glow';
 import { PATROL_D, pickPaint, type HighwayTraffic } from '../sim/traffic';
 import type { HazardInfo, Npc, RadarInfo, RoadBounds } from '../sim/types';
@@ -43,11 +44,6 @@ interface Extra {
   /** Metres driven since it began to turn off. */
   away: number;
 }
-
-/** Metres along the D-100 where line 500T ends, at Cevizlibağ. West of there, buses are coaches again. */
-const END_500T = 51500;
-const YELLOW = new Color(0xf2b705);
-const is500T = (strand: Strand, s: number) => strand.route.map !== null && s < END_500T;
 
 interface Shown {
   npc: Npc;
@@ -187,7 +183,7 @@ export class TrafficView {
 
   /** The kinds of car that can turn up, so that they can be made before the drive starts. */
   static readonly types: ArchetypeId[] = [
-    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'city_bus', 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
+    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', ...BUS_LINES.map(({ id }) => id), 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
   ];
 
   /** @param headlights how strongly other drivers' lamps shine in this weather */
@@ -239,10 +235,7 @@ export class TrafficView {
       const s = lerp(npc.prevS, npc.s, alpha);
       let entry = this.shown.get(npc.id);
       if (!entry) {
-        const city = npc.typeKey === 'bus' && is500T(strand, s);
-        entry = {
-          npc, type: city ? 'city_bus' : npc.typeKey, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: city ? YELLOW : new Color(npc.paint)
-        };
+        entry = { npc, type: npc.typeKey, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: new Color(npc.paint) };
         this.shown.set(npc.id, entry);
       }
       entry.frame = this.frame;
@@ -308,13 +301,13 @@ export class TrafficView {
     const wanted = Math.round(clamp(ONCOMING_COUNT * load, 3, 34));
     while (oncoming.length < wanted) {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
-      const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
+      let type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
       const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
       this.laneTail[lane] = s;
-      const city = type === 'bus' && is500T(strand, s);
+      if (type === 'bus' && strand.route.map) type = busAt(s, Math.random);
       oncoming.push({
-        strand, type: city ? 'city_bus' : type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
-        paint: city ? YELLOW : new Color(type === 'taxi' ? 0xf5b400 : PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
+        strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
+        paint: new Color(type === 'taxi' ? 0xf5b400 : lineOf(type)?.paint ?? PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
       });
     }
     for (let i = oncoming.length - 1; i >= 0; i--) {

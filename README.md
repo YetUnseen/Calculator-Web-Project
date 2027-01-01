@@ -111,7 +111,13 @@ holds 2,600 km of streets around it. `npm run build` packs both into `dist/d100.
 
 The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the real ones, so streets beside it are moved out, and
 buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
-fronts, colours and rooms are invented, and the 500T bus is drawn from imagination.
+fronts, colours and rooms are invented.
+
+The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
+Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.
+
+The city buses are in `src/data/buses.ts`: yellow and red ones, electric, articulated and with two decks, each on the stretch
+where its line runs. The lines are real; the buses are drawn from imagination, and which kind runs on which line is partly made up.
 
 The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
 scipy and rasterio, and run from the top folder with a `work/` folder for downloads. `streets.py` runs last, on a fresh

@@ -2,6 +2,7 @@ import { LANE, wide } from '../core/lanes';
 import { clamp, lerp, smoothstep } from '../core/math';
 import type { Weather } from '../data/weather';
 import { ARCHETYPES, type ArchetypeId, EVERYDAY_PALETTE, VAN_PALETTE, BUS_PALETTE } from '../data/archetypes';
+import { busAt, isBus, lineOf } from '../data/buses';
 import { newFlow, Wave, type Flow } from './flow';
 import type { HighwayPlayer } from './player';
 import type { RoadFeatures } from './roadFeatures';
@@ -90,6 +91,8 @@ function manners(weather: Weather) {
 export function pickPaint(archetype: ArchetypeId, rng: () => number) {
   if (archetype === 'taxi') return 0xf5b800;
   if (archetype === 'police') return 0x111827;
+  const line = lineOf(archetype);
+  if (line) return line.paint;
   const palette = archetype === 'van' ? VAN_PALETTE : archetype === 'bus' ? BUS_PALETTE : EVERYDAY_PALETTE;
   return palette[Math.floor(rng() * palette.length)];
 }
@@ -275,7 +278,7 @@ export class HighwayTraffic {
   }
 
   private pickTemper(type: ArchetypeId): Temper {
-    if (type === 'semi' || type === 'bus' || type === 'van') return 'heavy';
+    if (type === 'semi' || type === 'van' || isBus(type)) return 'heavy';
     const r = this.rng();
     if (type === 'coupe' || type === 'police' || type === 'ev_hyper' || type === 'drift_coupe') return r < 0.32 ? 'spirited' : r < 0.78 ? 'brisk' : 'commuter';
     if (type === 'taxi') return r < 0.3 ? 'commuter' : r < 0.7 ? 'brisk' : 'spirited';
@@ -287,11 +290,12 @@ export class HighwayTraffic {
     const safeLane = clamp(lane, 0, SHOULDER);
     const zoneInfo = this.route.getZoneInfo(s);
     const isCity = zoneInfo.zone === 'city';
-    const typeKey = forcedTypeKey || this.pickType(safeLane, isCity, 110);
+    let typeKey = forcedTypeKey || this.pickType(safeLane, isCity, 110);
+    if (typeKey === 'bus' && this.route.map) typeKey = busAt(s, rng);
     const spec = ARCHETYPES[typeKey];
     const temper = this.pickTemper(typeKey), traits = TEMPERS[temper];
     const isHeavy = temper === 'heavy';
-    const long = typeKey === 'semi' || typeKey === 'bus';
+    const long = typeKey === 'semi' || isBus(typeKey);
     const quick = typeKey === 'coupe' || typeKey === 'police' || typeKey === 'ev_hyper' || typeKey === 'drift_coupe';
 
     const [slow, fast] = LANE_SPEEDS_KMH[safeLane];
@@ -299,7 +303,7 @@ export class HighwayTraffic {
     const desiredSpeed = clamp(lerp(slow, fast, rng()) + traits.speedKmh, 74, Math.min(most, 155)) * KMH_TO_MS;
     const r = rng();
     const preferredLane = long ? 3 : isHeavy || typeKey === 'pickup' ? (r < 0.78 ? 3 : 2) : quick ? (r < 0.5 ? 1 : 2) : r < 0.22 ? 1 : r < 0.66 ? 2 : 3;
-    const pull = quick ? 2.2 : typeKey === 'semi' ? 0.8 : typeKey === 'bus' ? 0.95 : typeKey === 'van' ? 1.2 : 1.55;
+    const pull = quick ? 2.2 : typeKey === 'semi' ? 0.8 : isBus(typeKey) ? 0.95 : typeKey === 'van' ? 1.2 : 1.55;
     // Most cars stand a little to one side of their lane in a queue, to see past the one in front
     const aside = isHeavy ? (rng() - 0.5) * 0.4 : safeLane === 0 && r < 0.5 ? -0.75 - rng() * 0.17 : (Math.floor(r * 3) - 1) * (0.62 + rng() * 0.2) + (rng() - 0.5) * 0.24;
     const laneOffsetBias = (rng() - 0.5) * (isHeavy ? 0.12 : 0.3);
@@ -1019,7 +1023,7 @@ export class HighwayTraffic {
     if (lane < 0 || lane > SHOULDER || lane === this.freeLane) return false;
     if (lane === SHOULDER) return npc.shoulderOpen && npc.lane === 3 && !npc.isHeavy && npc.width < 2 && this.isUsed(SHOULDER) && (npc.temper === 'spirited' || npc.temper === 'brisk' || (npc.temper === 'commuter' && npc.id % 3 === 0));
     if (npc.isHeavy && lane === 0) return false;
-    return lane > 1 || (npc.typeKey !== 'semi' && npc.typeKey !== 'bus');
+    return lane > 1 || (npc.typeKey !== 'semi' && !isBus(npc.typeKey));
   }
 
   /** The lane beside for someone who cannot go on in their own, or -1. */
