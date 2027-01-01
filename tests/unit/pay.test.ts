@@ -7,9 +7,9 @@ import { SaveFile } from '../../src/save/saveData';
 const row = (perKm: number, count = 400) => Array.from({ length: count }, (_, i) => ({ s: (i - count / 2) * (1000 / perKm) }));
 
 /** What an hour earns at a steady speed among so many cars, with some passes and a streak that has grown. */
-function hour(perKm: number, kmh: number, passes: number, freeLane = -1) {
+function hour(perKm: number, kmh: number, passes: number) {
   const economy = new HighwayEconomy(new SaveFile(null)), pay = new TrafficPay();
-  pay.step(1, 0, { vehicles: row(perKm), freeLane });
+  pay.step(1, 0, { vehicles: row(perKm) });
   economy.streakMult = 2;
   const meters = kmh / 3.6 / 60;
   for (let i = 0; i < 6000; i++) economy.awardDistance(meters, kmh, false, pay.share, pay.forTime(meters, kmh));
@@ -17,7 +17,7 @@ function hour(perKm: number, kmh: number, passes: number, freeLane = -1) {
   let passed = 0;
   for (let i = 0; i < passes; i++) {
     passed += economy.awardCleanPass(50, i % 3 === 0, pay.share * pay.takePass());
-    for (let t = 0; t < 3600 / passes; t += 0.4) pay.step(0.4, 0, { vehicles: row(perKm), freeLane });
+    for (let t = 0; t < 3600 / passes; t += 0.4) pay.step(0.4, 0, { vehicles: row(perKm) });
   }
   return driven + passed;
 }
@@ -30,29 +30,28 @@ test('the busier the road, the more an hour on it earns, though one gets on more
   for (let cars = 0; cars < 500; cars++) assert.ok(worthOf(cars + 1).share >= worthOf(cars).share && worthOf(cars + 1).hourly >= worthOf(cars).hourly);
 });
 
-test('standing, racing past a queue in a free lane and a hundred passes at once are no way to get rich', () => {
+test('standing and a hundred passes at once are no way to get rich', () => {
   const pay = new TrafficPay();
-  pay.step(1, 0, { vehicles: row(280), freeLane: -1 });
+  pay.step(1, 0, { vehicles: row(280) });
   assert.equal(pay.forTime(0, 0), 0);
   // Ten metres are never worth more than at a walking pace in a queue
   assert.ok(pay.forTime(10, 200) < pay.forTime(10, 15) && pay.forTime(10, 15) === pay.forTime(10, 5));
-  assert.ok(hour(280, 165, 8000, 2) < hour(280, 26, 4) * 0.6);
   let sum = 0;
   for (let i = 0; i < 100; i++) sum += pay.takePass();
   assert.ok(sum <= 6.001, `${sum}`);
-  for (let s = 0; s < 8; s++) pay.step(1, 0, { vehicles: [], freeLane: -1 });
+  for (let s = 0; s < 8; s++) pay.step(1, 0, { vehicles: [] });
   assert.ok(Math.abs(pay.takePass() - 1) < 1e-9);
 });
 
 test('the pay follows the traffic gradually, and starts anew with each drive', () => {
   const pay = new TrafficPay();
-  pay.step(0.1, 0, { vehicles: row(280), freeLane: -1 });
+  pay.step(0.1, 0, { vehicles: row(280) });
   const busy = pay.share;
-  pay.step(1, 0, { vehicles: [], freeLane: -1 });
+  pay.step(1, 0, { vehicles: [] });
   assert.ok(pay.share > busy * 0.9);
-  for (let s = 0; s < 120; s++) pay.step(1, 0, { vehicles: [], freeLane: -1 });
+  for (let s = 0; s < 120; s++) pay.step(1, 0, { vehicles: [] });
   assert.ok(pay.share < 0.51 && pay.hourly < 200);
   pay.reset();
-  pay.step(0.1, 0, { vehicles: row(280), freeLane: -1 });
+  pay.step(0.1, 0, { vehicles: row(280) });
   assert.equal(pay.share, busy);
 });

@@ -23,8 +23,6 @@ const WORTH: readonly (readonly [carsPerKm: number, share: number, hourly: numbe
 
 /** How far behind and ahead cars count, in metres. Every quality draws traffic at least so far. */
 const BEHIND = 60, AHEAD = 200;
-/** With a lane kept free, the others are no more in the way than on an empty road. */
-const FREE_LANE_CARS = 5;
 /** How quickly the pay follows the traffic, in seconds. */
 const SETTLE_SECONDS = 15, COUNT_SECONDS = 0.5;
 /** How far over the line a car may reach and still count as in its lane, in metres. Further over, nothing pays. */
@@ -43,7 +41,7 @@ export function worthOf(carsPerKm: number) {
   return { share: PAY * lerp(a[1], b[1], t), hourly: PAY * lerp(a[2], b[2], t) };
 }
 
-interface Around { vehicles: readonly Pick<Npc, 's'>[]; freeLane: number }
+interface Around { vehicles: readonly Pick<Npc, 's'>[] }
 
 export class TrafficPay {
   /** Share of the usual pay, and dollars for an hour on top of it. */
@@ -59,14 +57,13 @@ export class TrafficPay {
     this.passes = PASSES;
   }
 
-  step(dt: number, s: number, { vehicles, freeLane }: Around) {
+  step(dt: number, s: number, { vehicles }: Around) {
     this.passes = Math.min(PASSES, this.passes + dt / PASS_SECONDS);
     this.since += dt;
     if (this.cars !== null && this.since < COUNT_SECONDS) return;
     let near = 0;
     for (const npc of vehicles) if (npc.s > s - BEHIND && npc.s < s + AHEAD) near++;
-    let cars = near / ((BEHIND + AHEAD) / 1000);
-    if (freeLane >= 0) cars = Math.min(cars, FREE_LANE_CARS);
+    const cars = near / ((BEHIND + AHEAD) / 1000);
     this.cars = this.cars === null ? cars : this.cars + (cars - this.cars) * (1 - Math.exp(-this.since / SETTLE_SECONDS));
     this.since = 0;
     Object.assign(this, worthOf(this.cars));

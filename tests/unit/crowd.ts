@@ -19,17 +19,15 @@ interface Options {
   road?: 'D100' | 'COAST';
   start?: number;
   weather?: number;
-  freeLane?: number;
   listener?: DriveListener;
 }
 
 /** A drive on one of the two roads with traffic that is the same every time. */
-export function crowd({ level, seed, road = 'D100', start = 21000, weather = 0, freeLane = -1, listener }: Options) {
+export function crowd({ level, seed, road = 'D100', start = 21000, weather = 0, listener }: Options) {
   const route = new CityRouteController();
   route.useMap(road === 'D100' ? map : null, road === 'D100' ? start : 0);
   const drive = new Drive(route, new RoadFeatures(route), new HighwayEconomy(new SaveFile(null)), listener, seed);
   drive.trafficLevel = level;
-  drive.traffic.freeLane = freeLane;
   drive.setWeather(WEATHER_PRESETS[weather]);
   drive.restart();
   return drive;
@@ -151,4 +149,3 @@ export function overlaps(drive: Drive) {
   return worst;
 }
 
-export const inLane = (d: number, lane: number) => Math.abs(d - LANE_CENTERS[lane]) < 1.6;

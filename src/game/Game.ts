@@ -207,7 +207,6 @@ export class Game {
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
     this.drive.trafficLevel = economy.settings.traffic;
-    this.drive.traffic.freeLane = economy.settings.freeLane;
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
     view.setDrive(this.drive);
@@ -422,14 +421,6 @@ export class Game {
     if (this.conditions.traffic !== LIVE) return;
     this.live.refresh();
     this.drive.liveIndex = this.live.now.index;
-  }
-
-  /** A lane that the others leave to the player, or -1. Those who are in it change over. */
-  private setFreeLane(lane: number) {
-    if (this.roomDecides()) return;
-    this.economy.changeSetting('freeLane', lane);
-    this.drive.traffic.freeLane = lane;
-    this.changed(lane < 0 ? 'Traffic in every lane' : `No traffic in the ${['left', 'second', 'third', 'right'][lane]} lane`);
   }
 
   private setRoad(road: RoadChoice, start: number) {
@@ -716,7 +707,6 @@ export class Game {
     if (!session) return;
     const { room } = session;
     drive.trafficLevel = room.traffic;
-    drive.traffic.freeLane = room.freeLane ?? -1;
     this.followLive();
     drive.grip = room.grip / 100;
     drive.player.damageScale = room.damage / 100;
@@ -763,7 +753,6 @@ export class Game {
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
-    drive.traffic.freeLane = economy.settings.freeLane;
     this.followLive();
     if (this.before) {
       drive.setTransmission(this.before.transmission);
@@ -821,7 +810,6 @@ export class Game {
       setSteering: (sensitivity) => { economy.changeSetting('steering', sensitivity); this.syncSettings(); },
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
-      setFreeLane: (lane) => this.setFreeLane(lane),
       places: this.placeNames(),
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
@@ -1428,7 +1416,6 @@ export class Game {
       weather: !this.session && settings.weatherChanges ? -1 : this.conditions.weather,
       traffic: this.conditions.traffic,
       live: this.conditions.traffic === LIVE ? this.live.now.text : null,
-      freeLane: this.conditions.freeLane,
       road: this.view.route.map ? 'D100' : 'COAST',
       start: this.conditions.start,
       assist: drive.assist,

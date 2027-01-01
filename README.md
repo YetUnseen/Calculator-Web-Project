@@ -9,8 +9,8 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
 highway with exits into cities. An exit just after Güzelyalı leads from the D-100 by Kurtköy to the Kuzey Marmara motorway
-(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
-a lane that the traffic leaves free.
+(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to
+rush hour.
 
 The weather changes by itself unless one is picked: a day goes by with afternoon, sunset, night and sunrise, now and then rain, and
 seldom snow (`WeatherCycle` in `src/data/weather.ts`). One goes over into the other within 45 seconds: light, clouds, wetness, grip and

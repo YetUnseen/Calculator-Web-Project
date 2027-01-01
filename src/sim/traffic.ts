@@ -191,8 +191,6 @@ export class HighwayTraffic {
   flow: Flow = newFlow();
   /** Without traffic there is only what was put there. */
   on = true;
-  /** A lane that the others leave to the player, -1 for none. */
-  freeLane = -1;
   /** How many metres ahead a queue is as dense as it gets, and where it ends: fewer for slow computers. */
   queueReach: readonly [dense: number, end: number] = [230, 400];
   /** Whether the player can hit them. */
@@ -473,8 +471,7 @@ export class HighwayTraffic {
 
   /** Whether cars belong into a lane at all. */
   private isUsed(lane: number) {
-    if (lane === this.freeLane) return false;
-    return lane < SHOULDER || (this.flow.jam > 0.4 && this.freeLane !== 3);
+    return lane < SHOULDER || this.flow.jam > 0.4;
   }
 
   /** How much further apart cars are at a place than in the middle of the queue: where nobody sees it, fewer are enough. */
@@ -625,9 +622,7 @@ export class HighwayTraffic {
   /** One of the few cars of an empty road. */
   private putSparse(s: number, wanted = 0) {
     for (let tries = 0; tries < 6; tries++) {
-      const lane = Math.floor(this.rng() * 4);
-      if (lane === this.freeLane) continue;
-      const npc = this.put(s, lane, undefined, 800);
+      const npc = this.put(s, Math.floor(this.rng() * 4), undefined, 800);
       if (!npc || !wanted || (npc.v - this.player.v) * wanted > 1.5) return npc;
       // It would only leave again
       this.vehicles.pop();
@@ -1132,7 +1127,7 @@ export class HighwayTraffic {
   }
 
   private mayUse(npc: Npc, lane: number) {
-    if (lane < 0 || lane > SHOULDER || lane === this.freeLane || npc.gated) return false;
+    if (lane < 0 || lane > SHOULDER || npc.gated) return false;
     if (lane === SHOULDER) return npc.shoulderOpen && npc.lane === 3 && !npc.isHeavy && npc.width < 2 && this.isUsed(SHOULDER) && (npc.temper === 'spirited' || npc.temper === 'brisk' || (npc.temper === 'commuter' && npc.id % 3 === 0));
     if (npc.isHeavy && lane === 0) return false;
     return lane > 1 || (npc.typeKey !== 'semi' && !isBus(npc.typeKey));
@@ -1146,27 +1141,20 @@ export class HighwayTraffic {
   /** The lane someone has to go to, whether they like it or not, or -1. */
   private must(npc: Npc) {
     const { lane } = npc;
-    const { freeLane } = this;
     if (lane === SHOULDER) return npc.shoulderOpen ? -1 : 3;
-    if (lane === freeLane) {
-      if (npc.wantsExit && lane === 3 && npc.exitingState === 'NEAR') return -1;
-      if (lane === 0) return 1;
-      if (lane === 3 || npc.preferredLane < lane) return lane - 1;
-      return lane + 1;
-    }
-    if (npc === this.chaser && this.playerLane !== lane && this.playerLane !== freeLane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
+    if (npc === this.chaser && this.playerLane !== lane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
     // Something stands in the way
     const list = this.lanes[lane];
     for (let i = npc.at + 1; i < list.length && i < npc.at + 5; i++) {
       const other = list[i];
       if (other.s - npc.s > 130) break;
       if (!other.stuck && !(other.wreck && other.v < 1)) continue;
-      const left = lane > 0 ? this.prospect(npc, lane - 1, 30) + (lane - 1 === freeLane ? -1 : 0) : -9;
-      const right = lane < 3 ? this.prospect(npc, lane + 1, 30) + (lane + 1 === freeLane ? -1 : 0) : -9;
+      const left = lane > 0 ? this.prospect(npc, lane - 1, 30) : -9;
+      const right = lane < 3 ? this.prospect(npc, lane + 1, 30) : -9;
       return left > right ? lane - 1 : lane + 1;
     }
     if (npc.wantsExit && npc.exitingState === 'NEAR' && lane < 3) return lane + 1;
-    if (lane < 3 && lane + 1 !== freeLane && this.nearsStop(npc)) return lane + 1;
+    if (lane < 3 && this.nearsStop(npc)) return lane + 1;
     return -1;
   }
 

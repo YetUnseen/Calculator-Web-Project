@@ -55,8 +55,6 @@ export interface Settings {
   start: number;
   /** See `TRAFFIC_LEVELS`. */
   traffic: number;
-  /** The lane that other cars leave free, from the left, or -1 for none. */
-  freeLane: number;
   motionBlur: boolean;
   muted: boolean;
   /** How sensitive the steering is, 1 as usual. See `STEERING_RANGE`. */
@@ -109,7 +107,6 @@ function makeDefaultSettings(): Settings {
     road: 'D100',
     start: 0,
     traffic: 1,
-    freeLane: -1,
     motionBlur: true,
     muted: false,
     steering: 1,
@@ -215,7 +212,6 @@ function sanitizeSettings(raw: unknown): Settings {
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
     traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 5),
-    freeLane: clamp(Math.floor(finite(raw.freeLane, -1)), -1, 3),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
     driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
