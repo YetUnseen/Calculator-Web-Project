@@ -5,6 +5,7 @@ import type { Weather } from '../data/weather';
 import { Cockpit } from '../cockpit/Cockpit';
 import type { BeamMode, CarSpecs } from '../sim/types';
 import type { CarGlow } from './TrafficView';
+import { OwnCaster } from './Casters';
 import { addWheels, BodyModel, type Detail, type Lights } from './Fleet';
 import { bodyOf } from './shapes';
 import { modelInfo } from './models';
@@ -65,6 +66,8 @@ export class PlayerCar {
   readonly model: BodyModel;
   readonly wheels: Wheels;
   readonly cabin = new Group();
+  /** Throws its shadow on the road; there is none in the garage. */
+  private readonly caster: OwnCaster | null = null;
   private readonly plates: Group;
   readonly cockpit: Cockpit;
   readonly shape;
@@ -98,6 +101,15 @@ export class PlayerCar {
     this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors, custom);
     this.cabin.add(this.cockpit.group);
     scene.add(...this.model.openWindows());
+    this.model.mesh.castShadow = this.wheels.mesh.castShadow = false;
+    if (!mirrors) return;
+    this.caster = new OwnCaster(archetype, custom);
+    scene.add(this.caster.mesh);
+  }
+
+  /** Readies its shadow for one of the shadow maps, or takes it away again with -1. */
+  cast(map: number) {
+    this.caster?.show(map);
   }
 
   /** Colour of the light below the car, if it has one. */
@@ -132,6 +144,9 @@ export class PlayerCar {
     this.cabin.matrixWorldNeedsUpdate = true;
     this.plates.matrix.copy(body);
     this.plates.matrixWorldNeedsUpdate = true;
+    if (!this.caster) return;
+    this.caster.mesh.matrix.copy(body);
+    this.caster.mesh.matrixWorldNeedsUpdate = true;
   }
 
   /** @param night how dark it is, 0 to 1 */
@@ -185,6 +200,7 @@ export class PlayerCar {
     this.wheels.mesh.geometry.dispose();
     this.cabin.removeFromParent();
     this.plates.removeFromParent();
+    this.caster?.dispose();
     const plates = this.plates.children.map((part) => {
       const { geometry, material } = part as Mesh<PlaneGeometry, MeshStandardMaterial>;
       geometry.dispose();

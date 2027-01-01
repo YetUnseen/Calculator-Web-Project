@@ -156,8 +156,11 @@ export class Wheels {
   end() {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.rim.needsUpdate = true;
-    this.spin.needsUpdate = true;
+    if (!this.count) return;
+    for (const attribute of [this.mesh.instanceMatrix, this.rim, this.spin]) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, this.count * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   }
 }

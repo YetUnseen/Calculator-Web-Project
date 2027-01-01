@@ -7,8 +7,8 @@ import { screenTriangle } from './Sky';
 
 const REAR = { width: 720, height: 176, fov: 17 };
 const SIDE = { width: 256, height: 152, fov: 30 };
-/** Things on this layer, such as raindrops, are left out of mirrors. */
-export const NO_MIRROR_LAYER = 1;
+/** What is on the first of these layers is left out of mirrors, what is on the second shows nowhere else. */
+export const LAYERS = { straight: 1, mirror: 2 } as const;
 
 const target = ({ width, height }: { width: number; height: number }) =>
   new WebGLRenderTarget(width, height, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false });
@@ -34,6 +34,7 @@ export class Mirrors {
   private turn = 0;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly scene: Scene) {
+    this.camera.layers.enable(LAYERS.mirror);
     const quad = new Mesh(screenTriangle(), new ShaderMaterial({
       uniforms: this.overlayUniforms,
       vertexShader: 'varying vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }',
