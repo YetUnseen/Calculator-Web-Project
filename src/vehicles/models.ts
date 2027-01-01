@@ -24,8 +24,8 @@ export interface PlateSpot { y: number; z: number; tilt: number }
 /** Parts that are not always there, by what the kind of their material says above its first five bits. */
 const ONLY = { wing: 1, right: 2, left: 3 } as const;
 interface Info {
-  /** Colour, roughness, metal and kind of every material. */
-  materials: [number, number, number, number][];
+  /** Colour, roughness, metal and kind of every material, and how bright a lamp is beside others if it is not as they are. */
+  materials: [number, number, number, number, number?][];
   plates?: { front?: PlateSpot; rear?: PlateSpot };
   /** How many bytes each version takes. */
   parts: [number, number, number];
@@ -111,15 +111,15 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
     return n;
   };
   const signed = () => { const n = whole(); return n & 1 ? -(n + 1) / 2 : n / 2; };
-  const looks = info.materials.map(([hex, rough, metal, kind]) => {
+  const looks = info.materials.map(([hex, rough, metal, kind, glow = 0]) => {
     color.setHex(hex);
     let k = kind & 31;
     const only = kind >> 5;
     if (k === 25) {
       k = mirrors === 'stock' ? PART.modelled : PART.plain;
-      if (mirrors !== 'stock') { color.setHex(mirrors === 'carbon' ? 0x141517 : 0x050505); return { r: color.r, g: color.g, b: color.b, rough: mirrors === 'carbon' ? 0.28 : 0.1, metal: 0, k, only }; }
+      if (mirrors !== 'stock') { color.setHex(mirrors === 'carbon' ? 0x141517 : 0x050505); return { r: color.r, g: color.g, b: color.b, rough: mirrors === 'carbon' ? 0.28 : 0.1, metal: 0, glow, k, only }; }
     }
-    return { r: color.r, g: color.g, b: color.b, rough, metal, k, only };
+    return { r: color.r, g: color.g, b: color.b, rough, metal, glow, k, only };
   });
   const points = whole(), triangles = whole(), base = b.vertexCount, facing = info.facing ?? 127;
   const last = [0, 0, 0, 0, 0, 0], only = new Uint8Array(points);
@@ -127,7 +127,7 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
     const from = at;
     last.fill(0);
     for (let i = 0; i < points; i++) {
-      const { r, g, b: blue, rough, metal, k, only: when } = looks[whole()];
+      const { r, g, b: blue, rough, metal, glow, k, only: when } = looks[whole()];
       only[i] = when;
       for (let c = 0; c < 6; c++) last[c] += signed();
       const u = last[3] / facing, v = last[4] / facing, w = 1 - Math.abs(u) - Math.abs(v);
@@ -138,7 +138,7 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
       // Paint takes its colour from the car, and only keeps how much light reaches it
       if (k >= PART.modelled) b.colors.push(open_, open_, open_);
       else { const dim = 0.35 + 0.65 * open_; b.colors.push(r * dim, g * dim, blue * dim); }
-      b.surfaces.push(rough, metal, 0, k === PART.left && side > 0 ? PART.right : k);
+      b.surfaces.push(rough, metal, glow, k === PART.left && side > 0 ? PART.right : k);
     }
     if (side > 0) at = from;
   }

@@ -4,7 +4,7 @@
 //   node tools/cars.mjs [name...]    packs these, or every car in tools/blender/build
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
-import { FAR, KIND, LIGHT, simpleVersion } from './versions.mjs';
+import { DISTANT, FAR, KIND, LIGHT, simpleVersion } from './versions.mjs';
 
 await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
 /** In how many steps the way a surface faces is written. Reflections in paint and glass show every bend: 127 would crumple them. */
@@ -74,8 +74,7 @@ for (const file of readdirSync(from).filter((name) => name.endsWith('.mesh') && 
   let next = 4 + headSize;
   const take = (Type, count) => { const size = count * Type.BYTES_PER_ELEMENT, a = new Type(raw.buffer.slice(raw.byteOffset + next, raw.byteOffset + next + size)); next += size; return a; };
   const mesh = { points, p: take(Float32Array, points * 3), n: take(Float32Array, points * 3), f: take(Uint32Array, triangles * 3), m: take(Uint8Array, points), ao: take(Uint8Array, points) };
-  // Lamps as one sees them from far away: no longer what is inside them
-  materials.push(['lamp', 0x9aa2aa, 0.12, 0.2, 2]);
+  materials.push(...DISTANT);
   const versions = [fullVersion(mesh, materials), simpleVersion(mesh, materials, LIGHT), simpleVersion(mesh, materials, FAR)].map(pack);
   const head = Buffer.from(JSON.stringify({ ...rest, facing: FACING, parts: versions.map(({ bytes }) => bytes.length), materials: materials.map(([, ...r]) => r) }));
   const size = Buffer.alloc(4);

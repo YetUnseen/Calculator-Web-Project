@@ -5,20 +5,22 @@ import { MOST, simplify } from './simplify.mjs';
 /** What of a kind says what a material is. Above these bits it says when the part is there: see `ONLY` in tools/blender/finish.py. */
 export const KIND = 31;
 const RED = 1, LAMP = 2, LENS = 10, PAINT = 22, GLASS = 23, COVER = 24, CAP = 25;
+/** Lamps as one sees them from far away, no longer what is inside them. The last number: how brightly, compared with a small lamp. */
+export const DISTANT = [['lamp', 0x3c4248, 0.12, 0.3, LAMP, 0.08], ['tail', 0x7c090c, 0.12, 0, RED, 0.35]];
 /**
  * Triangles for one half of a car, and how many metres its surface may be off: never more than `most`, and it gets simpler still while
  * nothing is off by more than `enough`. Lines between materials count like a strip `line` metres wide; a surface turned by a radian
  * as if it were off by `bend`, one that is darker than it should be by `shade`, and `even` says how much smoother than the original
  * it may look. Loose parts of which one sees less than `part` square metres are left out, as are, with `solid`, those that nowhere
  * show so much of themselves further than `rim` steps from their outline. Smaller patches of a material than `patch` square metres,
- * and with `strip` those narrower than that, become what is beside them.
+ * and with `strip` those narrower than that, become what is beside them. `small` says how much more small parts count than their size.
  */
-export const LIGHT = { triangles: 5200, most: 0.03, enough: 0.0004, line: 0.5, bend: 0.035, shade: 0.02, even: 0.02, part: 0.0004, solid: 0, rim: 0, patch: 0.00004, strip: 0, distant: false };
-export const FAR = { triangles: 600, most: 0.12, enough: 0.002, line: 0.6, bend: 0.05, shade: 0.03, even: 0.5, part: 0.01, solid: 0.004, rim: 2, patch: 0.004, strip: 0.03, distant: true };
+export const LIGHT = { triangles: 5200, most: 0.03, enough: 0.0004, line: 0.5, bend: 0.035, shade: 0.02, even: 0.02, part: 0.0004, solid: 0, rim: 0, patch: 0.00004, strip: 0, small: 0.5, distant: false };
+export const FAR = { triangles: 600, most: 0.12, enough: 0.002, line: 0.6, bend: 0.05, shade: 0.03, even: 0.5, part: 0.015, solid: 0.007, rim: 2, patch: 0.004, strip: 0.03, small: 1, distant: true };
 /** Shut lines: how wide they are at least and at most, how far they lie above the simpler surface, and how closely they follow it. */
 const GAP = { least: 0.0035, most: 0.006, lift: 0.0015, error: 0.0012, step: 0.012 };
 /** More holes than this make a honeycomb, which only the full version has. */
-const HOLES = 12;
+const HOLES = 8;
 /** How finely one looks at the car to see what shows, in metres. */
 const STEP = 0.005;
 
@@ -58,11 +60,37 @@ function pieces(link, joined = () => true) {
   return { id, count };
 }
 
-/** Which pieces have so many holes that they are honeycombs. */
-function lattices(T, link, { id, count }) {
-  const corners = Array.from({ length: count }, () => new Set()), sum = new Int32Array(count);
-  for (let c = 0; c < T.length; c++) { const i = id[(c / 3) | 0]; corners[i].add(T[c]); if (link[c] < 0 || link[c] > c) sum[i]--; if (c % 3 === 0) sum[i]++; }
-  return corners.map((set, i) => set.size + sum[i] < 1 - HOLES);
+/** Where more than two triangles share a side, surfaces only touch each other. They come apart there: else nothing could move. */
+function apart(P, T) {
+  const key = (c) => { const a = T[c], b = T[after(c)]; return a < b ? a * 1e7 + b : b * 1e7 + a; }, sides = new Map(), around = new Map();
+  T.forEach((_, c) => sides.set(key(c), (sides.get(key(c)) ?? 0) + 1));
+  T.forEach((p, c) => { if (sides.get(key(c)) > 2) { around.set(p, []); around.set(T[after(c)], []); } });
+  T.forEach((p, c) => around.get(p)?.push(c));
+  const out = [...T];
+  for (const [p, list] of around) {
+    // Triangles around the point hang together where just two share a side
+    const fan = list.map((_, i) => i), find = (i) => { while (fan[i] !== i) i = fan[i]; return i; }, open = new Map();
+    list.forEach((c, i) => {
+      for (const k of [key(c), key(after(after(c)))]) { if (sides.get(k) !== 2) continue; if (open.has(k)) fan[find(i)] = find(open.get(k)); else open.set(k, i); }
+    });
+    const copy = new Map([[find(0), p]]);
+    list.forEach((c, i) => { const r = find(i); if (!copy.has(r)) { copy.set(r, P.length / 3); P.push(P[p * 3], P[p * 3 + 1], P[p * 3 + 2]); } out[c] = copy.get(r); });
+  }
+  return out;
+}
+
+/** Which pieces are honeycombs: thin walls around many holes. */
+function lattices(P, T, link, area, { id, count }) {
+  const corners = Array.from({ length: count }, () => new Set()), sum = new Int32Array(count), border = new Float64Array(count), much = new Float64Array(count);
+  for (let c = 0; c < T.length; c++) {
+    const t = (c / 3) | 0, i = id[t];
+    corners[i].add(T[c]);
+    const alone = link[c] < 0 || id[(link[c] / 3) | 0] !== i;
+    if (alone || link[c] > c) sum[i]--;
+    if (alone) border[i] += Math.hypot(...sub(corner(P, T, c), corner(P, T, after(c))));
+    if (c % 3 === 0) { sum[i]++; much[i] += area[t]; }
+  }
+  return corners.map((set, i) => set.size + sum[i] < 1 - HOLES && much[i] < 0.005 * border[i]);
 }
 
 /**
@@ -233,10 +261,15 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
   }
   // `T` the corners of the triangles, `G` their materials, `from` where each began in the model
   let T = [], G = [], from = [], link, area;
+  const taken = new Map();
   for (let i = 0; i < f.length; i += 3) {
     const [a, b, c] = [one[f[i]], one[f[i + 1]], one[f[i + 2]]];
     // Clear covers are not drawn at all in traffic. From far away they stand for the lamp behind them
     if (a === b || b === c || a === c || (kind(m[f[i]]) === COVER && !rules.distant)) continue;
+    // What is different on the left side lies in the same place as what is there on the right. Simply painted will do for both
+    const three = [a, b, c].sort((x, y) => x - y).join(), twin = taken.get(three);
+    if (twin !== undefined) { if (kind(m[f[i]]) === PAINT) G[twin] = m.find((g) => kind(g) === PAINT && !only(g)); continue; }
+    taken.set(three, G.length);
     T.push(a, b, c); G.push(m[f[i]]); from.push(i);
   }
   const look = () => { link = links(T, P.length / 3); area = Float64Array.from(G, (_, t) => Math.hypot(...upright(P, T, t)) / 2); };
@@ -255,6 +288,11 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
     }
     return { id, list };
   };
+
+  // Honeycombs are only in the full version
+  let part = pieces(link, (t, o) => G[t] === G[o]);
+  const comb = lattices(P, T, link, area, part);
+  keep(G.map((_, t) => !comb[part.id[t]]));
 
   // What is beside a shut line closes up, and later the line is drawn on top of it. Beside a lamp the lamp grows, so that no paint
   // shows between the two
@@ -276,8 +314,13 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
       const what = k === COVER || k === LAMP ? 'lamp' : k === CAP || k === PAINT ? 'paint' : k === GLASS ? 'glass' : k === RED || k === LENS ? 'red' : k ? `kind${k}`
         : bright < 0.24 ? 'dark' : red > 1.6 * Math.max(green, blue) ? 'red' : metal || bright < 0.35 ? 'grey' : [red, green, blue].map((x) => Math.round(x * 2)).join('');
       return `${what}/${only(g)}`;
-    }), much = new Float64Array(materials.length), rank = (g) => much[g] + (kind(g) === RED || name(g) === 'lamp' ? 1e6 : 0);
+    }), much = new Float64Array(materials.length), rank = (g) => much[g] + (DISTANT.some(([k]) => k === name(g)) ? 1e6 : 0);
     G.forEach((g, t) => { much[g] += area[t]; });
+    // A cover at the back stands for a red lamp
+    let end = 0;
+    for (let i = 2; i < P.length; i += 3) end = Math.max(end, P[i]);
+    const tail = materials.findIndex((_, g) => name(g) === 'tail');
+    G = G.map((g, t) => (kind(g) === COVER && middle(P, T, t)[2] > end / 2 ? tail : g));
     const stands = classes.map((c) => classes.map((_, g) => g).filter((g) => classes[g] === c).sort((a, b) => rank(b) - rank(a))[0]);
     G = G.map((g) => stands[g]);
   } else {
@@ -286,26 +329,50 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
     G = G.map((g) => (deep[g] >= 0 ? deep[g] : g));
   }
 
-  // Honeycombs, parts too small to see, and what other parts hide
-  let part = pieces(link);
-  const comb = lattices(T, link, part);
-  keep(G.map((_, t) => !comb[part.id[t]]));
+  // Parts too small to see, what other parts hide, and paint underneath, which often ends in teeth
+  const lit = (g) => kind(g) > 0 && kind(g) < PAINT;
+  part = pieces(link);
+  const { seen, solid } = visible(P, T, area, link, part, rules.rim), floor = G.find((g) => name(g) === 'under');
+  if (floor !== undefined) G = G.map((g, t) => (kind(g) === PAINT && seen[t] < 0.02 && unit(upright(P, T, t))[1] < -0.8 ? floor : g));
   // Patches that are too small or narrow
   for (let round = 0; round < 3; round++) {
-    const { id, list } = patches(), into = list.map((r) => (r.area < rules.patch || 2 * r.area < rules.strip * r.border ? most(r.beside, () => 1) : undefined));
-    list.forEach((r, i) => { if (into[i] !== undefined) into[i] = most(r.beside, (o) => 1.05 - contrast[G[id.indexOf(i)]][o]); });
-    G = G.map((g, t) => into[id[t]] ?? g);
+    const { id, list } = patches();
+    G = G.map((g, t) => {
+      const r = list[id[t]], less = lit(g) ? 0.3 : 1;
+      if (r.area > rules.patch * less && 2 * r.area > rules.strip * less * r.border) return g;
+      return (r.into ??= most(r.beside, (o) => (lit(o) ? 2 : 1) * (1.05 - contrast[g][o]))) ?? g;
+    });
   }
-  part = pieces(link);
-  const { seen, solid } = visible(P, T, area, link, part, rules.rim), { id: spot, list: spots } = patches(), shown = new Float64Array(part.count), shows = new Float64Array(spots.length);
-  G.forEach((_, t) => { shown[part.id[t]] += seen[t] * area[t]; shows[spot[t]] += seen[t] * area[t]; });
-  const on = G.map((_, t) => shown[part.id[t]] > rules.part && solid[part.id[t]] >= rules.solid && (shows[spot[t]] > 0.01 * spots[spot[t]].area || spots[spot[t]].area > 0.5));
-  const open = seen.filter((_, t) => on[t]);
+  const { id: spot, list: spots } = patches(), shown = new Float64Array(part.count), shows = new Float64Array(spots.length);
+  const lamp = new Uint8Array(part.count);
+  G.forEach((g, t) => { shown[part.id[t]] += seen[t] * area[t]; shows[spot[t]] += seen[t] * area[t]; if (lit(g)) lamp[part.id[t]] = 1; });
+  const enough = shown.map((s, i) => (s > rules.part * (lamp[i] ? 0.2 : 1) && solid[i] >= rules.solid * (lamp[i] ? 0.15 : 1) ? 1 : 0));
+  const on = G.map((_, t) => enough[part.id[t]] && (shows[spot[t]] > 0.01 * spots[spot[t]].area || spots[spot[t]].area > 0.5));
+  let open = Array.from(seen.filter((_, t) => on[t]));
   keep(on);
+  T = apart(P, T);
+  look();
 
   // At a crease a surface ends as it does at another material, so each smooth patch becomes a material of its own beside others
   const way = (c) => { const i = f[from[(c / 3) | 0] + c % 3] * 3; return [n[i], n[i + 1], n[i + 2]]; };
-  const smooth = pieces(link, (t, o, c) => G[t] === G[o] && (rules.distant || (dot(way(c), way(after(link[c]))) > 0.7 && dot(way(after(c)), way(link[c])) > 0.7)));
+  const plain = (t, o, c) => G[t] === G[o] && dot(way(c), way(after(link[c]))) > 0.7 && dot(way(after(c)), way(link[c])) > 0.7;
+  let inner = new Uint8Array(G.length);
+  if (rules.distant) {
+    // From far away creases do not count, except at narrow walls that only lead inwards: the edges of wheel arches. Small ones go
+    const wall = pieces(link, plain), sums = Array.from({ length: wall.count }, () => [0, 0, 0]);
+    for (let c = 0; c < T.length; c++) {
+      const s = sums[wall.id[(c / 3) | 0]];
+      if (c % 3 === 0) s[0] += area[(c / 3) | 0];
+      if (link[c] >= 0 && wall.id[(link[c] / 3) | 0] === wall.id[(c / 3) | 0]) continue;
+      const long = Math.hypot(...sub(corner(P, T, c), corner(P, T, after(c))));
+      s[1] += long; if (link[c] < 0) s[2] += long;
+    }
+    const narrow = sums.map(([a, border, loose]) => 2 * a < 0.08 * border && loose > 0.35 * border && loose < 0.85 * border), stays = G.map((_, t) => !narrow[wall.id[t]] || sums[wall.id[t]][0] > 0.02);
+    inner = Uint8Array.from(wall.id, (i) => (narrow[i] ? 1 : 0)).filter((_, t) => stays[t]);
+    open = open.filter((_, t) => stays[t]);
+    keep(stays);
+  }
+  const smooth = pieces(link, rules.distant ? (t, o) => G[t] === G[o] && inner[t] === inner[o] : plain);
   const next = Array.from({ length: smooth.count }, () => new Set()), shade = new Int32Array(smooth.count).fill(-1), groups = new Map(), of = [];
   for (let c = 0; c < T.length; c++) if (link[c] >= 0) { const a = smooth.id[(c / 3) | 0], b = smooth.id[(link[c] / 3) | 0]; if (a !== b) next[a].add(b); }
   const what = new Int32Array(smooth.count);
@@ -320,10 +387,10 @@ export function simpleVersion({ p, n, f, m, ao, points }, materials, rules) {
 
   // How much each triangle counts: what one sees more, and small parts more than their size
   part = pieces(link);
-  const whole = new Float64Array(part.count), matte = materials.map(([, , rough, metal, k]) => !(k & KIND) && rough > 0.3 && metal < 0.5), dark = materials.map((_, g) => matte[g] && Math.max(...rgb[g]) < 0.1);
+  const whole = new Float64Array(part.count), matte = materials.map(([, , rough, metal, k]) => !(k & KIND) && rough > 0.3 && metal < 0.5), dark = materials.map((_, g) => matte[g] && Math.max(...rgb[g]) < 0.1), pit = materials.map((_, g) => ['hole', 'under', 'gap', 'mesh'].includes(name(g)));
   G.forEach((_, t) => { whole[part.id[t]] += area[t]; });
-  const W = Float64Array.from(G, (g, t) => (0.02 + 0.98 * open[t]) * (dark[g] ? 0.15 : 1) * Math.min(4, Math.max(1, Math.sqrt(0.3 / whole[part.id[t]]))));
-  const scale = (g) => { const bend = rules.bend * (matte[g] ? 0.15 : 1); return [bend, bend, bend, rules.shade * (dark[g] ? 0.1 : 1)]; };
+  const W = Float64Array.from(G, (g, t) => (0.02 + 0.98 * open[t]) * (pit[m[f[from[t]]]] ? 0.15 : dark[g] ? 0.6 : 1) * Math.min(lit(g) ? 20 : 6, Math.max(1, (0.3 / whole[part.id[t]]) ** rules.small)));
+  const scale = (g) => { const bend = rules.bend * (kind(g) >= PAINT ? 2 : matte[g] || (rules.distant && kind(g)) ? 0.15 : 1); return [bend, bend, bend, rules.shade * (dark[g] ? 0.1 : 1)]; };
   const A = new Float64Array(T.length * 4);
   for (let c = 0; c < T.length; c++) { const i = f[from[(c / 3) | 0] + c % 3], s = scale(G[(c / 3) | 0]); for (let k = 0; k < 3; k++) A[c * 4 + k] = n[i * 3 + k] * s[k]; A[c * 4 + 3] = ao[i] / 255 * s[3]; }
   // Lines count by how different the materials are and how much one sees of them, and more in narrow strips
