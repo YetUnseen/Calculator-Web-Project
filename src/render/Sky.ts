@@ -3,8 +3,7 @@ import {
   RedFormat, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type Texture, type WebGLRenderer
 } from 'three';
-import type { Look } from '../world/looks';
-import { sunDirection } from '../world/looks';
+import { LOOKS, sunDirection, type Look } from '../world/looks';
 import { drawQuad, quadMaterial } from './bake';
 import { SKY_GLSL } from './glsl';
 import { isLite, readAmbient } from './lite';
@@ -213,6 +212,9 @@ export class Sky {
   private strip = 0;
   private changing = false;
   private shadeStrength = 0;
+  private look: Look = LOOKS[0];
+  /** Which part of the endless clouds is seen. It stays the same while the day goes by. */
+  private seed = 0;
 
   /** @param strips over how many frames each new picture of the clouds is spread */
   constructor(private readonly renderer: WebGLRenderer, cloudWidth: number, cloudSteps: number, private readonly strips = 100) {
@@ -275,6 +277,19 @@ export class Sky {
 
   /** Changes to another look, redrawing the clouds and the light from the sky. */
   setLook(look: Look, instantly: boolean) {
+    this.tint(look);
+    this.seed = look.sunTurn * 0.013 + 0.2;
+    this.begin();
+    drawQuad(this.renderer, this.cloudMaterial, this.pictures[2].target);
+    this.turnOver();
+    this.changing = !instantly;
+    if (instantly) this.uniforms.uCloudMix.value = 1;
+    this.follow();
+    this.renewEnvironment();
+  }
+
+  /** Changes the look a little, as the day goes by. The clouds follow with their next picture, the light from the sky with `renewEnvironment`. */
+  tint(look: Look) {
     const [x, y, z] = sunDirection(look);
     shared.uSunDir.value.set(x, y, z);
     shared.uZenith.value.setRGB(...look.zenith);
@@ -287,27 +302,19 @@ export class Sky {
     this.uniforms.uDiscColor.value.setRGB(...look.sunColor).multiplyScalar(look.sunPower > 1 ? 60 : 5);
     this.uniforms.uGround.value.setRGB(...look.ground);
 
-    const { uCover, uLight, uShade } = this.cloudMaterial.uniforms;
-    uCover.value = [look.cloudCover, look.cloudDensity, look.sunTurn * 0.013 + 0.2, this.time * 0.0009];
-    uLight.value.setRGB(...look.cloudLight);
-    uShade.value.setRGB(...look.cloudShade);
     // Under a weak sun there are no shadows to speak of
-    this.shadeStrength = look.sunPower > 2 ? 0.72 : 0;
-    this.begin();
-    drawQuad(this.renderer, this.cloudMaterial, this.pictures[2].target);
-    this.turnOver();
-    this.changing = !instantly;
-    if (instantly) this.uniforms.uCloudMix.value = 1;
-    this.follow();
-    this.renewEnvironment();
+    this.shadeStrength = 0.72 * Math.max(0, Math.min(1, (look.sunPower - 1.4) / 2));
+    this.look = look;
   }
 
   /** Settles what the next picture shows, and what shadows go with it. */
   private begin() {
-    const { uFrom, uCover, uJitter } = this.cloudMaterial.uniforms;
+    const { uFrom, uCover, uJitter, uLight, uShade } = this.cloudMaterial.uniforms, { look } = this;
+    uCover.value = [look.cloudCover, look.cloudDensity, this.seed, this.time * 0.0009];
+    uLight.value.setRGB(...look.cloudLight);
+    uShade.value.setRGB(...look.cloudShade);
     this.pictures[2].from.copy(this.place);
     uFrom.value.copy(this.place);
-    uCover.value[3] = this.time * 0.0009;
     uJitter.value = (uJitter.value + 0.618) % 1;
     this.strip = 0;
     this.shadeMaterial.uniforms.uCover.value = uCover.value;
@@ -345,7 +352,7 @@ export class Sky {
     this.strip++;
   }
 
-  private renewEnvironment() {
+  renewEnvironment() {
     const { uForEnvironment, uCloudMix, uCityGlow } = this.uniforms;
     const mix = uCloudMix.value;
     const glow = uCityGlow.value;

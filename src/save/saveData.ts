@@ -43,6 +43,8 @@ export interface Settings {
   /** Whether the display shows how fast the game is drawn. */
   frameRate: boolean;
   weather: number;
+  /** Whether the day goes by and the weather changes while one drives. */
+  weatherChanges: boolean;
   quality: QualityMode;
   road: RoadChoice;
   /** Which place on the D-100 a drive starts from. */
@@ -95,6 +97,7 @@ function makeDefaultSettings(): Settings {
     minimap: true,
     frameRate: false,
     weather: 0,
+    weatherChanges: true,
     quality: 'AUTO',
     road: 'D100',
     start: 0,
@@ -191,6 +194,8 @@ function sanitizeSettings(raw: unknown): Settings {
     minimap: bool(raw.minimap, def.minimap),
     frameRate: bool(raw.frameRate, def.frameRate),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
+    // Before there was this choice, whoever had picked a weather wanted that one
+    weatherChanges: bool(raw.weatherChanges, finite(raw.weather, 0) === 0),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),

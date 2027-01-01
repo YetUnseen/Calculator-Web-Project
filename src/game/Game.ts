@@ -1,7 +1,7 @@
 import { GameAudio, type AudioScene } from '../audio/audio';
 import { GameLoop } from '../core/loop';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
-import { WEATHER_PRESETS } from '../data/weather';
+import { CHANGE_SECONDS, WEATHER_PRESETS, WeatherCycle } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
 import { DRIVE_MODES, DRIVE_MODE_TUNING, type DriveMode } from '../data/driveModes';
 import { Keyboard } from '../input/Keyboard';
@@ -42,6 +42,8 @@ import { formatMoney, formatSpeed } from '../ui/format';
 import { Feedback } from './Feedback';
 
 const AUTOSAVE_SECONDS = 5;
+/** How long the weather of a room takes to change, and how soon the first change comes once a player asks for changing weather. */
+const ROOM_WEATHER_SECONDS = 20, FIRST_CHANGE_SECONDS = 20;
 /** After a crash the road stays alive this long, then everything rests until the player chooses. */
 const CRASH_SCENE_SECONDS = 6;
 /** The crash plays out before its screen covers it. */
@@ -124,6 +126,7 @@ export class Game {
   private padThrottle = 0;
   private padBrake = 0;
   private readonly holds = new Map<string, number>();
+  private readonly cycle = new WeatherCycle();
   private readonly live = new LiveTraffic(() => {
     this.followLive();
     this.syncSettings();
@@ -201,6 +204,7 @@ export class Game {
     this.drive.trafficLevel = economy.settings.traffic;
     this.drive.traffic.freeLane = economy.settings.freeLane;
     this.applyWeather(economy.settings.weather);
+    this.cycle.start(economy.settings.weather);
     view.setDrive(this.drive);
     this.dashboard = new Dashboard(this.drive, economy);
     this.minimap = new Minimap(view.world);
@@ -420,6 +424,7 @@ export class Game {
     this.drive.step(dt);
     this.session?.after(dt);
     this.stepMs += performance.now() - began;
+    if (this.state === 'driving') this.letDayGoBy(dt);
     if (this.state !== 'crashed') return;
     this.crashedFor += dt;
     if (this.crashedFor >= CRASH_SCREEN_DELAY) this.crashMenu.open();
@@ -627,7 +632,7 @@ export class Game {
     if (message.k === 'in') this.toasts.message(`${message.driver.name} joined`, 1.8);
     if (message.k === 'room') {
       this.followRoom(session.room.road !== road);
-      if (session.room.weather !== weather) this.changed(this.drive.weather.name);
+      if (session.room.weather !== weather) this.changed(WEATHER_PRESETS[session.room.weather].name);
     }
     if (this.state === 'rooms' && message.k !== 's' && message.k !== 'n') rooms.refreshSession();
   }
@@ -655,7 +660,8 @@ export class Game {
     drive.assist.allowed = room.assist;
     if (!room.assist && drive.assist.mode !== 'off') drive.assist.turnOff();
     economy.asMade = !room.tuned;
-    this.applyWeather(room.weather);
+    if (anew) this.applyWeather(room.weather);
+    else this.view.changeWeather(room.weather, ROOM_WEATHER_SECONDS);
     if (room.gearbox === 'MANUAL' || (room.gearbox === 'SHIFT' && economy.getTransmission() === 'AUTO')) drive.setTransmission(room.gearbox === 'MANUAL' ? 'MANUAL' : 'SEMI');
     if (room.inside && economy.settings.camera !== CAMERA_INTERIOR) economy.changeSetting('camera', CAMERA_INTERIOR);
     const { lent } = economy;
@@ -702,6 +708,7 @@ export class Game {
       this.before = null;
     }
     this.applyWeather(economy.settings.weather);
+    this.cycle.start(economy.settings.weather);
     this.chooseRoad();
     drive.player.crashed = false;
     this.changeCar();
@@ -1067,7 +1074,7 @@ export class Game {
         this.setDriveMode(DRIVE_MODES[(DRIVE_MODES.indexOf(this.drive.player.driveMode) + 1) % DRIVE_MODES.length]);
         return true;
       case 'weather':
-        this.setWeather((settings.weather + 1) % WEATHER_PRESETS.length);
+        this.setWeather(!settings.weatherChanges && settings.weather === WEATHER_PRESETS.length - 1 ? -1 : (settings.weather + 1) % WEATHER_PRESETS.length);
         return true;
       case 'gauges':
       case 'mirror':
@@ -1232,8 +1239,24 @@ export class Game {
     this.drive.setWeather(this.view.weather);
   }
 
+  /** The weather that comes by itself, if the player wants that. */
+  private letDayGoBy(dt: number) {
+    if (this.session || !this.economy.settings.weatherChanges) return;
+    const next = this.cycle.step(dt);
+    if (next === null) return;
+    this.economy.changeSetting('weather', next);
+    this.view.changeWeather(next, CHANGE_SECONDS);
+  }
+
+  /** @param index of the weather, or -1 to let it change by itself */
   private setWeather(index: number) {
     if (this.roomDecides()) return;
+    this.economy.changeSetting('weatherChanges', index < 0);
+    if (index < 0) {
+      this.cycle.start(this.economy.settings.weather, FIRST_CHANGE_SECONDS);
+      this.changed('The weather changes by itself');
+      return;
+    }
     this.economy.changeSetting('weather', index);
     this.applyWeather(index);
     this.changed(this.drive.weather.name);
@@ -1317,7 +1340,7 @@ export class Game {
       camera: settings.camera,
       transmission,
       driveMode: drive.player.driveMode,
-      weather: this.conditions.weather,
+      weather: !this.session && settings.weatherChanges ? -1 : this.conditions.weather,
       traffic: this.conditions.traffic,
       live: this.conditions.traffic === LIVE ? this.live.now.text : null,
       freeLane: this.conditions.freeLane,

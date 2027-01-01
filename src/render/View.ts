@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { MapView } from '../cockpit/screens';
 import { smoothstep } from '../core/math';
-import { WEATHER_PRESETS, type Weather } from '../data/weather';
+import { falling, mixWeather, WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { Drive } from '../sim/Drive';
 import { RoadFeatures } from '../sim/roadFeatures';
 import { CityRouteController } from '../sim/route';
@@ -69,6 +69,8 @@ export class View {
   others: ReadonlyMap<number, Other> | null = null;
   private otherCars: OtherCars;
   private weatherIndex = 0;
+  /** The weather on its way to another one. */
+  private change: { from: number; to: number; t: number; seconds: number; renewed: number } | null = null;
   private snap = true;
   private width = 0;
   private height = 0;
@@ -317,6 +319,7 @@ export class View {
   }
 
   setWeather(index: number) {
+    this.change = null;
     this.weatherIndex = index;
     this.weather = WEATHER_PRESETS[index];
     this.world.setWeather(index, this.weather);
@@ -324,6 +327,37 @@ export class View {
     this.mirrors.setExposure(this.world.look.exposure);
     this.rain.set(this.weather.precip);
     this.car?.setWeather(this.weather);
+  }
+
+  /** Goes over to another weather bit by bit, within so many seconds. */
+  changeWeather(index: number, seconds: number) {
+    if (index === this.weatherIndex) return;
+    // What was still on its way has to arrive first
+    if (this.change) this.setWeather(this.weatherIndex);
+    this.change = { from: this.weatherIndex, to: index, t: 0, seconds, renewed: 0 };
+    this.weatherIndex = index;
+  }
+
+  private goOverToWeather(dt: number) {
+    const { change, drive } = this;
+    if (!change || dt <= 0) return;
+    change.t = Math.min(1, change.t + dt / change.seconds);
+    change.renewed += dt;
+    const { from, to } = change, a = WEATHER_PRESETS[from], b = WEATHER_PRESETS[to], t = smoothstep(0, 1, change.t), last = change.t >= 1;
+    const renew = last || change.renewed > (this.quality.tier.lite ? 5 : 2.5);
+    if (renew) change.renewed = 0;
+    this.world.blendWeather(from, to, t, renew);
+    this.post.setLook(this.world.look);
+    this.mirrors.setExposure(this.world.look.exposure);
+    const before = this.weather, now = this.weather = last ? b : mixWeather(a, b, t);
+    if (now.precip !== before.precip) {
+      this.rain.set(now.precip);
+      this.car?.setWeather(now);
+    }
+    this.rain.setAmount(falling(a, b, t));
+    if (now.isNight !== before.isNight) drive.setWeather(now);
+    else drive.weather = now;
+    if (last) this.change = null;
   }
 
   /** The camera jumps to its place on the next frame instead of gliding there. */
@@ -467,6 +501,7 @@ export class View {
   draw(dt: number, alpha: number, dashboard: Dashboard, { cameraMode, seat, motionBlur }: DrawOptions) {
     const { drive, world, car, traffic, renderer, fleet, glow, camera } = this;
     if (this.lost || !car || !traffic || !this.width) return;
+    this.goOverToWeather(dt);
     const { player, weather } = drive;
     player.updateView(alpha);
     const { view } = player;

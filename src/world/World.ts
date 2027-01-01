@@ -1,12 +1,13 @@
 import { Group, Matrix4, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { Sun } from '../render/SunShadows';
-import type { Weather } from '../data/weather';
+import { lerp } from '../core/math';
+import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
 import type { D100Map, Way } from '../sim/d100';
 import type { CityRouteController } from '../sim/route';
-import { LOOKS, type Look } from './looks';
+import { LOOKS, mixLooks, type Look } from './looks';
 import { CityBlock, type CityMaterials } from './City';
 import { facadeMaterial } from './facade';
 import { Forest } from './Forest';
@@ -96,18 +97,36 @@ export class World {
   }
 
   setWeather(index: number, weather: Weather, instantly = false) {
-    const look = this.look = LOOKS[index];
-    this.sky.setLook(look, instantly);
+    this.look = LOOKS[index];
+    this.sky.setLook(this.look, instantly);
     this.scene.environment = this.sky.environment;
+    this.light(weather.isNight ? 1 : 0, weather.wetRoad ? 1 : 0, weather.snowy ? 1 : 0, weather.precip === 'rain' ? 1 : 0);
+  }
+
+  /** Lets one weather go over into another, `t` from 0 to 1. The light from the sky takes some work, so it is renewed now and then. */
+  blendWeather(from: number, to: number, t: number, renew: boolean) {
+    const a = WEATHER_PRESETS[from], b = WEATHER_PRESETS[to];
+    const share = (is: (weather: Weather) => boolean) => lerp(is(a) ? 1 : 0, is(b) ? 1 : 0, t);
+    this.look = mixLooks(LOOKS[from], LOOKS[to], t, a.isNight, b.isNight);
+    this.sky.tint(this.look);
+    if (renew) {
+      this.sky.renewEnvironment();
+      this.scene.environment = this.sky.environment;
+    }
+    this.light(share((weather) => weather.isNight), share((weather) => weather.wetRoad), share((weather) => weather.snowy), share((weather) => weather.precip === 'rain'));
+  }
+
+  private light(night: number, wet: number, snow: number, rain: number) {
+    const { look } = this;
     this.scene.environmentIntensity = look.ambient;
     this.sun.position.copy(shared.uSunDir.value).multiplyScalar(100);
     this.sun.color.setRGB(...look.sunColor);
     this.sun.intensity = look.sunPower;
     shared.uSunlight.value.set(...look.sunColor).multiplyScalar(look.sunPower / Math.PI);
-    shared.uNight.value = weather.isNight ? 1 : 0;
-    shared.uWet.value = weather.wetRoad ? 1 : 0;
-    shared.uSnow.value = weather.snowy ? 1 : 0;
-    shared.uWind.value = weather.precip === 'rain' ? 1.8 : 1;
+    shared.uNight.value = night;
+    shared.uWet.value = wet;
+    shared.uSnow.value = snow;
+    shared.uWind.value = 1 + rain * 0.8;
     this.scene.updateMatrixWorld();
   }
 

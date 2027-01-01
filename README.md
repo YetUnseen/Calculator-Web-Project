@@ -12,6 +12,10 @@ highway with exits into cities. An exit just after Güzelyalı leads from the D-
 (O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
 a lane that the traffic leaves free.
 
+The weather changes by itself unless one is picked: a day goes by with afternoon, sunset, night and sunrise, now and then rain, and
+seldom snow (`WeatherCycle` in `src/data/weather.ts`). One goes over into the other within 45 seconds: light, clouds, wetness, grip and
+pay (`View.changeWeather`, `mixLooks`). A save with a weather other than the first one keeps it.
+
 The garage has a list of goals (`src/data/goals.ts`): distance, clean and close passes, driving without a scratch, crossing the
 Bosphorus, toll gates and more, each in steps that pay at once. Progress is kept in the save; older saves start with the distance they
 already have.
