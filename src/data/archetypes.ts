@@ -1,7 +1,7 @@
 export type ArchetypeId =
   | 'corolla' | 'super_saloon' | 'stern_coupe' | 'sport_saloon' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
-  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police'
+  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'red_bus' | 'west_bus' | 'long_bus' | 'double_bus' | 'west_double_bus' | 'police'
   | 'sahin' | 'supra';
 
 /** Size on the road, in metres, and the speeds traffic of this kind drives at. */
@@ -355,13 +355,73 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     minSpeedKmh: 72,
     maxSpeedKmh: 94
   },
-  /** Only a different body for a `bus`, so it has the same size. */
+  // The buses of the city; `buses.ts` says where each of them runs
   city_bus: {
     id: 'city_bus',
     label: 'City Bus',
     length: 11.40,
     width: 2.45,
     height: 3.30,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  red_bus: {
+    id: 'red_bus',
+    label: 'Electric City Bus',
+    length: 12.00,
+    width: 2.50,
+    height: 3.25,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  west_bus: {
+    id: 'west_bus',
+    label: 'City Bus',
+    length: 11.40,
+    width: 2.45,
+    height: 3.30,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  long_bus: {
+    id: 'long_bus',
+    label: 'Articulated Bus',
+    length: 17.90,
+    width: 2.50,
+    height: 3.25,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  double_bus: {
+    id: 'double_bus',
+    label: 'Double-Decker',
+    length: 12.60,
+    width: 2.50,
+    height: 4.10,
+    wheelRadius: 0.48,
+    wheelWidth: 0.30,
+    clearance: 0.34,
+    minSpeedKmh: 72,
+    maxSpeedKmh: 94
+  },
+  west_double_bus: {
+    id: 'west_double_bus',
+    label: 'Double-Decker',
+    length: 12.60,
+    width: 2.50,
+    height: 4.10,
     wheelRadius: 0.48,
     wheelWidth: 0.30,
     clearance: 0.34,

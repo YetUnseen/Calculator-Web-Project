@@ -1,3 +1,4 @@
+import { lineOf } from '../data/buses';
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, SRGBColorSpace, type Texture } from 'three';
 import { smoothstep } from '../core/math';
 import { crisp } from '../render/filtering';
@@ -108,7 +109,7 @@ export function paintBody(lines: Lines, size: number): BodySheets {
     canvas.width = canvas.height = size * scale;
     return canvas;
   };
-  const materialCanvas = sheet(), lampCanvas = sheet(), decalCanvas = sheet(0.5);
+  const materialCanvas = sheet(), lampCanvas = sheet(), decalCanvas = sheet(shape.livery === 'cityBus' ? 1 : 0.5);
   const m = materialCanvas.getContext('2d')!, l = lampCanvas.getContext('2d')!, k = decalCanvas.getContext('2d')!;
   m.fillStyle = PAINT;
   m.fillRect(0, 0, size, size);
@@ -705,23 +706,44 @@ export function paintBody(lines: Lines, size: number): BodySheets {
     front(k, (g) => words(g, 'EXPRESS 101', 0, H * 0.885, 0.2, '#ffb52e', '700'));
   }
 
-  if (shape.livery === 'cityBus') {
-    const LED = '#ffb000';
+  const route = lineOf(body.id);
+  if (route) {
+    const LED = '#ffb000', { line: name, from, to } = route, tall = H > 3.8, long = L > 15, red = body.id === 'red_bus';
+    // Between the decks, or behind the upper edge of the first windows
+    const y = tall ? 2.33 : H * 0.75, high = tall ? 0.2 : 0.32, sign = tall ? [0.11, 0.42] : [lines.t(z0 + 1.1), lines.t(z0 + 4.45)];
+    const at = (t: number) => lines.z(sign[0] + (sign[1] - sign[0]) * t);
     sides((g, write) => {
-      fill(g, [...span(0, 1, 2, () => 0), ...span(1, 0, 2, () => H * 0.2)], '#23272b');
-      fill(g, [...span(0, 1, 2, () => H * 0.2), ...span(1, 0, 2, () => H * 0.215)], '#e9ecec');
-      write('500T', lines.z(0.14), H * 0.75, 0.32, LED, '800', 1.05);
-      write('TUZLA - CEVİZLİBAĞ', lines.z(0.315), H * 0.75, 0.2, LED, '700', 0.85);
+      const skirt = tall ? 0.62 : H * 0.2;
+      fill(g, [...span(0, 1, 2, () => 0), ...span(1, 0, 2, () => skirt)], '#23272b');
+      fill(g, [...span(0, 1, 2, () => skirt), ...span(1, 0, 2, () => skirt + 0.05)], '#e9ecec');
+      if (red) fill(g, [[lines.z(0.7), skirt + 0.05], [lines.z(0.86), H * 0.96], [lines.z(0.93), H * 0.96], [lines.z(0.77), skirt + 0.05]], 'rgba(233,236,236,.92)');
+      write(name, at(0.15), y, high, LED, '800', name.length > 3 ? 0.95 : 1.05);
+      write(`${from} - ${to}`, at(0.65), y, high * 0.62, LED, '700', 0.85);
+      if (!tall) write('İETT', lines.z(long ? 0.3 : 0.62), H * 0.285, 0.2, '#ffffff', '800', 1.1);
+      else write('İETT', lines.z(0.6), y, 0.24, '#ffffff', '800', 1.1);
+      if (red) write('ELEKTRİKLİ', lines.z(0.4), H * 0.285, 0.13, '#ffffff', '700', 1.1);
     });
-    side(m, (g) => box(g, lines.z(0.097), H * 0.69, lines.z(0.387) - lines.z(0.097), H * 0.12, PLASTIC, 0.02));
-    front(m, (g) => box(g, -W * 0.45, H * 0.835, W * 0.9, H * 0.125, PLASTIC, 0.04));
-    rear(m, (g) => box(g, -W * 0.3, H * 0.75, W * 0.6, H * 0.115, PLASTIC, 0.03));
+    side(m, (g) => {
+      if (tall) {
+        // The windows of the lower deck, between its doors and wheels
+        const pane = (a: number, b: number): P[] => [[lines.z(a), 1.22], [lines.z(a), 2.1], [lines.z(b), 2.1], [lines.z(b), 1.22]];
+        fill(g, pane(0.012, 0.975), PLASTIC, 0.05);
+        for (const [a, b] of [[0.016, 0.085], [0.1, 0.19], [0.2, 0.32], [0.33, 0.45], [0.46, 0.58], [0.59, 0.71], [0.72, 0.84], [0.85, 0.972]]) fill(g, pane(a, b), GLASS, 0.02);
+      }
+      box(g, at(0), y - high * 0.62, at(1) - at(0), high * 1.24, PLASTIC, 0.02);
+    });
+    const top = tall ? 2.34 : H * 0.895, tallness = tall ? 0.34 : H * 0.125;
+    front(m, (g) => {
+      if (tall) fill(g, [[-W * 0.44, 0.98], [-W * 0.455, 2.12], [W * 0.455, 2.12], [W * 0.44, 0.98]], GLASS, 0.06);
+      box(g, -W * 0.45, top - tallness / 2, W * 0.9, tallness, PLASTIC, 0.04);
+    });
+    rear(m, (g) => box(g, -W * 0.3, tall ? 2.14 : H * 0.75, W * 0.6, H * (tall ? 0.085 : 0.115), PLASTIC, 0.03));
     front(k, (g) => {
-      words(g, '500T', -W * 0.27, H * 0.895, 0.33, LED, '800', 1);
-      words(g, 'TUZLA', W * 0.16, H * 0.92, 0.155, LED, '700', 1);
-      words(g, 'CEVİZLİBAĞ', W * 0.16, H * 0.868, 0.155, LED, '700', 1);
+      words(g, name, -W * 0.27, top, 0.33, LED, '800', name.length > 3 ? 0.9 : 1);
+      words(g, from, W * 0.16, top + 0.083, 0.155, LED, '700', from.length > 9 ? 0.82 : 1);
+      words(g, to, W * 0.16, top - 0.088, 0.155, LED, '700', to.length > 9 ? 0.82 : 1);
     });
-    rear(k, (g) => words(g, '500T', 0, H * 0.805, 0.36, LED, '800', 1.1));
+    rear(k, (g) => words(g, name, 0, tall ? 2.315 : H * 0.805, 0.34, LED, '800', 1.05));
   }
 
   return finishSheets(materialCanvas, lampCanvas, decalCanvas);

@@ -320,7 +320,7 @@ export class Fleet {
   get(id: ArchetypeId) {
     let model = this.models.get(id);
     if (!model) {
-      model = new BodyModel(id, this.capacity, 'traffic', this.sheetSize * (id === 'city_bus' ? 2 : 1));
+      model = new BodyModel(id, this.capacity, 'traffic', this.sheetSize);
       model.mesh.castShadow = false;
       model.mesh.layers.set(LAYERS.straight);
       this.models.set(id, model);
