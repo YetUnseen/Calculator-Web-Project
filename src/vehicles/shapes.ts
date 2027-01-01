@@ -125,6 +125,8 @@ export interface Design {
   /** How far back from the nose, and from the tail, their pictures reach over the top. */
   reach?: readonly [number, number];
   wheels: RimDesign;
+  /** Front and rear tyres of cars whose axles differ. Others have the ones of their archetype on both. */
+  tyres?: readonly [front: Tyre, rear: Tyre];
   /** Side windows as outlines, [metres from the front, height]. */
   glass: readonly (readonly Corner[])[];
   paint(pen: DesignPen): void;
@@ -265,6 +267,9 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   big_rig: truck379
 };
 
+/** A wheel's middle, counted from the middle of the car, its radius and its width. */
+export type Tyre = readonly [number, number, number];
+
 /** Finished sizes in metres; the vehicle's middle is at z = 0 and it faces -z. */
 export interface Body {
   id: ArchetypeId;
@@ -280,7 +285,7 @@ export interface Body {
   wheelRadius: number;
   wheelWidth: number;
   /** Where wheels stand, as z, and whether there are two on each side. */
-  axles: { z: number; twin: boolean; steers: boolean }[];
+  axles: { z: number; twin: boolean; steers: boolean; tyre: Tyre }[];
   /** From the middle of the car to the middle of a wheel. */
   track: number;
 }
@@ -301,11 +306,13 @@ export function bodyOf(id: ArchetypeId): Body {
   const z0 = -size.length / 2 + from;
   const z1 = -size.length / 2 + to;
   const heavy = size.length > 8;
-  const axles = shape.axles.map((t, i) => ({ z: z0 + t * (z1 - z0), twin: heavy && i > 0, steers: i === 0 }));
-  for (const t of TRAILERS[id] ?? []) axles.push({ z: -size.length / 2 + t * size.length, twin: true, steers: false });
+  const track = size.width / 2 - size.wheelWidth / 2 - 0.03;
+  const same: Tyre = [track, size.wheelRadius, size.wheelWidth];
+  const axles = shape.axles.map((t, i) => ({ z: z0 + t * (z1 - z0), twin: heavy && i > 0, steers: i === 0, tyre: shape.design?.tyres?.[i] ?? same }));
+  for (const t of TRAILERS[id] ?? []) axles.push({ z: -size.length / 2 + t * size.length, twin: true, steers: false, tyre: same });
   body = {
     id, shape, length: size.length, width: size.width, height: shape.tall ?? size.height, clearance: size.clearance, z0, z1,
-    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles, track: size.width / 2 - size.wheelWidth / 2 - 0.03
+    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles, track
   };
   bodies.set(id, body);
   return body;
