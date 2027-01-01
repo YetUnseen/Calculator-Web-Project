@@ -6,7 +6,6 @@ import { Drive, type DriveListener } from '../../src/sim/Drive.ts';
 import { HighwayEconomy } from '../../src/sim/economy.ts';
 import { SaveFile } from '../../src/save/saveData.ts';
 import { WEATHER_PRESETS } from '../../src/data/weather.ts';
-import { LANE_CENTERS } from '../../src/sim/traffic.ts';
 import type { DriverSignals, RoadUser } from '../../src/sim/types.ts';
 import type { HighwayPlayer } from '../../src/sim/player.ts';
 
