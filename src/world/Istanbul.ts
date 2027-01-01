@@ -5,6 +5,7 @@ import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { BLOCK_LENGTH, BuildingKind, FRONTAGE, SEA_Y, type Building, type D100Map } from '../sim/d100';
 import { BANDS, FLATS, GLASS, PLAIN, STONE } from './facade';
+import { layered, thinGeometry } from './detail';
 import { Facades, Houses } from './houses';
 import type { IstanbulSigns } from './istanbulSigns';
 import type { Ground, Land } from './Land';
@@ -107,6 +108,8 @@ export class IstanbulBlock {
   readonly group = new Group();
   readonly trees = [];
   private readonly props = new Builder();
+  /** What is only worth drawing nearby. */
+  private readonly small = new Builder();
   private readonly pavement = new Builder();
   private readonly boards = new SignBuilder();
   private readonly origin = new Vector3();
@@ -135,7 +138,7 @@ export class IstanbulBlock {
     const { map, materials, signs, from, to } = this;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     const random = randomFrom(block * 7919 + 17);
-    const facades = new Facades(), houses = new Houses(facades, this.props);
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small);
     const f = this.strand.path.frame((from + to) / 2), cos = Math.cos(f.heading), sin = Math.sin(f.heading);
     for (const building of map.buildings(block)) this.building(houses, building, (building.x - f.x) * cos + (building.z - f.z) * sin, cos, sin, random);
     const mesh = facades.build(materials.facade);
@@ -157,7 +160,12 @@ export class IstanbulBlock {
     });
 
     yield;
-    if (this.props.vertexCount) this.addMesh(new Mesh(this.props.build(), materials.prop), true, ORDER.prop);
+    if (this.props.vertexCount + this.small.vertexCount) {
+      const { geometry, ends } = layered([this.props, this.small]);
+      const things = new Mesh(geometry, materials.prop);
+      if (this.small.vertexCount) thinGeometry(things, [ends[0], ends[1]]);
+      this.addMesh(things, true, ORDER.prop);
+    }
     if (this.pavement.vertexCount) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
     if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
   }
@@ -358,7 +366,7 @@ export class IstanbulBlock {
     const [x, y, z] = spot(row, side * (half - 1), 0);
     const color = CAR_PAINTS[Math.floor(random() * CAR_PAINTS.length)];
     const long = 3.9 + random() * 0.7;
-    this.props.at(x, y, z, (b) => {
+    this.small.at(x, y, z, (b) => {
       b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 0.62, 0, () => b.box(1.72, 0.66, long, 0.16));
       b.use({ color: 0x15191d, rough: 0.12 }).at(0, 1.16, 0.18, () => b.box(1.46, 0.5, long * 0.52, 0.2));
       b.use({ color, rough: 0.3, metal: 0.2 }).at(0, 1.43, 0.18, () => b.box(1.3, 0.06, long * 0.4, 0.03));

@@ -5,6 +5,7 @@ import { BuildingKind, type Building } from '../sim/d100';
 import {
   BALCONY, BANDS, BLIND_SIDES, BOARD, CLOTH, FLATS, GLASS, PLAIN, PUBLIC_HOUSE, ROOM_WIDE, SHED, SHOP_WIDE, SHOPS_BELOW, STONE, storeys, STUCCO
 } from './facade';
+import { thinInstances, type Level } from './detail';
 
 /** The colours that flats in Istanbul are painted in: mostly pale, now and then a strong one. */
 const HOUSES = [0xe4dccb, 0xe9e6dd, 0xcfcfca, 0xd9cbb3, 0xe3d9b6, 0xd8c6ba, 0xcba98f, 0xc6ccbe, 0xc2c9cd, 0xc3b098, 0xeceae4, 0xb5b3ad, 0xddd2c0, 0xb98a6c, 0xd6d6d2, 0xe0cfa6];
@@ -23,34 +24,38 @@ const pick = <T>(list: readonly T[], at: number) => list[Math.min(list.length - 
 
 /** Collects the boxes that houses are made of into one mesh. */
 export class Facades {
-  private readonly matrices: number[] = [];
-  private readonly walls: number[] = [];
-  private readonly paints: number[] = [];
+  private readonly matrices: number[][] = [[], [], []];
+  private readonly walls: number[][] = [[], [], []];
+  private readonly paints: number[][] = [[], [], []];
   private static readonly unit = new BoxGeometry(1, 1, 1);
 
   /**
    * A box whose foot is at `y`. `base` is how high that is above the ground, `traits` what else the walls' shader has to
-   * know. `lean` tips its front down.
+   * know. `lean` tips its front down. Boxes of level 1 and 2 are left out from some distance on.
    */
-  add(x: number, y: number, z: number, turn: number, w: number, h: number, d: number, kind: number, paint: number, seed: number, busy: number, base: number, traits = 0, lean = 0) {
+  add(x: number, y: number, z: number, turn: number, w: number, h: number, d: number, kind: number, paint: number, seed: number, busy: number, base: number, traits = 0, lean = 0, level: Level = 0) {
     const c = Math.cos(turn), s = Math.sin(turn), a = Math.cos(lean), b = Math.sin(lean);
-    this.matrices.push(c * w, 0, -s * w, 0, s * b * h, a * h, c * b * h, 0, s * a * d, -b * d, c * a * d, 0, x, y + h / 2, z, 1);
-    this.walls.push(kind, seed, busy, base);
+    this.matrices[level].push(c * w, 0, -s * w, 0, s * b * h, a * h, c * b * h, 0, s * a * d, -b * d, c * a * d, 0, x, y + h / 2, z, 1);
+    // The shader rounds the seed in the same way, or its patterns would flicker
+    this.walls[level].push(kind, Math.round(seed * 4096) / 4096, busy, base);
     color.set(paint);
-    this.paints.push(color.r, color.g, color.b, traits);
+    this.paints[level].push(color.r, color.g, color.b, traits);
   }
 
   build(material: Material) {
-    const count = this.walls.length / 4;
+    const ends: number[] = [];
+    for (const list of this.walls) ends.push((ends.at(-1) ?? 0) + list.length / 4);
+    const count = ends[2];
     if (!count) return null;
     const mesh = new InstancedMesh(Facades.unit.clone(), material, count);
-    (mesh.instanceMatrix.array as Float32Array).set(this.matrices);
-    mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls), 4));
-    mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints), 4));
+    (mesh.instanceMatrix.array as Float32Array).set(this.matrices.flat());
+    mesh.geometry.setAttribute('aWall', new InstancedBufferAttribute(new Float32Array(this.walls.flat()), 4));
+    mesh.geometry.setAttribute('aPaint', new InstancedBufferAttribute(new Float32Array(this.paints.flat()), 4));
     mesh.computeBoundingSphere();
     mesh.renderOrder = ORDER.building;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    if (ends[0] < count) thinInstances(mesh, ends);
     return mesh;
   }
 }
@@ -60,7 +65,8 @@ interface Side { turn: number; wide: number; out: number; seen: boolean }
 
 /** Builds the houses of one stretch of the city out of boxes. */
 export class Houses {
-  constructor(private readonly facades: Facades, private readonly props: Builder) {}
+  /** @param small for what is only worth drawing nearby */
+  constructor(private readonly facades: Facades, private readonly props: Builder, private readonly small: Builder) {}
 
   /**
    * A building at a place on the ground.
@@ -69,7 +75,7 @@ export class Houses {
    */
   add(building: Building, x: number, y: number, z: number, far: number, toX: number, toZ: number, random: () => number) {
     const { kind, h, w, d } = building;
-    const at = { building, x, y, z, far, sides: this.sides(building, toX, toZ), random, seed: random(), busy: 0.18 + random() * 0.34 };
+    const at = { building, x, y, z, far, sides: this.sides(building, toX, toZ), random, seed: Math.floor(random() * 1024) / 1024, busy: 0.18 + random() * 0.34 };
     if (kind === BuildingKind.WORKS && h < 24) this.works(at);
     else if (kind === BuildingKind.PUBLIC) this.publicHouse(at);
     else if (kind === BuildingKind.SHOP || (kind === BuildingKind.WORKS && h >= 24)) this.offices(at);
@@ -86,9 +92,9 @@ export class Houses {
   }
 
   /** A box fixed to a side, `along` metres to the right of its middle as seen from outside, standing out `deep` metres. */
-  private on(at: Lot, side: Side, along: number, up: number, w: number, h: number, deep: number, kind: number, paint: number, seed: number, base: number, traits = 0, lean = 0, inset = 0) {
+  private on(at: Lot, side: Side, along: number, up: number, w: number, h: number, deep: number, kind: number, paint: number, seed: number, base: number, traits = 0, lean = 0, inset = 0, level: Level = 1) {
     const c = Math.cos(side.turn), s = Math.sin(side.turn), out = side.out - inset + deep / 2;
-    this.facades.add(at.x + along * c + out * s, at.y + up, at.z - along * s + out * c, side.turn, w, h, deep, kind, paint, seed, at.busy, base, traits, lean);
+    this.facades.add(at.x + along * c + out * s, at.y + up, at.z - along * s + out * c, side.turn, w, h, deep, kind, paint, seed, at.busy, base, traits, lean, level);
   }
 
   /** Something on the roof, in metres from its middle. */
@@ -125,7 +131,7 @@ export class Houses {
         const first = Math.floor(pattern * Math.max(1, Math.ceil(n / 2) - span + 1));
         const columns = n - span - first > first + span - 1 ? [first, n - span - first] : [first];
         for (const column of columns) {
-          this.on(at, side, (column + span / 2) * bay - side.wide / 2, lower + start * high, bay * span - 0.12, (count - start) * high, deep, BALCONY, paint, seed, lower, high);
+          this.on(at, side, (column + span / 2) * bay - side.wide / 2, lower + start * high, bay * span - 0.12, (count - start) * high, deep, BALCONY, paint, seed + ((column % 4) + 0.2) / 4096, lower, high);
         }
       }
     }
@@ -144,7 +150,7 @@ export class Houses {
         const along = (i + 0.5) * bay - wide / 2;
         const tall = 0.78 + random() * 0.34, deep = 0.16 + random() * 0.4;
         this.on(at, side, along, 3.14 + random() * 0.1, bay * (0.9 + random() * 0.08), tall, deep, BOARD, 0x6d6d6b, random(), 3, 0, 0, inset);
-        if (cloths && random() < 0.34) this.on(at, side, along, 2.78, bay * 0.86, 0.05, 1.5, CLOTH, pick(CLOTHS, random()), random(), 3, 0, 0.3, inset + 0.06);
+        if (cloths && random() < 0.34) this.on(at, side, along, 2.78, bay * 0.86, 0.05, 1.5, CLOTH, pick(CLOTHS, random()), random(), 3, 0, 0.3, inset + 0.06, 2);
       }
     }
   }
@@ -165,7 +171,7 @@ export class Houses {
     if (!chimneys) return;
     for (let k = 0; k < 2; k++) {
       const ax = (random() - 0.5) * w * 0.7, az = (random() - 0.5) * d * 0.7;
-      this.onRoof(at, ax, h, az, (px, py, pz) => this.facades.add(px, py, pz, turn, 0.55 + random() * 0.5, rise * 0.62 + 1.1, 0.55, PLAIN, random() < 0.5 ? 0x9b6a55 : 0xb9b2a4, seed, 0, h));
+      this.onRoof(at, ax, h, az, (px, py, pz) => this.facades.add(px, py, pz, turn, 0.55 + random() * 0.5, rise * 0.62 + 1.1, 0.55, PLAIN, random() < 0.5 ? 0x9b6a55 : 0xb9b2a4, seed, 0, h, 0, 0, 2));
     }
   }
 
@@ -175,7 +181,7 @@ export class Houses {
     if (w * d < 60) return;
     const size = Math.min(3 + random() * 2.2, Math.min(w, d) * 0.5);
     const ax = (random() - 0.5) * (w - size - 1.6), az = (random() - 0.5) * (d - size - 1.6);
-    this.onRoof(at, ax, h, az, (x, y, z) => this.facades.add(x, y, z, turn, size, 2.5 + random() * 0.6, size * 0.8, PLAIN, paint, seed, 0, 60));
+    this.onRoof(at, ax, h, az, (x, y, z) => this.facades.add(x, y, z, turn, size, 2.5 + random() * 0.6, size * 0.8, PLAIN, paint, seed, 0, 60, 0, 0, 1));
     // Some have one more floor, set back
     if (h > 14 && Math.min(w, d) > 9 && random() < 0.3) {
       this.onRoof(at, 0, h, 0, (x, y, z) => this.facades.add(x, y, z, turn, w - 4.2, 3, d - 4.2, FLATS, paint, seed, at.busy, h));
@@ -183,7 +189,7 @@ export class Houses {
     }
     if (!close) return;
     const spot = () => [(random() - 0.5) * (w - 2.6), (random() - 0.5) * (d - 2.6)] as const;
-    const { props } = this;
+    const { small: props } = this;
     if (random() < 0.6) {
       const [px, pz] = spot(), tank = random() < 0.5 ? { color: 0x2f5f9a, rough: 0.5 } : { color: 0xb9bdbd, rough: 0.35, metal: 0.6 };
       this.onRoof(at, px, h, pz, (x, y, z) => props.at(x, y, z, (b) => {
@@ -205,7 +211,7 @@ export class Houses {
   }
 
   private dish(x: number, y: number, z: number, turn: number) {
-    this.props.at(x, y, z, (b) => {
+    this.small.at(x, y, z, (b) => {
       b.use({ color: 0x777b7e, rough: 0.6 }).post(0.04, 0.03, 1.1, 4);
       b.use({ color: 0xd2d3d0, rough: 0.55 }).at(0, 1.15, 0.1, () => b.lathe([[0.02, 0], [0.46, 0.14], [0.02, 0.05]], 8), 1.05);
     }, 0, turn);
@@ -230,7 +236,7 @@ export class Houses {
         const n = Math.max(1, Math.floor(side.wide / ROOM_WIDE + 0.5)), bay = side.wide / n;
         if (!side.seen || n < 3) continue;
         for (const column of [Math.floor(pattern * n * 0.5), n - 1 - Math.floor(pattern * n * 0.5)]) {
-          this.on(at, side, (column + 0.5) * bay - side.wide / 2, lower + high, bay - 0.1, (count - 1) * high, deep, BALCONY, paint, seed, lower, high);
+          this.on(at, side, (column + 0.5) * bay - side.wide / 2, lower + high, bay - 0.1, (count - 1) * high, deep, BALCONY, paint, seed + ((column % 4) + 0.2) / 4096, lower, high);
         }
       }
     }
