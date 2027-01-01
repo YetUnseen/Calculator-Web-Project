@@ -11,6 +11,7 @@ import { districtAt } from './districts';
 import { Facades, Houses } from './houses';
 import { drawStop } from './busStop';
 import { drawToll } from './tollPlaza';
+import { drawRoadside } from './motorwayDetails';
 import { bosphorusBridge, onBosphorusBridge } from './bosphorus';
 import type { FixedPlant } from './Forest';
 import { Grounds } from './grounds';
@@ -215,6 +216,11 @@ export class IstanbulBlock {
       this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(2)));
     }
 
+    drawRoadside({
+      strand, map, from, to, signs, small, props: this.props, boards: this.boards, place: (s, d, up) => this.place(s, d, up),
+      isTaken: (s) => [-8, 8].some((k) => map.bridgeAt(s + k) || map.tunnelAt(s + k)) || map.turnAt(s) !== null || strand.route.gateNear(s, 70) !== null || !!strand.route.isNearInterchange(s, 200, 500)
+        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26)
+    });
     yield;
     if (this.props.vertexCount + this.small.vertexCount) {
       const { geometry, ends } = layered([this.props, this.small]);

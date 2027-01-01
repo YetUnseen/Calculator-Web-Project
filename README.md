@@ -144,6 +144,9 @@ the first and pays at the second, by the distance driven: 600 for the whole way,
 in July 2026 according to news sites; the official table was not checked. Above 70 km/h the barrier is not open in time, it breaks and
 costs 250. The real plazas are on the junctions beside the road; these were moved onto it. Traffic slows down for them and keeps its lane.
 
+Beside both real roads stand posts with the kilometre of the map and a sign wherever the speed limit changes. The motorway also has
+emergency phones every two kilometres and noise barriers where houses are near (`src/world/motorwayDetails.ts`); their places are made up.
+
 Where the link road comes out of the tunnel below Sabiha Gökçen airport, planes that land there fly over the road, as they do on the real
 approach to runway 24. The runway's position is from memory and the planes carry no airline's colours.
 

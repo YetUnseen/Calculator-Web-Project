@@ -2,6 +2,7 @@ import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace }
 import { BUS_STOPS } from '../sim/busStops';
 import { GATE_LIMIT_KMH, TOLL_GATES, tollBetween } from '../sim/tolls';
 import type { D100Map, Place, Way } from '../sim/d100';
+import { MOTORWAY_FROM } from './motorwayDetails';
 import { signSurface, type SignCell } from './signs';
 
 const COLUMNS = 8;
@@ -10,8 +11,6 @@ const CELL_H = 160;
 const BLUE = '#0b4a9e';
 /** Motorways have green signs. */
 const GREEN = '#00693e';
-/** Where the way to the motorway becomes that. */
-const MOTORWAY_FROM = 21500;
 
 /** Boards that every place has. */
 const EACH = 4;
@@ -25,7 +24,7 @@ export class IstanbulSigns {
 
   constructor(private readonly map: D100Map, private readonly way: Way) {
     this.places = way > 0 ? map.places : [...map.places].reverse();
-    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0) + 3 + (map.motorway ? 4 + TOLL_GATES.length : 0)) / COLUMNS);
+    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0) + 3 + (map.motorway ? 4 + TOLL_GATES.length : 0) + 2) / COLUMNS);
     this.material = signSurface(this.paint());
   }
 
@@ -72,6 +71,11 @@ export class IstanbulSigns {
   /** At a toll plaza: 0 a kilometre ahead of it, 1 right before it, 2 what the way costs, 3 over a lane, and from 4 on the plazas' names, in the upper half. */
   toll(index: number) {
     return this.cell(this.links + 3 + index);
+  }
+
+  /** What stands beside the road: 0 the digits from 0 to 9 side by side, in the upper half, 1 the sign of an emergency phone, in the left half. */
+  detail(index: 0 | 1) {
+    return this.cell(this.links + 3 + (this.map.motorway ? 4 + TOLL_GATES.length : 0) + index);
   }
 
   private get links() {
@@ -221,6 +225,23 @@ export class IstanbulSigns {
         g.restore();
       });
     }
+    const details = this.links + 3 + (motorway ? 4 + TOLL_GATES.length : 0);
+    g.save();
+    g.translate((details % COLUMNS) * CELL_W, Math.floor(details / COLUMNS) * CELL_H);
+    g.fillStyle = motorway ? GREEN : BLUE;
+    g.fillRect(0, 0, CELL_W, CELL_H);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    for (let n = 0; n < 10; n++) text(String(n), 16 + n * 32, 41, 50, 28);
+    g.restore();
+    g.save();
+    g.translate(((details + 1) % COLUMNS) * CELL_W, Math.floor((details + 1) / COLUMNS) * CELL_H);
+    g.fillStyle = '#e8641b';
+    g.fillRect(0, 0, CELL_W, CELL_H);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    text('SOS', 80, 82, 78, 140, 800);
+    g.restore();
     if (motorway && way < 0) {
       for (const [index, far] of [[0, '1000 m'], [2, '']] as const) board(this.links + index, GREEN, '#ffffff', () => {
         g.textAlign = 'left';

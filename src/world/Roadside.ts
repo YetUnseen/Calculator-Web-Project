@@ -71,6 +71,12 @@ export class Roadside {
       });
     }
     this.chevrons();
+    const { map } = route;
+    if (map) {
+      const sign = (s: number) => this.roadSign(s, strand.row(s).right + 1.2, 1.05, 1.05, SIGNS.limit(map.limitAt(s + 1)), 2.1);
+      for (let s = from; s < to; s += 8) if (map.limitAt(s) !== map.limitAt(s - 8) && !map.tunnelAt(s) && !map.turnAt(s)) sign(s);
+      for (const place of map.places) this.when(place.s + 420, (s) => { if (!map.tunnelAt(s) && !map.turnAt(s)) sign(s); });
+    }
 
     for (const [builder, material] of [[this.props, materials.prop], [this.signs, materials.sign]] as const) {
       if (builder instanceof Builder ? !builder.vertexCount : builder.isEmpty) continue;
