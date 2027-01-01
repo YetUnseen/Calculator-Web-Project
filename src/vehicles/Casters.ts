@@ -3,6 +3,7 @@ import {
   MeshBasicMaterial, MeshDepthMaterial, RGBAFormat, type Matrix4, type Scene
 } from 'three';
 import type { ArchetypeId } from '../data/archetypes';
+import { send } from '../render/buffers';
 import { Builder } from '../render/Builder';
 import { buildShell, Lines } from './bodyGeometry';
 import { buildParts, type Looks } from './bodyParts';
@@ -77,8 +78,8 @@ class Shelf {
   }
 
   end() {
-    if (!this.count) return;
-    this.mesh.instanceMatrix.needsUpdate = this.kind.needsUpdate = true;
+    send(this.mesh.instanceMatrix, this.count);
+    send(this.kind, this.count);
   }
 
   private draw() {

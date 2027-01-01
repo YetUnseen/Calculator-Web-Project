@@ -1,4 +1,5 @@
 import { BufferAttribute, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, MeshStandardMaterial, Vector4, type BufferGeometry } from 'three';
+import { send } from '../render/buffers';
 import { Builder, type Point2 } from '../render/Builder';
 import { lit, ORDER } from '../render/shared';
 import { buildSpokes, type RimDesign } from './rims';
@@ -157,11 +158,6 @@ export class Wheels {
   end() {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    if (!this.count) return;
-    for (const attribute of [this.mesh.instanceMatrix, this.rim, this.spin]) {
-      attribute.clearUpdateRanges();
-      attribute.addUpdateRange(0, this.count * attribute.itemSize);
-      attribute.needsUpdate = true;
-    }
+    for (const attribute of [this.mesh.instanceMatrix, this.rim, this.spin]) send(attribute, this.count);
   }
 }

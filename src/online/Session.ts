@@ -166,7 +166,9 @@ export class Session {
   }
 
   private showTraffic(t: number, cars: TrafficState[]) {
-    const { traffic } = this.drive;
+    const { traffic, player } = this.drive;
+    // Whoever leads has just gone somewhere else, which the server has yet to notice: the cars here stay
+    if (this.led.size && !cars.some(([, , , s]) => Math.abs(s - player.s) < 700)) return;
     if (!traffic.led) {
       traffic.led = true;
       traffic.vehicles.length = 0;

@@ -109,6 +109,16 @@ interface Node {
   usedAt: number;
 }
 
+/** A patch being made, and how far it has come. */
+interface Job {
+  node: Node;
+  samples: ReturnType<Land['near']>;
+  row: number;
+  minY: number;
+  maxY: number;
+  geometry: BufferGeometry | null;
+}
+
 function sharedIndex() {
   const index: number[] = [];
   const at = (x: number, z: number) => z * SIDE + x;
@@ -167,6 +177,7 @@ export class Terrain {
   private readonly nodes = new Map<string, Node>();
   private readonly index = sharedIndex();
   private queue: Node[] = [];
+  private job: Job | null = null;
   private tick = 0;
   private readonly ground: Ground = { height: 0, offRoad: 0, biome: [0, 0, 0, 0], urban: 0, d: 0, s: 0 };
 
@@ -175,6 +186,7 @@ export class Terrain {
   reset() {
     for (const node of this.nodes.values()) this.drop(node);
     this.nodes.clear();
+    this.job = null;
   }
 
   private drop(node: Node) {
@@ -207,7 +219,8 @@ export class Terrain {
 
   /**
    * @param x where the camera is
-   * @param budget how many patches may be made now
+   * @param budget how many patches may be made now; while driving 0, for a little time a frame instead
+   * @returns how many are still missing
    */
   update(x: number, y: number, z: number, budget: number) {
     this.tick++;
@@ -220,7 +233,23 @@ export class Terrain {
     }
     const urgency = (node: Node) => (node.mesh ? 1 : 0) * 3 + Math.hypot(node.x - x, node.z - z) / node.size;
     this.queue.sort((a, b) => urgency(a) - urgency(b));
-    for (let i = 0; i < Math.min(budget, this.queue.length); i++) this.build(this.queue[i]);
+    if (budget) {
+      this.job = null;
+      for (let i = 0; i < Math.min(budget, this.queue.length); i++) this.shape(this.begin(this.queue[i]), Infinity);
+    } else {
+      // A patch takes a few thousandths of a second, which one would feel: so it is made a few rows at a time
+      const until = performance.now() + (this.queue.length > 8 ? 3 : 1.2);
+      const next = this.queue[Symbol.iterator]();
+      do {
+        if (!this.job) {
+          let { value } = next.next();
+          while (value?.mesh && !value.stale) ({ value } = next.next());
+          if (!value) break;
+          this.job = this.begin(value);
+        }
+        if (this.shape(this.job, until)) this.job = null;
+      } while (performance.now() < until);
+    }
     if (this.tick % 60 === 0) {
       for (const node of this.nodes.values()) {
         if (this.tick - node.usedAt < 180) continue;
@@ -258,15 +287,24 @@ export class Terrain {
     return !!node.mesh;
   }
 
-  private build(node: Node) {
+  private begin(node: Node): Job {
+    // It may be asked for again while it is being made
+    node.stale = false;
+    return { node, samples: this.land.near(node.x, node.z, node.size * 0.71), row: 0, minY: Infinity, maxY: -Infinity, geometry: null };
+  }
+
+  /** Works on a patch until it is done, or the time is up. Gives whether it is done. */
+  private shape(job: Job, until: number) {
+    const { node, samples } = job;
+    // Nobody wants it any more
+    if (this.nodes.get(node.key) !== node) return true;
     const { size } = node;
     const cell = size / CELLS;
     const x0 = node.x - size / 2;
     const z0 = node.z - size / 2;
-    const samples = this.land.near(node.x, node.z, size * 0.71);
     const count = SIDE * SIDE + SIDE * 4;
-    const geometry = node.mesh?.geometry ?? new BufferGeometry();
-    if (!node.mesh) {
+    const geometry = job.geometry ??= node.mesh?.geometry ?? new BufferGeometry();
+    if (!geometry.index) {
       geometry.setIndex(this.index);
       for (const [name, width] of [['position', 3], ['normal', 3], ['color', 3], ['aGround', 4]] as const) {
         geometry.setAttribute(name, new BufferAttribute(new Float32Array(count * width), width));
@@ -279,9 +317,12 @@ export class Terrain {
     const { ground } = this;
     const margin = Math.max(0, cell - 4) * 0.7 + 1.5;
     const wide = SIDE + 2;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let j = 0; j < wide; j++) {
+    let { minY, maxY } = job;
+    for (let j = job.row; j < wide; j++) {
+      if (j > job.row && performance.now() > until) {
+        Object.assign(job, { row: j, minY, maxY });
+        return false;
+      }
       for (let i = 0; i < wide; i++) {
         const x = x0 + (i - 1) * cell;
         const z = z0 + (j - 1) * cell;
@@ -339,7 +380,6 @@ export class Terrain {
     for (const name of ['position', 'normal', 'color', 'aGround']) geometry.getAttribute(name).needsUpdate = true;
     node.minY = minY;
     node.maxY = maxY;
-    node.stale = false;
     geometry.boundingSphere = new Sphere(new Vector3(0, (minY + maxY) / 2, 0), Math.hypot(size * 0.72, (maxY - minY) / 2 + drop));
     if (!node.mesh) {
       node.mesh = new Mesh(geometry, this.material);
@@ -349,6 +389,7 @@ export class Terrain {
       node.mesh.visible = false;
       this.group.add(node.mesh);
     }
+    return true;
   }
 }
 
