@@ -15,11 +15,16 @@
   --narrow: "Barlow Condensed", "Arial Narrow", sans-serif;
   --road: Overpass, "Highway Gothic", system-ui, sans-serif;
   --edge: 16px;
+  /* Width of the map, and what it takes from the corner with a gap */
+  --map: clamp(168px, 15vw, 236px);
+  --map-room: calc(var(--map) + 10px);
   --safe-l: max(var(--edge), env(safe-area-inset-left));
   --safe-r: max(var(--edge), env(safe-area-inset-right));
   --safe-t: max(var(--edge), env(safe-area-inset-top));
   --safe-b: max(var(--edge), env(safe-area-inset-bottom));
 }
+
+html.no-map { --map-room: 0px; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body {
@@ -193,7 +198,7 @@ kbd {
 
 .hud-tools { position: absolute; top: var(--safe-t); display: flex; background: var(--panel); border-radius: 6px; overflow: hidden; }
 .hud-tools-left { left: var(--safe-l); }
-.hud-tools-right { right: var(--safe-r); }
+.hud-tools-right { right: calc(var(--safe-r) + var(--map-room)); }
 .tool { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .tool + .tool { border-left: 1px solid var(--line); }
 .tool .icon { width: 18px; height: 18px; }
@@ -214,33 +219,32 @@ kbd {
   border-radius: 11px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 3px 10px rgba(0, 0, 0, .35);
 }
-.guide { display: flex; flex-direction: column; align-items: flex-end; font-family: var(--road); }
-.guide-exit {
-  margin: 0 12px -2px 0;
-  padding: 5px 9px 3px;
-  border-radius: 5px 5px 0 0;
-  background: var(--sign);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-  font: 700 12px/1 var(--road);
-}
-.guide-face { min-width: 230px; padding: 10px 16px 7px; border-radius: 7px; background: var(--sign); box-shadow: inset 0 0 0 2px var(--sign), inset 0 0 0 3.5px var(--ink); text-align: center; }
-.guide-road { font: 600 12px/1.3 var(--road); opacity: .85; }
-.guide-line { display: flex; align-items: baseline; justify-content: center; gap: 14px; font: 700 19px/1.35 var(--road); white-space: nowrap; }
-.guide-line span { font-size: 16px; font-variant-numeric: tabular-nums; }
-.guide.city .guide-face, .guide.real .guide-face { background: #1d4f91; box-shadow: inset 0 0 0 2px #1d4f91, inset 0 0 0 3.5px var(--ink); }
-.guide.city .guide-line, .guide.ramp .guide-line { font-size: 15px; }
-.guide-only { display: flex; align-items: center; justify-content: center; gap: 6px; align-self: stretch; margin-top: -4px; padding: 7px 12px 5px; border-radius: 0 0 7px 7px; background: var(--amber); color: #15130c; font: 800 14px/1 var(--road); }
-.guide-only .icon { width: 15px; height: 15px; stroke-width: 3; }
-.hud-notes { display: flex; gap: 8px; }
+
+/* The map in the corner */
+.hud-corner { position: absolute; top: var(--safe-t); right: var(--safe-r); width: var(--map); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.map { position: relative; display: block; width: 100%; border: 2px solid #101214; border-radius: 9px; overflow: hidden; background: #333a36; box-shadow: 0 2px 9px rgba(0, 0, 0, .35); text-align: left; }
+.map[hidden] { display: none; }
+.map canvas { display: block; width: 100%; aspect-ratio: 1.42; }
+.map-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 9px 3px; background: #15181a; font: 600 14px/1.25 var(--road); }
+.map-line strong { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.map-line span { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-line.exit { background: var(--amber); color: #15130c; }
+.map-line.exit span { color: inherit; }
+.hud-notes { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .note { padding: 5px 10px 4px; border-radius: 4px; background: var(--panel); font: 600 14px/1.1 var(--text); }
 .note.caution { background: var(--amber); color: #15130c; }
 
-.alerts { position: absolute; z-index: 30; left: 50%; top: 32%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-align: center; text-shadow: 0 1px 3px rgba(0, 0, 0, .75), 0 0 14px rgba(0, 0, 0, .35); white-space: nowrap; }
-.toast { font: 600 18px/1.3 var(--text); animation: appear .14s ease-out; }
-.bonus { font: 700 28px/1.1 var(--narrow); font-variant-numeric: tabular-nums; color: var(--ink); animation: appear .14s ease-out; }
+/* Messages: under the money, out of the way of the road */
+.alerts { position: absolute; z-index: 30; left: var(--safe-l); top: calc(var(--safe-t) + 50px); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: min(340px, 44vw); pointer-events: none; }
+html.in-room .alerts { top: calc(var(--safe-t) + 190px); }
+.alerts > * { padding: 6px 12px 5px; border-radius: 6px; background: var(--panel); animation: appear .16s ease-out; }
+.toast { font: 600 15px/1.3 var(--text); }
+.bonus { font: 700 21px/1.1 var(--narrow); font-variant-numeric: tabular-nums; color: #8fe0ae; }
 .bonus.fine { color: #ff8176; }
-@keyframes appear { from { opacity: 0; transform: translateY(6px); } }
-html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; }
+@keyframes appear { from { opacity: 0; transform: translateX(-10px); } }
+html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-width: none; transform: translateX(-50%); align-items: center; }
+#game-canvas { touch-action: none; }
+#game-canvas.turning { cursor: grabbing; }
 
 .hint { position: absolute; left: var(--safe-l); bottom: var(--safe-b); display: grid; grid-template-columns: repeat(2, auto); gap: 7px 18px; padding: 12px 14px; border-radius: 6px; background: var(--panel); font-size: 14px; color: var(--dim); transition: opacity .6s; }
 .hint span { display: flex; align-items: center; gap: 4px; }
@@ -555,19 +559,19 @@ html.touch .limit { width: 38px; height: 38px; margin-bottom: 6px; border-width:
 html.touch .revs { margin-bottom: 3px; }
 html.touch .dash-foot { min-height: 0; }
 html.touch .dash-analog { width: 260px; }
-html.touch .assist { bottom: auto; top: calc(var(--safe-t) + 50px); left: auto; right: var(--safe-r); transform: none; }
+html.touch .assist { bottom: auto; top: calc(var(--safe-t) + 50px); left: auto; right: calc(var(--safe-r) + var(--map-room)); transform: none; }
 html.touch .tool { padding: 0 13px; height: 42px; }
 
 /* Low windows and phones on their side */
 @media (max-height: 560px) {
-  :root { --edge: 10px; }
+  :root { --edge: 10px; --map: clamp(132px, 19vw, 176px); }
   .mirror { width: 210px; border-width: 4px; }
   .hud-top { gap: 6px; }
-  .guide-exit { display: none; }
-  .guide-face { padding: 6px 12px 3px; min-width: 190px; }
-  .guide-road { display: none; }
-  .guide-line { font-size: 15px; }
-  .guide-line span { font-size: 14px; }
+  .map-line { padding: 2px 7px 1px; font-size: 12.5px; }
+  .alerts { top: calc(var(--safe-t) + 48px); max-width: 32vw; }
+  html.in-room .alerts { top: calc(var(--safe-t) + 88px); }
+  .bonus { font-size: 18px; }
+  .toast { font-size: 14px; }
   .speed strong { font-size: 58px; }
   .limit { width: 40px; height: 40px; border-width: 5px; font-size: 16px; }
   .menu-side, .menu-main { padding-top: 22px; padding-bottom: 18px; }
@@ -590,8 +594,15 @@ html.touch .tool { padding: 0 13px; height: 42px; }
 
 /* Narrow windows and phones held upright */
 @media (max-width: 720px) {
-  .hud-top { top: calc(var(--safe-t) + 52px); }
-  .mirror { width: 230px; }
+  :root { --map: clamp(120px, 36vw, 168px); }
+  /* The tools need the whole width, so the mirror and the map come under them */
+  .hud-tools-right { right: var(--safe-r); }
+  .hud-corner { top: calc(var(--safe-t) + 50px); }
+  .hud-top { top: calc(var(--safe-t) + 50px); left: var(--safe-l); transform: none; align-items: flex-start; }
+  .mirror { width: calc(100vw - var(--safe-l) - var(--safe-r) - var(--map-room)); max-width: 250px; }
+  .alerts { top: calc(var(--safe-t) + 122px); max-width: 52vw; }
+  html.in-room .alerts { top: calc(var(--safe-t) + 158px); }
+  html.touch .assist { top: calc(var(--safe-t) + 190px); right: var(--safe-r); }
   .dash { min-width: 250px; }
   .hint { display: none; }
   .radio { width: min(320px, calc(100vw - 2 * var(--edge))); }

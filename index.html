@@ -83,15 +83,14 @@
 
       <div class="hud-top">
         <div id="hud-rear-mirror" class="mirror"></div>
-        <!-- The next exit, as a road sign -->
-        <div class="guide" id="hud-guide">
-          <div class="guide-exit hidden" id="guide-exit">Exit 1</div>
-          <div class="guide-face">
-            <div class="guide-road" id="guide-road">Interstate 101</div>
-            <div class="guide-line"><strong id="guide-next"></strong><span id="guide-distance"></span></div>
-          </div>
-          <div class="guide-only hidden" id="guide-only">Exit only <svg class="icon" aria-hidden="true"><use href="#i-exit"/></svg></div>
-        </div>
+      </div>
+
+      <!-- The map, with the next place under it -->
+      <div class="hud-corner">
+        <button type="button" class="map" id="hud-map-box" title="Show more or less" aria-label="Map, press to show more or less">
+          <canvas id="hud-map" width="232" height="164"></canvas>
+          <span class="map-line" id="hud-guide"><strong id="guide-next"></strong><span id="guide-distance"></span></span>
+        </button>
         <div class="hud-notes">
           <span class="note caution hidden" id="hud-caution"></span>
           <span class="note hidden" id="hud-slipstream">Slipstream</span>
@@ -138,6 +137,7 @@
         <span><kbd data-key-for="signalLeft">Z</kbd><kbd data-key-for="signalRight">C</kbd> signal</span>
         <span><kbd data-key-for="headlights">L</kbd> lights</span>
         <span><kbd data-key-for="garage">G</kbd> garage</span>
+        <span><kbd>Mouse</kbd> drag to look around</span>
       </div>
 
       <!-- Cruise control and speed limiter, while one is on -->
@@ -387,6 +387,7 @@
       <button type="button" class="toggle" data-toggle="gauges">Gauges<span></span></button>
       <button type="button" class="toggle" data-toggle="units">Units<span></span></button>
       <button type="button" class="toggle" data-toggle="mirror">Mirror<span></span></button>
+      <button type="button" class="toggle" data-toggle="minimap">Map<span></span></button>
       <button type="button" class="toggle" data-toggle="mute">Sound<span></span></button>
       <button type="button" class="toggle" data-toggle="quality">Graphics<span></span></button>
       <button type="button" class="toggle" data-toggle="blur">Motion blur<span></span></button>

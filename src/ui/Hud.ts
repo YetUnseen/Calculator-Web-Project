@@ -27,11 +27,8 @@ export class Hud {
   private flashLeft = 0;
 
   private readonly guide = live('hud-guide');
-  private readonly guideExit = live('guide-exit');
-  private readonly guideRoad = live('guide-road');
   private readonly guideNext = live('guide-next');
   private readonly guideDistance = live('guide-distance');
-  private readonly guideOnly = live('guide-only');
   private readonly caution = live('hud-caution');
   private readonly slipstream = live('hud-slipstream');
 
@@ -117,12 +114,9 @@ export class Hud {
 
   private updateGuide({ nav, slipstream }: Dashboard) {
     for (const state of NAV_STATES) this.guide.toggle(state, nav.state === state);
-    this.guideExit.show(nav.exit !== '');
-    if (nav.exit) this.guideExit.text(`Exit ${nav.exit}`);
-    this.guideRoad.text(nav.road);
-    this.guideNext.text(nav.next);
-    this.guideDistance.text(nav.state === 'exit' ? '' : nav.distance);
-    this.guideOnly.show(nav.state === 'exit');
+    // In a town its name is enough, and at an exit its number helps
+    this.guideNext.text(nav.state === 'city' ? nav.road : nav.state === 'exit' ? `Exit ${nav.exit} ${nav.next}` : nav.next);
+    this.guideDistance.text(nav.distance);
     this.caution.show(nav.caution !== '');
     if (nav.caution) this.caution.text(nav.caution);
     this.slipstream.show(slipstream > 0.18);
