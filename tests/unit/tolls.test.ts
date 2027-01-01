@@ -90,7 +90,7 @@ test('a driver pays on leaving the toll road, and traffic goes through too', () 
     assert.equal(scrapes.length, 0);
     assert.equal(drive.player.damage, 0);
     if (gate.entry) assert.equal(tolls[0].due, 0);
-    else assert.ok(tolls[0].paid === tolls[0].due && economy.state.bank < before + 400);
+    else assert.ok(tolls[0].paid === tolls[0].due && Math.abs(before + economy.sessionEarned - tolls[0].paid - economy.state.bank) < 0.01);
     // Nobody stands in an island
     for (const npc of drive.traffic.vehicles) if (Math.abs(npc.s - gate.s) < 15) assert.ok(ISLANDS_D.every((d) => Math.abs(npc.d - d) > npc.width / 2 + 0.2), `${npc.typeKey} at ${npc.d}`);
   }

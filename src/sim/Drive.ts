@@ -14,6 +14,7 @@ import type {
   BeamMode, BlindSpot, CollisionEvent, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
+import { TrafficPay } from './pay';
 import { HighwayPlayer } from './player';
 import { HighwayTraffic } from './traffic';
 import { SpeedAssist, type AssistReason } from './SpeedAssist';
@@ -92,6 +93,7 @@ export class Drive {
   _lastRadarSlot: number;
   /** Metres driven that no goal has counted yet, and kilometres since the car last touched something. */
   _driven = 0;
+  readonly pay = new TrafficPay();
   _cleanKm = 0;
   _onBridge = false;
   /** Where the player came onto the toll road, in metres of the survey. */
@@ -193,6 +195,7 @@ export class Drive {
     this._tollFrom = null;
     this._driven = 0;
     this._cleanKm = 0;
+    this.pay.reset();
     this._onBridge = false;
     this._flowSeed = this.traffic.rng();
     this._ticketPause = 0;
@@ -370,8 +373,10 @@ export class Drive {
     assist.followLimit(this.radar.limitKmh);
 
     const { city } = this.zone;
-    const payMult = weather.weatherMult * (city ? city.cashMult : 1);
     this._updateFlow();
+    const { pay } = this;
+    pay.step(dt, player.s, traffic);
+    const place = weather.weatherMult * (city ? city.cashMult : 1), payMult = place * pay.share;
 
     const stepInput = this._stepInput;
     stepInput.throttle = input.throttle;
@@ -395,7 +400,7 @@ export class Drive {
 
     const meters = player.distanceMeters - startMeters;
     if (meters > 0) {
-      economy.awardDistance(meters, player.speedKmh, player.onShoulder, payMult);
+      economy.awardDistance(meters, player.speedKmh, player.onShoulder, payMult, pay.forTime(meters, player.speedKmh) * place);
       this._driven += meters;
       if (this._driven >= GOAL_METRES) this._countDriven();
     }
@@ -445,6 +450,9 @@ export class Drive {
     const { economy } = this;
     switch (event.type) {
       case 'clean_pass': {
+        // The shoulder pays nothing, and neither does whom one passes from there
+        if (this.player.onShoulder) break;
+        payMult *= this.pay.takePass();
         let earned = economy.awardCleanPass(event.relSpeedKmh, event.isClose, payMult);
         if (event.slipstream) earned += economy.awardSlipstreamBonus(payMult);
         this._count('passes');
@@ -459,7 +467,8 @@ export class Drive {
         break;
       }
       case 'thread_needle':
-        this._emit('threadNeedle', { earned: economy.awardThreadNeedle(payMult) });
+        if (this.player.onShoulder) break;
+        this._emit('threadNeedle', { earned: economy.awardThreadNeedle(payMult * this.pay.takePass()) });
         this._count('thread');
         break;
       case 'minor':
@@ -533,7 +542,7 @@ export class Drive {
       const place = map.places[this._nextPlace];
       if (place && player.s >= place.s) {
         this._nextPlace++;
-        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace() });
+        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace(this.pay.share) });
         this._count('places');
       }
       const turn = map.turnAt(player.s);
@@ -552,8 +561,8 @@ export class Drive {
         this._emit('link', { city });
         if (map?.raw.motorway && city.id === 'akyazi') this._count('loop');
       }
-      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
-      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete() });
+      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival(this.pay.share) });
+      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete(this.pay.share) });
     }
   }
 

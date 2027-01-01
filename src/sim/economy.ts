@@ -304,8 +304,9 @@ export class HighwayEconomy {
 
   /**
    * Award continuous distance earnings while driving (zero earnings on emergency shoulders).
+   * @param extra what the same stretch is worth on top, see `pay.ts`
    */
-  awardDistance(deltaMeters: number, speedKmh: number, onShoulder: boolean, payMult: number) {
+  awardDistance(deltaMeters: number, speedKmh: number, onShoulder: boolean, payMult: number, extra = 0) {
     if (deltaMeters <= 0 || speedKmh < 10) return;
     const km = deltaMeters / 1000;
     this.state.totalDistanceKm += km;
@@ -323,7 +324,8 @@ export class HighwayEconomy {
     }
 
     const speedBonus = clamp(0.95 + Math.max(0, speedKmh - 50) / 150, 1.0, 2.25);
-    this._earn(km * 120 * speedBonus * payMult * this.streakMult * earningsMult);
+    // The streak grows with the distance, so it counts for half where there is little of that
+    this._earn((km * 120 * speedBonus * payMult * this.streakMult + extra * (1 + this.streakMult) / 2) * earningsMult);
   }
 
   /** Wears the streak down gradually, `amount` at a time. */
@@ -370,22 +372,22 @@ export class HighwayEconomy {
     return this._earn(earned);
   }
 
-  awardCityArrival() {
+  awardCityArrival(payMult = 1) {
     this.state.stats.citiesVisited += 1;
     const { earningsMult } = this._getEarningsMultipliers();
-    const earned = Math.round(450 * this.streakMult * earningsMult);
+    const earned = Math.round(450 * payMult * this.streakMult * earningsMult);
     return this._earn(earned);
   }
 
   /** For reaching the next place on the D-100. */
-  awardPlace() {
+  awardPlace(payMult = 1) {
     const { earningsMult } = this._getEarningsMultipliers();
-    return this._earn(Math.round(160 * this.streakMult * earningsMult));
+    return this._earn(Math.round(160 * payMult * this.streakMult * earningsMult));
   }
 
-  awardCityComplete() {
+  awardCityComplete(payMult = 1) {
     const { earningsMult } = this._getEarningsMultipliers();
-    const earned = Math.round(950 * this.streakMult * earningsMult);
+    const earned = Math.round(950 * payMult * this.streakMult * earningsMult);
     return this._earn(earned);
   }
 
