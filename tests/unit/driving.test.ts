@@ -159,3 +159,14 @@ for (const id of CAR_IDS) {
     }
   });
 }
+
+test('a spinning car does not gain speed from its spin, and no blow spins it without limit', () => {
+  const car = atSpeed(makeCar('sport_sedan'), 144);
+  for (let i = 0; i < 120; i++) {
+    if (i < 20) car.chassis.push(car, 0, 0, 2);
+    assert.ok(Math.abs(car.yawRate) < 10, `spins at ${car.yawRate.toFixed(1)} rad/s`);
+    car.step(STEP, pedals({}), NO_TRAFFIC, 0.02);
+    const fast = Math.hypot(car.speed, car.chassis.slideSpeed);
+    assert.ok(fast < 40.5, `went from 40 to ${fast.toFixed(1)} m/s`);
+  }
+});

@@ -6,7 +6,8 @@ import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
 import type { CityRouteController } from '../sim/route';
 import { LOOKS, type Look } from './looks';
-import { CityBlock, facadeMaterial, type CityMaterials } from './City';
+import { CityBlock, type CityMaterials } from './City';
+import { facadeMaterial } from './facade';
 import { Forest } from './Forest';
 import { Land } from './Land';
 import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
@@ -43,6 +44,8 @@ export class World {
   private readonly roadsides = new Map<string, Roadside>();
   private readonly blocks = new Map<string, CityBlock | IstanbulBlock>();
   private unfinished: IstanbulBlock[] = [];
+  /** What is still to be put beside new parts of the road, one thing a frame. */
+  private readonly waiting: { key: string; make: () => void }[] = [];
   private skyline: IstanbulSkyline | null = null;
   private boards: IstanbulSigns | null = null;
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
@@ -105,6 +108,7 @@ export class World {
     for (const block of this.blocks.values()) block.dispose();
     this.blocks.clear();
     this.unfinished = [];
+    this.waiting.length = 0;
     for (const roadside of this.roadsides.values()) roadside.dispose();
     this.roadsides.clear();
     this.land.reset();
@@ -148,6 +152,23 @@ export class World {
     land.changes = [];
   }
 
+  private build(key: string, strand: Strand, from: number, to: number) {
+    const { map } = strand.route;
+    if (map) {
+      const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
+      this.blocks.set(key, real);
+      this.group.add(real.group);
+      this.unfinished.push(real);
+      return;
+    }
+    const { city, urban } = strand.row((from + to) / 2);
+    if (!city || urban < 0.9) return;
+    const block = new CityBlock(strand, from, city, this.materials);
+    this.blocks.set(key, block);
+    this.group.add(block.group);
+    this.forest.plant(block, block.trees);
+  }
+
   private updateChunks(playerS: number, budget: number) {
     const { chunks, network } = this;
     const wanted: { key: string; strand: Strand; from: number; to: number; dist: number }[] = [];
@@ -182,6 +203,11 @@ export class World {
       }
     }
     wanted.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < (budget > 1 ? 12 : 1) && this.waiting.length; i++) {
+      const { key, make } = this.waiting.shift()!;
+      if (chunks.has(key)) make();
+      if (budget === 1) return wanted.length + this.waiting.length + 1;
+    }
     // Houses that were begun come first, a part at a time
     for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) this.unfinished.shift();
     if (this.unfinished.length && budget === 1) return wanted.length + 1;
@@ -189,25 +215,14 @@ export class World {
       const chunk = new RoadChunk(strand, from, to, this.materials);
       chunks.set(key, chunk);
       this.group.add(chunk.group);
-      const roadside = new Roadside(strand, from, to, this.materials);
-      this.roadsides.set(key, roadside);
-      this.group.add(roadside.group);
-      const { map } = strand.route;
-      if (map) {
-        const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
-        this.blocks.set(key, real);
-        this.group.add(real.group);
-        this.unfinished.push(real);
-        continue;
-      }
-      const { city, urban } = strand.row((from + to) / 2);
-      if (!city || urban < 0.9) continue;
-      const block = new CityBlock(strand, from, city, this.materials);
-      this.blocks.set(key, block);
-      this.group.add(block.group);
-      this.forest.plant(block, block.trees);
+      // What stands beside the road follows in the next frames
+      this.waiting.push({ key, make: () => {
+        const roadside = new Roadside(strand, from, to, this.materials);
+        this.roadsides.set(key, roadside);
+        this.group.add(roadside.group);
+      } }, { key, make: () => this.build(key, strand, from, to) });
     }
-    return Math.max(0, wanted.length - budget) + this.unfinished.length;
+    return Math.max(0, wanted.length - budget) + this.waiting.length + this.unfinished.length;
   }
 
   private readonly names = new WeakMap<Strand, number>();
@@ -232,7 +247,7 @@ export class World {
       shift.sub(origin).negate();
       this.group.position.copy(origin).negate();
     }
-    this.terrain.update(at.x, at.y + 2, at.z, 2);
+    this.terrain.update(at.x, at.y + 2, at.z, 0);
     this.updateChunks(playerS, 1);
     this.forest.update(at, network.current, playerS, 1);
 

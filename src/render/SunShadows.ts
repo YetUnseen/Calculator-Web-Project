@@ -35,7 +35,10 @@ const corners = Array.from({ length: 8 }, () => new Vector3());
 /** Shadows of the sun in up to three maps, each fitted to a slice of the view. */
 export class SunShadow extends SunLightShadow {
   /** How far each map reaches, in metres from the eye. */
-  private reach: readonly number[] = [30, 200];
+  reach: readonly number[] = [30, 200];
+  /** Whether the maps are being drawn just now; called before each of them. */
+  drawing = false;
+  onMap: ((index: number) => void) | null = null;
 
   constructor() {
     super();
@@ -56,7 +59,13 @@ export class SunShadow extends SunLightShadow {
   }
 
   override getFrustum(index = 0): Frustum {
+    if (this.drawing) this.onMap?.(index);
     return index < this.reach.length ? super.getFrustum(index) : NOWHERE;
+  }
+
+  /** The shaders know of all maps, but only those in use are drawn. */
+  override getViewportCount() {
+    return this.drawing ? this.reach.length : MAX_CASCADES;
   }
 
   override updateMatrices(light: Light, view?: PerspectiveCamera) {

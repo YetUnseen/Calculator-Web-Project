@@ -456,15 +456,20 @@ class Kit:
         a = np.linspace(-0.35, math.pi + 0.35, 48); p = [(z + math.cos(t) * rx, y + math.sin(t) * ry) for t in a]
         self.s.cut('arch', SIDE, Polygon([(p[0][0], low)] + p + [(p[-1][0], low)]), where=lambda q: q[:, 0] > 0.5, facing=0.0)
 
-    def wells(self, wheels, arches, turn=0.5):
-        """The housings round the wheels. `turn`: how far they reach below the axle, as an angle."""
+    def wells(self, wheels, arches, turn=0.5, down=None):
+        """The housings round the wheels. `turn`: how far they reach below the axle, as an angle; `down`: the height their ends go straight down to."""
         for (x, y, z, r, w), (rx, ry) in zip(wheels, arches):
             a = np.linspace(-turn, math.pi + turn, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
-            rows = [[b.verts.new((q, y + math.sin(t) * (ry + 0.012 + k), z + math.cos(t) * (rx + 0.012 + k))) for t in a] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
+            at = [(math.sin(t), math.cos(t), None) for t in a]
+            if down is not None: at = [(0, at[0][1], down)] + at + [(0, at[-1][1], down)]; a = at
+            # Going down they stay behind a sill that is tucked under
+            tuck = lambda s, low: 0 if down is None else 0.05 if low is not None else 0.05 * min(1, max(0, -s / turn - 0.3))
+            rows = [[b.verts.new((q - tuck(s, low) * (q == out), y + s * (ry + 0.012 + k) if low is None else low, z + c * (rx + 0.012 + k))) for s, c, low in at] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
             for p, q in zip(rows[:-1], rows[1:]):
                 for i in range(len(a) - 1): b.faces.new((p[i], p[i + 1], q[i + 1], q[i]))
             c = b.verts.new((inn, y, z))
             for i in range(len(a) - 1): b.faces.new((rows[2][i], rows[2][i + 1], c))
+            if down is not None: b.faces.new((rows[2][-1], rows[2][0], c))
             me = bpy.data.meshes.new('w'); b.normal_update(); b.to_mesh(me); b.free(); v = np.array([q.co for q in me.vertices]); mid = np.array([x, y, z])
             for f in me.polygons:
                 if np.dot(np.array(f.normal), mid - np.array(f.center)) < 0 and abs(f.normal[0]) < .8: f.flip()

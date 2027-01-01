@@ -2,7 +2,7 @@ export type ArchetypeId =
   | 'corolla' | 'super_saloon' | 'stern_coupe' | 'sport_saloon' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
   | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police'
-  | 'sahin';
+  | 'sahin' | 'supra';
 
 /** Size on the road, in metres, and the speeds traffic of this kind drives at. */
 export interface Archetype {
@@ -390,6 +390,18 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     wheelRadius: 0.292,
     wheelWidth: 0.17,
     clearance: 0.15,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 240
+  },
+  supra: {
+    id: 'supra',
+    label: 'Celestia 3.0 Turbo',
+    length: 4.379,
+    width: 1.854,
+    height: 1.292,
+    wheelRadius: 0.338,
+    wheelWidth: 0.275,
+    clearance: 0.115,
     minSpeedKmh: 0,
     maxSpeedKmh: 240
   }

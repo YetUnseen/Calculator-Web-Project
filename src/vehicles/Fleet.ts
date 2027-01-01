@@ -1,13 +1,16 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Sphere,
-  Vector3, type Camera, type Material, type Scene
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Frustum, InstancedBufferAttribute, InstancedInterleavedBuffer, InstancedMesh,
+  InterleavedBufferAttribute, Matrix4, Quaternion, Sphere, Vector3, type Camera, type Material, type Scene
 } from 'three';
 import type { ArchetypeId } from '../data/archetypes';
+import { send } from '../render/buffers';
 import { Builder } from '../render/Builder';
+import { LAYERS } from '../render/Mirrors';
 import { ORDER } from '../render/shared';
 import { buildShell, buildWells, Lines, PART } from './bodyGeometry';
 import { blankSheets, paintBody, type BodySheets } from './bodyPaint';
 import { buildParts, type Looks } from './bodyParts';
+import { Casters } from './Casters';
 import { paintDesign } from './designPaint';
 import { addModel, hasFullModel, MODEL, modelInfo } from './models';
 import { bodyOf } from './shapes';
@@ -22,27 +25,30 @@ export interface Lights {
   beacon: number;
 }
 
+/** Numbers that say where a car is and how it looks: its matrix, paint, the state of its lights, and its beacon and seed. */
+const EACH = 25;
+
 /** Any number of cars drawn at once from one geometry. */
 class Batch {
   readonly mesh: InstancedMesh;
-  private readonly paint: InstancedBufferAttribute;
-  private readonly state: InstancedBufferAttribute;
-  private readonly extra: InstancedBufferAttribute;
+  private readonly cars: InstancedInterleavedBuffer;
   count = 0;
+  /** Not drawn for now, whatever is in it. */
+  hidden = false;
 
   constructor(geometry: BufferGeometry, material: Material, private readonly capacity: number) {
-    geometry.setAttribute('aColour', geometry.getAttribute('color') as BufferAttribute);
-    geometry.deleteAttribute('color');
-    const instanced = (size: number) => {
-      const attribute = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
-      attribute.setUsage(DynamicDrawUsage);
-      return attribute;
-    };
-    geometry.setAttribute('aPaint', this.paint = instanced(3));
-    geometry.setAttribute('aState', this.state = instanced(4));
-    geometry.setAttribute('aExtra', this.extra = instanced(2));
-    this.mesh = new InstancedMesh(geometry, material, capacity);
-    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    if (geometry.hasAttribute('color')) {
+      geometry.setAttribute('aColour', geometry.getAttribute('color') as BufferAttribute);
+      geometry.deleteAttribute('color');
+    }
+    // All of it side by side, so that it goes to the graphics card in one piece
+    const cars = this.cars = new InstancedInterleavedBuffer(new Float32Array(capacity * EACH), EACH);
+    cars.setUsage(DynamicDrawUsage);
+    geometry.setAttribute('aPaint', new InterleavedBufferAttribute(cars, 3, 16));
+    geometry.setAttribute('aState', new InterleavedBufferAttribute(cars, 4, 19));
+    geometry.setAttribute('aExtra', new InterleavedBufferAttribute(cars, 2, 23));
+    this.mesh = new InstancedMesh(geometry, material, 0);
+    this.mesh.instanceMatrix = new InterleavedBufferAttribute(cars, 16, 0) as unknown as InstancedBufferAttribute;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = ORDER.car;
     this.mesh.castShadow = true;
@@ -50,22 +56,34 @@ class Batch {
     this.mesh.count = 0;
   }
 
+  /** Another one of the same model, for cars of its own. */
+  twin() {
+    const { geometry, material } = this.mesh, copy = new BufferGeometry();
+    for (const name of ['position', 'normal', 'aSurface', 'aColour']) copy.setAttribute(name, geometry.getAttribute(name));
+    copy.setIndex(geometry.getIndex());
+    return new Batch(copy, material as Material, this.capacity);
+  }
+
   add(matrix: Matrix4, paint: Color, lights: Lights, seed: number) {
     if (this.count >= this.capacity) return;
-    const i = this.count++;
-    matrix.toArray(this.mesh.instanceMatrix.array, i * 16);
-    this.paint.setXYZ(i, paint.r, paint.g, paint.b);
-    this.state.setXYZW(i, lights.brake, lights.on, lights.left, lights.right);
-    this.extra.setXY(i, lights.beacon, seed);
+    const array = this.cars.array as Float32Array, i = this.count++ * EACH;
+    matrix.toArray(array, i);
+    array[i + 16] = paint.r;
+    array[i + 17] = paint.g;
+    array[i + 18] = paint.b;
+    array[i + 19] = lights.brake;
+    array[i + 20] = lights.on;
+    array[i + 21] = lights.left;
+    array[i + 22] = lights.right;
+    array[i + 23] = lights.beacon;
+    array[i + 24] = seed;
   }
 
   end() {
-    const { mesh } = this;
+    const { mesh, cars } = this;
     mesh.count = this.count;
-    mesh.visible = this.count > 0;
-    if (!mesh.visible) return;
-    mesh.instanceMatrix.needsUpdate = true;
-    this.paint.needsUpdate = this.state.needsUpdate = this.extra.needsUpdate = true;
+    mesh.visible = this.count > 0 && !this.hidden;
+    send(cars, this.count);
   }
 }
 
@@ -83,9 +101,13 @@ export class BodyModel {
   readonly uniforms: BodyUniforms;
   private readonly sheets: BodySheets;
   private readonly near: Batch;
-  /** A much simpler model for cars in the distance, made when first needed. */
+  /** A much simpler model for cars in the distance, and both models once more for mirrors: made when first needed. */
   private far: Batch | null = null;
+  private nearBehind: Batch | null = null;
+  private farBehind: Batch | null = null;
+  /** The glass, and the inside of the shell: as the driver sees it, and a simpler one seen through the glass. */
   private readonly windows: InstancedMesh[] = [];
+  private lining: Batch | null = null;
   private readonly plain: boolean;
   /** Made in Blender, rather than from curves and pictures. */
   readonly modelled: boolean;
@@ -118,16 +140,23 @@ export class BodyModel {
     this.uniforms.uOpen.value = 1;
     const { geometry } = this.mesh;
     const { height } = this.lines.body;
+    if (this.modelled && !this.plain) {
+      const b = new Builder();
+      addModel(b, this.id, MODEL.light, this.lines.body.z0, this.looks);
+      const lining = this.lining = new Batch(b.build(), vehicleMaterial(this.uniforms, 'lining', 0.012), this.capacity);
+      lining.mesh.geometry.setIndex(shellAbove(lining.mesh.geometry, height * 0.25, 'lining').getIndex());
+      lining.mesh.castShadow = false;
+    }
     for (const kind of ['lining', 'glass'] as const) {
       const part = shellAbove(geometry, height * (kind === 'glass' ? 0.4 : 0.25), this.modelled ? kind : null);
-      const mesh = new InstancedMesh(part, vehicleMaterial(this.uniforms, kind), this.capacity);
+      const mesh = new InstancedMesh(part, vehicleMaterial(this.uniforms, kind), 0);
       mesh.instanceMatrix = this.mesh.instanceMatrix;
       mesh.frustumCulled = false;
       mesh.renderOrder = kind === 'glass' ? 12 : ORDER.car;
       mesh.count = 1;
       this.windows.push(mesh);
     }
-    return this.windows;
+    return this.lining ? [...this.windows, this.lining.mesh] : this.windows;
   }
 
   /** The glass is for those outside; the driver sees the inside of the shell, and a windscreen of their own. */
@@ -141,8 +170,21 @@ export class BodyModel {
       glass.visible = false;
       return;
     }
-    lining.visible = outside || inside;
+    lining.visible = inside || (outside && !this.lining);
+    if (this.lining) {
+      this.lining.hidden = !outside;
+      this.lining.mesh.visible = outside;
+    }
     glass.visible = outside;
+  }
+
+  /** Puts a batch into the scene beside the first one. */
+  private join(batch: Batch, layer?: number) {
+    batch.mesh.castShadow = this.mesh.castShadow;
+    batch.mesh.layers.mask = this.mesh.layers.mask;
+    if (layer !== undefined) batch.mesh.layers.set(layer);
+    this.mesh.parent?.add(batch.mesh);
+    return batch;
   }
 
   /** Gives the simple model, the first time to be put into the scene. */
@@ -153,28 +195,38 @@ export class BodyModel {
     if (this.modelled) addModel(b, this.id, MODEL.far, lines.body.z0, this.looks);
     else buildShell(b, lines, DETAIL.far[0], DETAIL.far[1]);
     buildParts(b, lines, this.looks, false, this.modelled);
-    this.far = new Batch(b.build(), mesh.material as Material, this.capacity);
-    mesh.parent?.add(this.far.mesh);
-    return this.far;
+    return this.far = this.join(new Batch(b.build(), mesh.material as Material, this.capacity));
+  }
+
+  private get batches() {
+    return [this.near, this.far, this.nearBehind, this.farBehind, this.lining];
   }
 
   begin() {
-    this.near.count = 0;
-    if (this.far) this.far.count = 0;
+    for (const batch of this.batches) if (batch) batch.count = 0;
   }
 
   add(matrix: Matrix4, paint: Color, lights: Lights, seed: number, distant = false) {
     (distant ? this.simple() : this.near).add(matrix, paint, lights, seed);
+    this.lining?.add(matrix, paint, lights, seed);
+  }
+
+  /** Adds a car to what only mirrors show. */
+  addBehind(matrix: Matrix4, paint: Color, lights: Lights, seed: number, distant: boolean) {
+    const batch = distant
+      ? this.farBehind ??= this.join(this.simple().twin(), LAYERS.mirror)
+      : this.nearBehind ??= this.join(this.near.twin(), LAYERS.mirror);
+    batch.add(matrix, paint, lights, seed);
   }
 
   end() {
-    this.near.end();
-    this.far?.end();
+    for (const batch of this.batches) batch?.end();
   }
 
   /** Frees the model, except for its materials, which it hands over: see `PlayerCar.dispose()`. */
   dispose(): Material[] {
-    for (const mesh of [this.mesh, ...this.windows]) {
+    const { batches, windows } = this;
+    for (const mesh of [...batches.flatMap((batch) => (batch ? [batch.mesh] : [])), ...windows]) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
     }
@@ -183,7 +235,7 @@ export class BodyModel {
       // Large pictures; not left for the collector to find
       (texture.image as HTMLCanvasElement).width = 0;
     }
-    return [this.mesh, ...this.windows].map(({ material }) => material as Material);
+    return [this.mesh, ...windows, ...(this.lining ? [this.lining.mesh] : [])].map(({ material }) => material as Material);
   }
 }
 
@@ -234,41 +286,61 @@ function shellAbove(geometry: BufferGeometry, height: number, modelled: 'lining'
   return part;
 }
 
+/** Further than this many metres from a wheel, its edge looks round enough with few corners. */
+const ROUND_WHEELS = 40;
+
 /** Models of every kind of car in traffic, made when first needed. */
 export class Fleet {
   readonly models = new Map<ArchetypeId, BodyModel>();
-  private readonly wheels: Wheels;
-  private readonly farWheels: Wheels;
-  /** Whether cars that only a mirror shows are drawn from simple models. */
-  simpleInMirrors = false;
-  /** Beyond this many metres from the eye, cars are drawn from simple models. */
-  simpleFrom = 150;
+  /** Nearby, far away, and in mirrors. */
+  private readonly wheels: readonly [Wheels, Wheels, Wheels];
+  private readonly casters: Casters;
+  /** Beyond this many metres from the eye, cars are drawn from simple models; beyond the second number also in mirrors. */
+  simpleFrom: readonly [number, number] = [150, 20];
   private readonly eye = new Vector3();
   private readonly view = new Frustum();
   private readonly around = new Sphere();
-  /** How far outside the picture something may be and still matter, such as by its shadow; infinite to draw everything. */
+  /** How far outside the picture something may be and still matter by its shadow; infinite to draw everything. */
   private margin = Infinity;
-  private mirrored = false;
+  /** Where the mirrors are, and where they look; null if none is drawn. */
+  private mirror: Matrix4 | null = null;
+  private readonly mirrorAt = new Vector3();
+  private readonly mirrorTo = new Vector3();
 
   constructor(private readonly scene: Scene, private readonly capacity: number, private readonly sheetSize: number) {
-    this.wheels = new Wheels(capacity * 12, 20);
-    this.farWheels = new Wheels(capacity * 12, 8);
-    scene.add(this.wheels.mesh, this.farWheels.mesh);
+    this.wheels = [new Wheels(capacity * 12, 20), new Wheels(capacity * 12, 8), new Wheels(capacity * 12, 12)];
+    this.wheels.forEach(({ mesh }, i) => {
+      mesh.castShadow = false;
+      mesh.layers.set(i === 2 ? LAYERS.mirror : LAYERS.straight);
+      scene.add(mesh);
+    });
+    this.casters = new Casters(scene, capacity);
   }
 
   get(id: ArchetypeId) {
     let model = this.models.get(id);
     if (!model) {
       model = new BodyModel(id, this.capacity, 'traffic', this.sheetSize * (id === 'city_bus' ? 2 : 1));
+      model.mesh.castShadow = false;
+      model.mesh.layers.set(LAYERS.straight);
       this.models.set(id, model);
       this.scene.add(model.mesh);
+      this.casters.know(id);
     }
     return model;
   }
 
-  /** Settles where the eye is, and which cars it can see. `margin` as above; `mirrored` if a mirror is drawn too. */
-  look(camera: Camera, margin: number, mirrored: boolean) {
-    this.mirrored = mirrored;
+  /**
+   * Settles where the eye is, and which cars it can see.
+   * @param margin as above
+   * @param mirror the place of the car whose mirrors are drawn this time, or null
+   */
+  look(camera: Camera, margin: number, mirror: Matrix4 | null) {
+    this.mirror = mirror;
+    if (mirror) {
+      this.mirrorAt.setFromMatrixPosition(mirror);
+      this.mirrorTo.setFromMatrixColumn(mirror, 2);
+    }
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     this.view.setFromProjectionMatrix(world.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.margin = margin;
@@ -277,27 +349,39 @@ export class Fleet {
   /** Draws a car, unless it is out of sight. `ground` is its place on the road, `body` that of the body on its springs. */
   add(id: ArchetypeId, ground: Matrix4, body: Matrix4, paint: Color, lights: Lights, seed: number, roll: number, steer: number, blur: number, rim: Color) {
     const { length, z0, z1 } = bodyOf(id);
-    const { around, eye } = this;
-    around.center.set(0, 1.5, (z0 + z1) / 2).applyMatrix4(ground);
-    around.radius = length / 2 + 2 + (this.mirrored ? 0 : this.margin);
-    const seen = this.view.intersectsSphere(around);
-    if (!seen && !this.mirrored && this.margin < Infinity) return false;
-    // Small mirrors do not show how simple a model is
-    const distant = around.center.distanceTo(eye) > this.simpleFrom || (this.simpleInMirrors && this.mirrored && !seen);
-    this.get(id).add(body, paint, lights, seed, distant);
-    addWheels(distant ? this.farWheels : this.wheels, id, ground, roll, steer, blur, rim);
-    return true;
+    const { around, eye, margin, simpleFrom } = this;
+    const { center } = around.set(place.set(0, 1.5, (z0 + z1) / 2).applyMatrix4(ground), length / 2 + 2);
+    const away = center.distanceTo(eye), model = this.get(id);
+    const seen = this.view.intersectsSphere(around) || margin === Infinity;
+    const behind = this.mirror !== null && place.copy(center).sub(this.mirrorAt).dot(this.mirrorTo) > -length / 2 - 2;
+    if (seen) {
+      model.add(body, paint, lights, seed, away > simpleFrom[0]);
+      addWheels(this.wheels[away > ROUND_WHEELS ? 1 : 0], id, ground, roll, steer, blur, rim);
+    }
+    if (behind) {
+      model.addBehind(body, paint, lights, seed, center.distanceTo(this.mirrorAt) > simpleFrom[1]);
+      addWheels(this.wheels[2], id, ground, roll, steer, blur, rim);
+    }
+    around.radius += margin;
+    const casts = seen || this.view.intersectsSphere(around);
+    if (casts) this.casters.add(id, body, away);
+    return casts || behind;
+  }
+
+  /** Readies the shadows for a map that reaches so many metres from the eye, or takes them away again with 0. */
+  cast(reach: number) {
+    this.casters.show(reach);
   }
 
   begin() {
-    this.wheels.begin();
-    this.farWheels.begin();
+    for (const wheels of this.wheels) wheels.begin();
+    this.casters.begin();
     for (const model of this.models.values()) model.begin();
   }
 
   end() {
-    this.wheels.end();
-    this.farWheels.end();
+    for (const wheels of this.wheels) wheels.end();
+    this.casters.end();
     for (const model of this.models.values()) model.end();
   }
 }

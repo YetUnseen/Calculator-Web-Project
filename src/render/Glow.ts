@@ -3,6 +3,7 @@ import {
   ShaderMaterial, Vector3
 } from 'three';
 import { FOG_GLSL, SAFE_GLSL, SKY_GLSL } from './glsl';
+import { send } from './buffers';
 import { shared } from './shared';
 
 const instanced = (count: number, size: number) => {
@@ -64,7 +65,8 @@ export class Glares {
   end() {
     this.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
-    this.places.needsUpdate = this.colours.needsUpdate = true;
+    send(this.places, this.count);
+    send(this.colours, this.count);
   }
 }
 
@@ -143,7 +145,7 @@ export class GroundPatches {
   end() {
     this.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
-    for (const row of this.rows) row.needsUpdate = true;
-    this.colours.needsUpdate = true;
+    for (const row of this.rows) send(row, this.count);
+    send(this.colours, this.count);
   }
 }

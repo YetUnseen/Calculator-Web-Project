@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { SaveFile } from '../../src/save/saveData.ts';
 import { Drive } from '../../src/sim/Drive.ts';
 import { HighwayEconomy } from '../../src/sim/economy.ts';
@@ -212,9 +212,13 @@ test('a car heard of ten times a second is shown close to where it really is', (
   assert.ok(step < 3, `jerks of ${step} m/s`);
 });
 
-/** Two games in one room, with news that takes 60 ms each way. */
-function twoGames(room: Record<string, unknown>) {
-  let now = 0;
+/** Two games in one room, with news that takes 60 ms each way. Every run of the test is the same. */
+function twoGames(t: TestContext, room: Record<string, unknown>) {
+  let now = 0, state = 20270101;
+  t.mock.method(Math, 'random', () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  });
   const lobby = new Lobby(() => now * 1000);
   const mail: [at: number, deliver: () => void][] = [];
   const later = (deliver: () => void) => mail.push([now + 0.06, deliver]);
@@ -248,7 +252,9 @@ function twoGames(room: Record<string, unknown>) {
       if (i % 6 === 0) lobby.tick();
     }
   };
-  return { ada, ben, run, crashes, close: () => games.forEach(({ session }) => session?.close()) };
+  // The sessions' timers would keep a test that failed from ending
+  t.after(() => games.forEach(({ session }) => session?.close()));
+  return { ada, ben, run, crashes };
 }
 
 /** Holds a car in the middle of a lane. */
@@ -256,9 +262,9 @@ function steer({ player, input }: Drive, d: number) {
   input.steer = Math.max(-1, Math.min(1, (d - player.d) * 0.25 - player.yawRel * 3));
 }
 
-test('running into someone else in the room pushes both cars, unless the room says no', () => {
+test('running into someone else in the room pushes both cars, unless the room says no', (t) => {
   for (const contact of [true, false]) {
-    const { ada, ben, run, close } = twoGames({ traffic: -1, contact });
+    const { ada, ben, run } = twoGames(t, { traffic: -1, contact });
     run(1);
     ben.drive.player.s = ada.drive.player.s - 60;
     ben.drive.player.speed = 9;
@@ -274,12 +280,12 @@ test('running into someone else in the room pushes both cars, unless the room sa
       assert.deepEqual(bumps, [0, 0]);
       assert.ok(ben.drive.player.s > ada.drive.player.s + 20, 'drives through');
     }
-    close();
+    t.mock.restoreAll();
   }
 });
 
-test('people who drive together see the same traffic', () => {
-  const { ada, ben, run, close } = twoGames({ traffic: 1, damage: 0 });
+test('people who drive together see the same traffic', (t) => {
+  const { ada, ben, run } = twoGames(t, { traffic: 1, damage: 0 });
   ben.drive.player.s = ada.drive.player.s + 40;
   run(25, () => {
     for (const { drive } of [ada, ben]) {
@@ -296,10 +302,11 @@ test('people who drive together see the same traffic', () => {
     assert.ok(twin || car.s > ada.drive.player.s + 560 || car.s < ada.drive.player.s - 100, `a ${car.typeKey} at ${car.s} that only one of them sees`);
   }
   // Whoever stays alone keeps the cars that are there, and they drive on by themselves
+  const near = seen.filter(({ s }) => s > ben.drive.player.s - 60 && s < ben.drive.player.s + 250);
   ada.session!.stepAway();
   ada.drive.player.s += 5000;
   run(3);
   assert.equal(ben.drive.traffic.led, false);
-  assert.ok(ben.drive.traffic.vehicles.length > 8);
-  close();
+  const left = near.filter((car) => ben.drive.traffic.vehicles.includes(car));
+  assert.ok(near.length > 2 && left.length === near.length, `${left.length} of ${near.length} are left`);
 });

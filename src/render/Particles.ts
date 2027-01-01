@@ -3,6 +3,7 @@ import {
   OneMinusSrcAlphaFactor, ShaderMaterial, type Vector3
 } from 'three';
 import { FOG_GLSL, SAFE_GLSL, SKY_GLSL } from './glsl';
+import { send } from './buffers';
 import { shared } from './shared';
 
 const CAPACITY = 700;
@@ -120,6 +121,7 @@ export class Particles {
     live.length = n;
     this.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
-    this.place.needsUpdate = this.look.needsUpdate = true;
+    send(this.place, n);
+    send(this.look, n);
   }
 }
