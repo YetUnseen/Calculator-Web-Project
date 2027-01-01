@@ -5,6 +5,7 @@ import {
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
+import { isDay, type DailyState } from '../data/daily';
 import { GOAL_IDS, goalOf, type GoalId, type GoalState } from '../data/goals';
 import type { TransmissionMode } from '../sim/types';
 import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
@@ -75,6 +76,7 @@ export interface SaveState {
   crashStreak: number;
   stats: { citiesVisited: number };
   goals: Record<GoalId, GoalState>;
+  daily: DailyState;
   settings: Settings;
 }
 
@@ -127,8 +129,14 @@ export function createDefaultState(): SaveState {
     crashStreak: 0,
     stats: { citiesVisited: 0 },
     goals: sanitizeGoals(null, 0),
+    daily: sanitizeDaily(null),
     settings: makeDefaultSettings()
   };
+}
+
+function sanitizeDaily(raw: unknown): DailyState {
+  if (!isObject(raw) || !isDay(raw.day)) return { day: '', row: 0 };
+  return { day: raw.day, row: clamp(Math.floor(finite(raw.row, 1)), 1, 100000) };
 }
 
 /** @param km what was driven before there were goals, which counts too */
@@ -256,6 +264,7 @@ export function migrateSave(parsed: unknown): SaveState {
       citiesVisited: Math.max(0, Math.floor(finite(isObject(parsed.stats) ? parsed.stats.citiesVisited : 0, 0)))
     },
     goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
+    daily: sanitizeDaily(parsed.daily),
     settings: sanitizeSettings(parsed.settings)
   };
 }

@@ -4,6 +4,7 @@ import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
 import { BARRIER, BARRIER_COST, BARRIER_KMH, isTolled, tollBetween } from './tolls';
+import { DAILY_METRES, dayOf } from '../data/daily';
 import type { DriveMode } from '../data/driveModes';
 import type { Goal, GoalId } from '../data/goals';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
@@ -71,6 +72,7 @@ export interface DriveEvents {
   radarPass: { speedKmh: number; limitKmh: number };
   /** A step of a goal is done. */
   goal: { goal: Goal; target: number; reward: number };
+  daily: { row: number; reward: number };
   /** Through the gate of a toll plaza: what was due there and what was paid of it, nothing where one comes onto the toll road, and what a broken barrier cost. */
   toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number };
   radarBeep: { urgency: number };
@@ -436,6 +438,10 @@ export class Drive {
     const { player, weather } = this, km = this._driven / 1000;
     this._driven = 0;
     this._cleanKm += km;
+    if (player.distanceMeters >= DAILY_METRES) {
+      const daily = this.economy.claimDay(dayOf(new Date()));
+      if (daily) this._emit('daily', daily);
+    }
     this._count('distance', km);
     if (weather.isNight) this._count('night', km);
     if (weather.precip !== 'none') this._count('weather', km);

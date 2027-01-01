@@ -1,5 +1,6 @@
 import { CHASSIS } from '../data/chassis';
 import { clamp } from '../core/math';
+import { nextDay } from '../data/daily';
 import { goalOf, type Goal, type GoalId } from '../data/goals';
 import type { CarSpecs, TransmissionMode } from './types';
 import {
@@ -418,6 +419,17 @@ export class HighwayEconomy {
     this._earn(step[1]);
     this.save();
     return { goal, target: step[0], reward: step[1] };
+  }
+
+  /** Pays the bonus of a new day, once. */
+  claimDay(today: string) {
+    const next = nextDay(this.state.daily, today);
+    if (!next) return null;
+    const { day, row, reward } = next;
+    this.state.daily = { day, row };
+    this._earn(reward);
+    this.save();
+    return { row, reward };
   }
 
   applyFine(amount: number) {

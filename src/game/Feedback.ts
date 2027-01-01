@@ -123,6 +123,12 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(reward)} ${goal.name}`);
   }
 
+  daily({ row, reward }: DriveEvents['daily']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message(row > 1 ? `Day ${row} in a row` : 'First drive today', 3);
+    this.parts.toasts.bonus(`+${formatMoney(reward)} for today`);
+  }
+
   toll({ name, entry, due, paid, broken, d }: DriveEvents['toll']) {
     const { audio, toasts, view } = this.parts;
     if (broken) {

@@ -23,6 +23,8 @@ The garage has a list of goals (`src/data/goals.ts`): distance, clean and close 
 Bosphorus, toll gates and more, each in steps that pay at once. Progress is kept in the save; older saves start with the distance they
 already have.
 
+The first kilometre of each day pays a bonus that grows with every day in a row (`src/data/daily.ts`).
+
 `Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
