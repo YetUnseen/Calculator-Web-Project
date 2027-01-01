@@ -117,7 +117,7 @@ const COLOUR = /* glsl */`
     if(top<.5){ vec4 d2=texture2D(tDecal,P.x<0.?sideAt:vec2(u,${f(LAYOUT.top[0])}+${f(LAYOUT.top[1])}*(1.-v))); decal=mix(d2,decal,decal.a); }
     }
     if(uLook.x>.5&&m.r<.5&&m.g<.1&&m.b>.5&&max(l.r,max(l.g,l.b))<.1) m.b=.4;
-    if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&m.g<.1){
+    if(uRoof.w>0.&&top>.5&&P.z>uRoofSpan.x&&P.z<uRoofSpan.y&&P.y>mix(uCabin.z,uCabin.w,.6)&&m.g<.1){
       m.rb=vec2(1.); if(uRoof.w<2.5) paint=uRoof.rgb;
       if(uRoof.w>1.5&&uRoof.w<2.5){ vec2 weave=P.xz*90.; float k=step(.5,fract((floor(weave.x)+floor(weave.y))*.25)); paint*=mix(1.,.55+.9*k,smoothstep(12.,4.,close)); }
     }
@@ -205,7 +205,8 @@ const COLOUR = /* glsl */`
       else if(part<3.5){ light=amberLight; k=vState.z*9.; }
       else if(part<4.5){ light=amberLight; k=vState.w*9.; }
       else { float c=fract(t*1.55+(part>5.5?.5:0.)); k=vExtra.x*step(c,.42)*step(.35,fract(c*9.))*16.; light=part>5.5?vec3(.05,.16,1.):vec3(1.,.03,.02); }
-      gGlow=light*k; gRough=.12; gCoat=1.;
+      // Simple models have one large lamp instead of a small one and what is around it
+      gGlow=light*k*(vSurface.z>0.?vSurface.z:1.); gRough=.12; gCoat=1.;
     } else if(part>9.5){
       // A red lens that only glows a little from the light beside it
       diffuseColor.rgb=uLook.y<.5?vColour:uLook.y<1.5?vec3(.02,.004,.004):vec3(.42,.36,.36); gGlow=redLight*(on*.1+brake*.5)*(uLook.y>.5&&uLook.y<1.5?.5:1.); gCoat=1.;
@@ -246,7 +247,7 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
     uTint: { value: new Color(0.34, 0.38, 0.38) },
     uStripe: { value: new Vector4(1, 1, 1, 0) },
     uFinish: { value: new Vector4(...FINISHES.stock) },
-    uRoof: { value: new Vector4(0, 0, 0, 0) },
+    uRoof: { value: shape.design?.carbonRoof ? new Vector4(0.018, 0.02, 0.024, 2) : new Vector4(0, 0, 0, 0) },
     uRoofSpan: { value: new Vector2(lines.z(brow), lines.z(crown)) },
     uLook: { value: new Vector4(0, 0, 0, 0) },
     uHeadlight: { value: new Vector3(1, 0.95, 0.86) }
@@ -255,8 +256,11 @@ export function bodyUniforms(lines: Lines, sheets: BodySheets) {
 
 export type BodyUniforms = ReturnType<typeof bodyUniforms>;
 
-/** Paint, glass, lamps and trim of a vehicle. Works for one car or for many at once. */
-export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' | 'lining' = 'shell') {
+/**
+ * Paint, glass, lamps and trim of a vehicle. Works for one car or for many at once.
+ * @param inset how many metres the lining lies below the paint
+ */
+export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' | 'lining' = 'shell', inset = 0) {
   const material = new MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.03, roughness: 0.4, metalness: 0 });
   if (kind === 'glass') {
     // Reflections stay at full strength, however clear the glass. The glow of what lies behind it is kept
@@ -272,10 +276,11 @@ export function vehicleMaterial(uniforms: BodyUniforms, kind: 'shell' | 'glass' 
   const start = kind === 'shell' ? '' : kind === 'glass' ? '#define GLASS_ONLY\n' : '#define LINING\n';
   return lit(material, {
     key: `vehicle-${kind}`,
-    uniforms,
-    vertexPars: `attribute vec4 aSurface; attribute vec3 aColour, aPaint; attribute vec4 aState; attribute vec2 aExtra;
+    uniforms: kind === 'lining' ? { ...uniforms, uInset: { value: inset } } : uniforms,
+    vertexPars: `${kind === 'lining' ? 'uniform float uInset;' : ''} attribute vec4 aSurface; attribute vec3 aColour, aPaint; attribute vec4 aState; attribute vec2 aExtra;
       varying vec3 vP, vEye, vColour; varying vec4 vSurface; varying vec3 vPaint; varying vec4 vState; varying vec2 vExtra; varying vec3 vN;`,
     vertex: /* glsl */`
+      ${kind === 'lining' ? 'transformed-=normal*uInset;' : ''}
       vP=position; vN=normal; vColour=aColour; vSurface=aSurface; vPaint=aPaint; vState=aState; vExtra=aExtra;
       { mat4 M=modelMatrix*instanceMatrix; vEye=((M*vec4(position,1.)).xyz-cameraPosition)*mat3(M); }`,
     fragmentPars: start + PARS,

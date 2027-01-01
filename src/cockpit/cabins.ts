@@ -160,6 +160,11 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
     ...PLAIN, leather: 0x3b322a, insert: 0x6a5642, lining: 0xa39a88, stitch: 0x2c251f, dash: 0x1b1a18, accent: 'gloss', screen: { form: 'set', w: 0.165 },
     wheel: { form: 'round', spokes: 2, r: 0.197, color: 0x151515, metal: 0x2a2b2d }, lever: 'stick', handbrake: true, seats: 'comfort', seat: 0.27,
     cluster: { face: '#141413', ink: '#f1efe4', needle: '#ff7a2a', accent: '#ff9a3a', analog: true }
+  },
+  // Toyota GR Supra A90: a deep, narrow dash, the rev counter in the middle, red and black seats
+  supra: {
+    ...PLAIN, leather: 0x7c1418, insert: BLACK, lining: 0x1f2023, stitch: 0xc9ccd0, accent: 'carbon', screen: { form: 'float', w: 0.25, up: 0.015, turn: -0.04 },
+    wheel: { form: 'round', spokes: 3, r: 0.182 }, lever: 'selector', seats: 'sport', seat: 0.25, cluster: { face: '#08090b', ink: '#f2f4f6', needle: '#ff4a3a', accent: '#ff4a3a', centre: true }
   }
 };
 

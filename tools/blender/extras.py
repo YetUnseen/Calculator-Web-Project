@@ -73,8 +73,9 @@ def flutes(car, material, z, x0, x1, y0, y1, pitch=.012, depth=.0022, across=Fal
 
 def lamp(car, at, r, axis=(0, 0, 1), core='projector', bezel='dark', depth=.05):
     """A round lamp: a bright ring in the front, a bowl, and the lens in its middle."""
-    car.lathe([(r * 1.06, .012), (r * 1.06, 0), (r, -.003), (r * .95, .002)], 'chrome', at, axis, 28); car.lathe([(r * .95, .002), (r * .8, depth * .55), (r * .52, depth)], bezel, at, axis, 28)
+    car.lathe([(r * .95, .002), (r, -.003), (r * 1.06, 0), (r * 1.06, .012)], 'chrome', at, axis, 28); car.lathe([(r * .52, depth), (r * .8, depth * .55), (r * .95, .002)], bezel, at, axis, 28)
     car.lathe([(0, depth * .35), (r * .28, depth * .4), (r * .47, depth * .62), (r * .52, depth)], core, at, axis, 24)
+    car.lathe([(r * 1.06, .012), (r * 1.06, depth)], bezel, at, axis, 28)
 
 
 def pipe(car, at, w, h=None, r=None, material='chrome', wall=.0035, depth=.14, axis=(0, 0, -1), dark='hole'):
@@ -221,7 +222,7 @@ def slab(car, poly, material, place, thick=.012, bevel=.002, segments=2):
         if bevel: bmesh.ops.bevel(b, geom=[e for e in b.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-9], offset=bevel, segments=segments, affect='EDGES', profile=.5)
         bmesh.ops.triangulate(b, faces=b.faces)
         for q in b.verts: q.co = Vector(place(*q.co))
-        bmesh.ops.recalc_face_normals(b, faces=b.faces); me = bpy.data.meshes.new('b'); b.to_mesh(me); b.free(); car.take(me, material, 40); bpy.data.meshes.remove(me)
+        b.normal_update(); bmesh.ops.recalc_face_normals(b, faces=b.faces); me = bpy.data.meshes.new('b'); b.to_mesh(me); b.free(); car.take(me, material, 40); bpy.data.meshes.remove(me)
 
 
 def upright(x, lean=0.0):
@@ -290,9 +291,21 @@ def oval(car, material, place, at, a, b, nu=33, nv=5, flip=False):
     patch(car, material, lambda u, v: place(at[0] + a * u, at[1] + b * v * np.sqrt(np.maximum(1 - u * u, 0) + .002)), np.linspace(-1, 1, nu), np.linspace(-1, 1, nv), flip)
 
 
-def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint'):
-    """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there."""
+def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='paint', down=None):
+    """The edges of the wheel arches turned inwards, and what is behind them. Below `low` there is no edge: the body ends there.
+    `down`: how low the housings behind reach, straight down from the end of the arch."""
     n = len(car.parts); car.sink(skin, 'arch', (-deep, 0, 0), None, material)
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
-    kit.wells(wheels, sizes, reach)
+    kit.wells(wheels, sizes, reach, down)
+
+
+def housings(car, skin, wheels, sizes, inner=.13, inset=.022):
+    """What is behind the wheel arches, like `Kit.wells`, but kept inside flanks that are drawn in further down (`skin.field.side`)."""
+    for (x, y, z, r, w), (rx, ry) in zip(wheels, sizes):
+        a = np.linspace(-.45, math.pi + .45, 30); inn = x - w / 2 - inner; rows = []
+        for t, k in ((1, .002), (.5, .012), (0, .012)):
+            py, pz = y + np.sin(a) * (ry + k), z + np.cos(a) * (rx + k); out = np.minimum(x + w / 2 - .03, skin.field.side(pz, py) - inset); rows.append(np.stack([inn + (out - inn) * t, py, pz], 1))
+        m = len(a); v = np.vstack(rows + [[[inn, y, z]]]); f = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(2) for j in range(m - 1)]; tri = [q for a0, b0, c0, d0 in f for q in ((a0, b0, c0), (a0, c0, d0))] + [(2 * m + j, 2 * m + j + 1, 3 * m) for j in range(m - 1)]
+        f = np.array(tri); n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); mid = v[f].mean(1); look = np.array([x + .3, y, z]) - mid; flip = (n * look).sum(1) < 0; f[flip] = f[flip][:, ::-1]
+        car.mesh(v, soft_normals(v, f), f, 'under')

@@ -2,9 +2,9 @@
 from extras import *
 
 L, W, H = 4.811, 1.941, 1.379
-WF, WR, RW = 0.985, 3.705, 0.353
-WHEELS = [(0.7905, RW, WF, 0.353, 0.30), (0.7905, RW, WR, 0.353, 0.30)]
-PLATES = {'front': dict(y=.375, z=-.020, tilt=0), 'rear': dict(y=.560, z=L + .004, tilt=0)}
+WF, WR, RF, RR = 0.985, 3.705, 0.357, 0.364
+WHEELS = [(0.800, RF, WF, RF, 0.295), (0.792, RR, WR, RR, 0.315)]
+PLATES = {'front': dict(y=.487, z=.012, tilt=0), 'rear': dict(y=.555, z=L - .012, tilt=0)}
 BOX = ((0, 0.08, -0.03), (1.0, 1.42, 4.87))
 ease = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
 
@@ -13,7 +13,7 @@ def solid():
     # Seen from the side: how far out the flank stands, along lines from sill to shoulder
     ends = lambda k, d=.925, r=.925: [(0, .64 - k), (.08, .755 - k), (.20, .835 - k), (.38, .888 - k), (.62, d - k), (1.3, d - k), (3.4, d - k), (4.1, r - k), (4.35, r - .022 - k), (4.6, r - .080 - k), (4.75, r - .150 - k), (4.811, r - .20 - k)]
     side = Field((-0.05, 4.9), (0.0, 1.25), [
-        ([(0, .15), (4.811, .16)], ends(.012), .010), ([(0, .235), (1.4, .225), (3.3, .225), (4.811, .26)], ends(.006), .010), ([(0, .275), (1.4, .262), (3.3, .262), (4.811, .30)], ends(.028), .012),
+        ([(0, .15), (4.811, .16)], ends(.012), .010), ([(0, .235), (1.4, .225), (3.3, .225), (4.811, .26)], ends(.006), .010), ([(0, .275), (1.4, .262), (3.3, .262), (4.811, .30)], ends(.016), .012),
         ([(0, .40), (1.5, .40), (3.1, .48), (4.811, .48)], ends(.002), .022), ([(0, .56), (1.5, .57), (3.1, .64), (4.811, .66)], ends(.016), .05),
         ([(0, .72), (.3, .782), (.985, .822), (1.6, .822), (2.4, .832), (3.1, .868), (3.705, .905), (4.3, .925), (4.811, .915)], ends(-.004), .010),
         ([(0, .745), (.3, .806), (.985, .848), (1.6, .848), (2.4, .858), (3.1, .894), (3.705, .931), (4.3, .950), (4.811, .940)], ends(.012), .010),
@@ -23,7 +23,7 @@ def solid():
     swell = lambda z0, z1, z2, z3: (lambda z: ease(z0, z1, z) * (1 - ease(z2, z3, z)))
     crease = curve([(0, .732), (.3, .794), (.985, .835), (1.6, .835), (2.4, .845), (3.1, .881), (3.705, .918), (4.3, .938), (4.811, .928)])
     for along, k in ((swell(.10, .75, 1.10, 1.62), .046), (swell(2.75, 3.55, 3.85, 4.60), .046)): side.add(lambda z, y, a=along, k=k: k * a(z) * (1 - ease(-.05, .10, y - crease(z))) * (.80 + .20 * ease(.12, .50, y)))
-    for z0 in (WF, WR): arch_lip(side, z0, RW, .404, .006, .014, .16)
+    for z0, y0, r0 in ((WF, RF, .408), (WR, RR, .414)): arch_lip(side, z0, y0, r0, .006, .014, .16)
     side.press(rounded(box(2.700, .822, 2.930, .872), .022), -.014, .007)
     # Bonnet and boot from above: height, from the middle outwards
     line = [(0, .705), (.03, .762), (.08, .800), (.25, .842), (.6, .893), (1.0, .938), (1.4, .974), (1.62, .992), (2.2, 1.03), (3.6, 1.08), (4.2, 1.088), (4.45, 1.084), (4.68, 1.086), (4.74, 1.082), (4.811, 1.02)]
@@ -36,13 +36,15 @@ def solid():
     ], 0.0, soft_u=.02)
     bow = lambda b, k=1: [(0, b), (.2, b + .006 * k), (.4, b + .028 * k), (.6, b + .080 * k), (.75, b + .160 * k), (.85, b + .255 * k), (.98, b + .46 * k)]
     front = Field((0, 1.05), (0.0, 1.15), [
-        (.14, bow(.075), .010), (.19, bow(.045), .012), (.32, bow(.020), .04), (.47, bow(.010), .03), (.60, bow(.002), .05), (.72, bow(.0), .03), (.785, bow(.022), .015), (.83, bow(.075), .015), (1.0, bow(.45), .05),
+        (.14, bow(.080), .010), (.19, bow(.052), .012), (.32, bow(.036), .04), (.445, bow(.030), .015), (.525, bow(.036), .015), (.64, bow(.014), .04), (.745, bow(.0), .02), (.788, bow(.016), .012), (.83, bow(.075), .012), (1.0, bow(.45), .05),
     ], 0.0)
     bow2 = lambda b: [(0, b), (.3, b + .008), (.5, b + .032), (.65, b + .070), (.78, b + .135), (.88, b + .225), (.98, b + .42)]
     rear = Field((0, 1.05), (0.0, 1.25), [
         (.16, bow2(.12), .02), (.30, bow2(.045), .02), (.44, bow2(.006), .03), (.60, bow2(.0), .03), (.70, bow2(.010), .015), (.745, bow2(.040), .015), (.86, bow2(.048), .05),
         (.985, bow2(.020), .015), (1.03, bow2(.022), .010), (1.08, bow2(.08), .012),
     ], 0.0)
+    # The place of the number plate in the rear bumper
+    rear.press([(-.3, .645), (.300, .645), (.262, .470), (-.3, .470)], .018, .011)
     # Cabin
     gside = Field((1.1, 4.9), (0.75, 1.5), [
         (.85, [(1.4, .82), (2.0, .875), (3.2, .885), (3.7, .86), (4.3, .76), (4.8, .66)], .03),
@@ -82,7 +84,7 @@ def model(cell=0.011):
     rw = across([(0, 3.180), (.30, 3.172), (.535, 3.140, 0), (.565, 3.50), (.570, 3.90), (.545, 4.090, 0), (.40, 4.135), (.2, 4.155), (0, 4.160)])
     cut('trim', TOP, zx(rw), only='body', where=behind(2.9)); cut('screen', TOP, zx(rw.buffer(-.022)), only='trim', where=behind(2.9))
     # --- wheel arches
-    k.arch(WF, RW, .400, .388); k.arch(WR, RW, .400, .388)
+    k.arch(WF, RF, .402, .394); k.arch(WR, RR, .408, .400)
     # --- narrow lamps on either side of a mouth as wide as the nose, and a second one below
     v = corner(42); hl = poly3(v, [(.622, .702, .10, 0), (.640, .772, .125, 0), (.74, .792, .175), (.84, .814, .27), (.915, .838, .41), (.945, .852, .52, 0), (.935, .800, .47), (.90, .762, .36), (.82, .730, .25), (.72, .708, .155)])
     cut('headlamp', v, hl.buffer(-.002), where=ahead(.75)); k.ring(v, hl, .005, where=ahead(.75))
@@ -94,10 +96,10 @@ def model(cell=0.011):
     slot = shape([(1.478, .800), (1.520, .790), (1.512, .66), (1.478, .520), (1.448, .515), (1.455, .66)]); cut('slot', SIDE, slot)
     # --- three upright lamps on each side of a black panel
     tailend = behind(4.35); panel = across([(0, .752), (.5, .752), (.80, .760), (.850, .785), (.862, .87), (.850, .945), (.80, .966), (.5, .968), (0, .968)]); cut('panel', REAR, panel, where=tailend)
-    bars = [rounded(Polygon([(x, .774), (x + .085, .774), (x + .105, .946), (x + .020, .946)]), .010) for x in (.440, .562, .684)]
+    bars = [rounded(Polygon([(x, .768), (x + .094, .768), (x + .112, .953), (x + .018, .953)]), .012) for x in (.430, .558, .686)]
     for q in bars: cut('tail', REAR, q, only='panel', where=tailend)
     # --- shut lines
-    gap(SIDE, [(1.800, .955), (1.745, .925), (1.700, .860), (1.680, .70), (1.678, .50), (1.690, .265)]); gap(SIDE, [(3.030, .985), (3.062, .90), (3.058, .74), (3.010, .52), (2.930, .36), (2.860, .265)]); gap(SIDE, [(1.40, .262), (3.29, .262)], .004)
+    gap(SIDE, [(1.800, .955), (1.745, .925), (1.700, .860), (1.680, .70), (1.678, .50), (1.690, .265)]); gap(SIDE, [(3.030, .985), (3.062, .90), (3.058, .74), (3.010, .52), (2.930, .36), (2.860, .265)]);
     gap(SIDE, [(.575, .800), (.590, .70), (.585, .55), (.590, .45)], .0035); gap(SIDE, [(4.42, .755), (4.30, .720), (4.10, .690)], .0035)
     up = lambda p: p[:, 1] > .74
     hood = [(.630, .128), (.72, .190), (.800, .34), (.822, .60), (.826, 1.0), (.818, 1.35), (.800, 1.71)]; gap(TOP, [(z, x) for x, z in hood], .0045, where=up); gap(TOP, [(.120, .64), (.066, .4), (.044, .2), (.038, 0)], .0045, where=up)
@@ -109,16 +111,18 @@ def model(cell=0.011):
 
     k.shell({'trim': 'gloss', 'side': 'glass', 'screen': 'glass', 'headlamp': 'cover', 'panel': 'gloss', 'tail': 'cover', 'reflector': 'red', 'diffuser': 'black', 'cowl': 'black'})
     c.skin(s, {'flap': 'gap:left'}); c.skin(s, {'flap': 'paint:right'})
-    c.sink(s, 'arch', (-.030, 0, 0), None, 'paint'); k.wells(WHEELS, [(.400, .388), (.400, .388)])
+    arches(c, s, k, WHEELS, [(.402, .394), (.408, .400)], .165)
     # --- head lamps: two projectors and three bars of light at their outer end
     c.sink(s, 'headlamp', (-.020, 0, .080), 'lampin', 'lampin')
-    for (x, y, z), r in (((.705, .742, .170), .030), ((.785, .764, .235), .028)): lamp(c, (x, y, z), r)
-    for i, (x, y, z) in enumerate(((.862, .790, .330), (.894, .803, .385), (.922, .817, .445))): c.tube([(x - .012, y - .030, z - .010), (x, y, z), (x + .008, y + .024, z + .010)], .006, 'ring', sides=8, flat=1.6)
+    for (x, y, z), r in (((.712, .744, .178), .031), ((.792, .766, .245), .029)): lamp(c, (x, y, z), r, depth=.035)
+    for u, w in ((.0, 0), (.055, .016), (.108, .032)):
+        e = v((.868, .790, .36)); c.tube([tuple(k.on(v, e[0] + u + d * .32, e[1] + w + d, -.010)[0]) for d in (-.028, 0, .026)], .0065, 'ring', sides=8, flat=1.5)
     # --- mouths behind a mesh of diamonds
-    mesh = lambda b: (lambda u, w, t: (u, w, float(field_z(s, u, w)) + b - t)); net = lambda q, b: c.plate(hexes(q.intersection(half).buffer(-.002), .036, .0048, 1.5), 'mesh', mesh(b), 0)
-    c.sink(s, 'grille', (0, 0, .09), 'hole', 'black'); net(gr, .045); c.sink(s, 'intake', (0, 0, .09), 'hole', 'black'); net(low, .055)
+    mesh = lambda b: (lambda u, w, t: (u, w, float(field_z(s, u, w)) + b - t)); web = lambda q, b: c.plate(hexes(q.intersection(half).buffer(-.002), .036, .0048, 1.5), 'mesh', mesh(b), 0)
+    c.sink(s, 'grille', (0, 0, .09), 'hole', 'black'); web(gr, .045); c.sink(s, 'intake', (0, 0, .09), 'hole', 'black'); web(low, .055)
     c.sink(s, 'duct', (-.02, 0, .09), 'hole', 'black')
-    for y in (.28, .35, .42): slat(c, (0, 0, 0), [(x, y + (x - .7) * .16, float(field_z(s, x, y)) + .020) for x in np.linspace(.692, .884, 8)], .05, .010, 'black', 8)
+    for y in (.28, .35, .42): slat(c, (0, 0, 0), [(x, y + (x - .7) * .16, float(field_z(s, x, y)) + .020) for x in np.linspace(.670, .884, 8)], .05, .010, 'black', 8)
+    at = (.300, .655, float(field_z(s, .300, .655)) + .034); roundel(c, at, (0, -.12, -1), .046, ':left')
     # --- splitter with upright ends
     edge = lambda x: float(field_z(s, x, .16)) + .015; path = [(x, .122, edge(x)) for x in np.linspace(0, .80, 13)] + [(.872, .122, .36), (.912, .122, .50), (.922, .122, .60)]
     sweep(c, [(.060, -.006), (.062, .003), (.050, .010), (-.05, .012), (-.05, -.008)], path, 'black')
@@ -129,22 +133,22 @@ def model(cell=0.011):
         wide = float(np.interp(z, [.56, .64, 1.12, 1.2], [.30, .332, .298, .25])); y = lambda x: float(k.on(TOP, .52, x)[0][1])
         slat(c, (0, 0, 0), [(x, float(np.interp(z, [.6, 1.0, 1.4], [.888, .934, .970])) - .012 - x * x * .05, z) for x in np.linspace(0, wide, 7)], .072, .008, 'black', -24)
     c.sink(s, 'slot', (-.030, 0, .015), 'hole', 'black')
-    # --- tail lamps: deep bars, each with a line of light round its edge
-    c.sink(s, 'tail', (0, 0, -.026), 'red', 'gloss')
-    for q in bars:
-        inner = q.buffer(-.012); core = inner.buffer(-.014); at = lambda u, w, t: (u, w, float(field_z(s, u, w, 'back')) - .010 + t)
-        c.plate(rounded(inner, .006).difference(core), 'redbar', at, .012)
-    # --- pipes, fins, the lip of the boot
-    for x in (.505, .635): pipe(c, (x, .285, L - .055 - (x - .5) * .30), .104, material='chrome')
-    for x in (.10, .24, .38): c.plate(Polygon([(4.36, .20), (4.72, .335), (4.752, .33), (4.745, .185), (4.40, .165)]), 'black', lambda u, w, t, x=x: (x + t, w, u), .007)
+    # --- tail lamps: panes of red glass, each with a frame of light
+    c.sink(s, 'tail', (0, 0, -.014), 'red', 'gloss'); at = lambda b: (lambda u, w, t: (u, w, float(field_z(s, u, w, 'back')) - b + t))
+    for q in bars: c.plate(rounded(q.buffer(-.007), .006).difference(rounded(q.buffer(-.025), .003)), 'redbar', at(.005), .008)
+    # --- pipes, a floor that rises between them, its fins
+    for x in (.530, .656): pipe(c, (x, .285, L - .040 - (x - .5) * .32), .106)
+    slab(c, rounded(Polygon([(-.72, 4.10), (.72, 4.10), (.74, 4.69), (.66, 4.72), (.3, 4.745), (-.3, 4.745), (-.66, 4.72), (-.74, 4.69)]), .01).intersection(half.buffer(10).intersection(box(0, 0, 2, 9))), 'black', lambda u, w, t: (u, .152 + (w - 4.10) * .10 + t, w), .012)
+    for x in (.085, .215, .345): slab(c, Polygon([(4.40, .185), (4.68, .33), (4.770, .345), (4.790, .215), (4.755, .172), (4.42, .155)]), 'black', upright(x), .012, .003)
+    slab(c, Polygon([(4.40, .185), (4.68, .33), (4.740, .345), (4.760, .215), (4.725, .172), (4.42, .155)]), 'black', upright(.455), .012, .003)
+    # --- blades along the sills
+    sweep(c, rrect(.10, .016, .006, at=(-.04, 0)), smooth3([(.950, .142, 1.425), (.940, .142, 1.65), (.934, .142, 2.4), (.940, .142, 3.0), (.952, .142, 3.265)]), 'black')
     # --- the wing on two posts, all carbon
-    foil = [(.135, -.030), (.142, -.018), (.120, -.002), (.06, .014), (-.03, .020), (-.128, .022), (-.134, .040), (-.140, .040), (-.140, .012), (-.03, .000), (.06, -.014), (.115, -.034)]
-    sweep(c, foil, [(0, 1.252, 4.620), (.40, 1.252, 4.620), (.66, 1.246, 4.622), (.755, 1.236, 4.626)], 'carbon:wing')
-    loft(c, [[(x, y, z) for z, y in ((4.468, 1.196), (4.480, 1.262), (4.60, 1.285), (4.775, 1.295), (4.785, 1.215), (4.62, 1.190))] for x in (.752, .760)], 'carbon:wing')
-    loft(c, [[(x, y, z) for z, y in ((4.42, 1.070), (4.60, 1.248), (4.70, 1.262), (4.735, 1.262), (4.700, 1.070))] for x in (.418, .428)], 'carbon:wing')
-    c.box((.05, .010, .33), (.423, 1.090, 4.565), 'carbon:wing', .003)
+    foil(c, [(0, (4.480, 1.222), (4.768, 1.276), .095, .045), (.55, (4.480, 1.222), (4.768, 1.276), .095, .045), (.758, (4.496, 1.218), (4.768, 1.264), .095, .04)], 'carbon:wing')
+    slab(c, rounded(Polygon([(4.465, 1.180), (4.475, 1.262), (4.60, 1.290), (4.785, 1.302), (4.792, 1.205), (4.62, 1.172)]), .012), 'carbon:wing', upright(.762), .009)
+    slab(c, Polygon([(4.425, 1.072), (4.53, 1.170), (4.575, 1.232), (4.705, 1.252), (4.690, 1.170), (4.715, 1.072)]), 'carbon:wing', upright(.420), .013, .003); c.box((.055, .010, .32), (.420, 1.090, 4.57), 'carbon:wing', .003)
     # --- handles, mirrors, wipers
     k.handle(2.815, .848, .205, .028, strip=False, lift=.012)
-    housing(k, (1.010, 1.030, 1.985), (.215, .140, .17), base=(.880, .960, 1.965))
+    door_mirror(c, (1.000, 1.032, 2.050), (.210, .138, .135), (.868, .955, 1.985), tilt=.10)
     for a, b in (((.06, 1.690), (.64, 1.815)), ((-.0, 1.678), (.03, 1.682))): c.tube([tuple(k.on(TOP, a[1] + (b[1] - a[1]) * t, a[0] + (b[0] - a[0]) * t, .010)[0]) for t in np.linspace(0, 1, 7)], .006, 'black', sides=6)
     return s, c

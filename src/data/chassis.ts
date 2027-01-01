@@ -38,7 +38,8 @@ export const CHASSIS: Record<string, ChassisData> = {
   aether_hyper: chassis(1420, 0.43, 0.42, 0.7, 0.85, 0.90, 0.11),
   apex_prototype: chassis(1050, 0.46, 0.36, 0.7, 1, 1.80, 0.10),
   colossus_truck: chassis(9200, 0.52, 1.15, 1, 0.20, 0, 0.06),
-  atmaca_sl: chassis(1010, 0.54, 0.55, 1, 0.10, 0.02, 0.30)
+  atmaca_sl: chassis(1010, 0.54, 0.55, 1, 0.10, 0.02, 0.30),
+  celestia_turbo: chassis(1540, 0.50, 0.46, 1, 0.58, 0.18, 0.15)
 };
 
 /** Torque over the rev range: `low` just above idle, full at `peak`, `end` at the red line. */
