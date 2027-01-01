@@ -42,11 +42,10 @@ const inState = (page, wanted) => page.waitForFunction((s) => document.documentE
 const text = (page, selector) => page.locator(selector).innerText();
 const game = (page, run, value) => page.evaluate(`(${run})(window.__HIGHWAY_GAME__, ${JSON.stringify(value)})`);
 
-async function unlock(page, state = 'driving', frame = page) {
-  for (const key of '190311') await page.keyboard.press(key);
-  await page.keyboard.press('Enter');
-  await inState(frame, state);
-  if (state === 'driving') await startEngine(page, frame);
+/** The page opens into the game by itself, with the engine off. */
+async function begin(page, frame = page) {
+  await inState(frame, 'driving');
+  await startEngine(page, frame);
 }
 
 /** The first car is a manual: it starts with the clutch down. */
@@ -83,8 +82,9 @@ const crash = async (page) => {
 
 check('drives by keyboard for a few seconds', async (page) => {
   await page.goto(HOME);
-  assert.equal(await text(page, '#calc-display'), '0');
-  await unlock(page);
+  assert.equal(await page.title(), 'Highway Drive');
+  assert.ok(await page.locator('#loading-screen').isVisible());
+  await begin(page);
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 15);
   await page.keyboard.down('d');
@@ -96,15 +96,35 @@ check('drives by keyboard for a few seconds', async (page) => {
   await page.keyboard.up('ArrowDown');
 });
 
+check('opens into the game with what an older version saved', async (page) => {
+  await page.goto(`${HOME}package.json`);
+  await page.evaluate(() => localStorage.setItem('highway_drive_save_v1', JSON.stringify({
+    bank: 41250, activeCarId: 'g20_sport', ownedCars: ['starter_hatch', 'g20_sport'], carUpgrades: { g20_sport: { engine: 2 } },
+    settings: { muted: true, metric: false, bindings: { horn: 'KeyO', calculator: 'Backquote' } }
+  })));
+  await page.goto(`${HOME}?debug`);
+  await inState(page, 'driving');
+  assert.match(await text(page, '#hud-bank'), /41,250/);
+  const saved = await game(page, `(g) => {
+    g.economy.save();
+    const { bank, activeCarId, ownedCars, carUpgrades, settings } = JSON.parse(localStorage.getItem('highway_drive_save_v1'));
+    return [bank, activeCarId, ownedCars, carUpgrades.g20_sport.engine, settings.metric, settings.bindings.horn];
+  }`);
+  assert.deepEqual(saved, [41250, 'g20_sport', ['starter_hatch', 'g20_sport'], 2, false, 'KeyO']);
+  // The old key of the calculator does nothing any more
+  await page.keyboard.press('Backquote');
+  await inState(page, 'driving');
+});
+
 check('opens straight from disk', async (page) => {
   await page.goto(`file://${ROOT}index.html`);
-  await unlock(page);
+  await begin(page);
   assert.equal(await text(page, '#hud-speed'), '0');
 });
 
 check('loses, restarts, and restarts from every state', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await skip(page, 5, { throttle: 1 });
   for (let round = 1; round <= 3; round++) {
     await crash(page);
@@ -126,15 +146,11 @@ check('loses, restarts, and restarts from every state', async (page) => {
   await inState(page, 'crashed');
   await page.keyboard.press('r');
   await inState(page, 'driving');
-  await crash(page);
-  await page.keyboard.press('Backquote');
-  await inState(page, 'locked');
-  await unlock(page, 'crashed');
 });
 
 check('buys a car, upgrades it and drives every car', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await game(page, 'g => { g.economy.state.bank = 1e7; }');
   await page.keyboard.press('g');
   const ids = await page.locator('#garage-cars-grid [data-key]')
@@ -160,7 +176,7 @@ check('buys a car, upgrades it and drives every car', async (page) => {
 
 check('shows every camera in every weather', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await skip(page, 5, { throttle: 1 });
   for (let i = 0; i < 6; i++) {
     for (let camera = 0; camera < 4; camera++) await page.keyboard.press('v');
@@ -172,7 +188,7 @@ check('shows every camera in every weather', async (page) => {
 
 check('drives through a city and back', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.press('Tab');
   await page.locator('[data-set-road="COAST"]').first().click();
   assert.equal(await game(page, 'g => g.view.route.map === null && g.economy.settings.road'), 'COAST');
@@ -202,7 +218,7 @@ check('drives through a city and back', async (page) => {
 
 check('drives the real D-100 from end to end', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.press('Tab');
   await page.locator('[data-set-traffic="3"]').first().click();
   const busy = await game(page, `(g) => {
@@ -241,7 +257,7 @@ check('drives the real D-100 from end to end', async (page) => {
 
 check('leaves each road by every exit over a bridge', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const roads = await game(page, `(g) => {
     const d100 = g.map, nma = d100.partner, out = [];
     window.exits = [d100, d100.carriedOn(Infinity), nma, nma.carriedOn(Infinity)].flatMap((road, i) => road.branches.filter(({ exit, s }) => exit.over && (i % 2 === 0 || s > road.turnings[0].to)).map((branch) => ({ road, branch })));
@@ -273,7 +289,7 @@ check('leaves each road by every exit over a bridge', async (page) => {
 
 check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes back onto the D-100', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const exit = await game(page, `(g) => {
     const { drive, view } = g, { player, traffic } = drive, branch = view.route.map.branches.find(({ exit }) => exit.id === 'kurtkoy');
     view.route.startS = branch.s - 700;
@@ -338,7 +354,7 @@ check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes bac
 
 check('pauses when left, holds no keys, and remembers settings', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -361,7 +377,7 @@ check('pauses when left, holds no keys, and remembers settings', async (page) =>
   await page.keyboard.press('o');
   assert.equal(await game(page, 'g => g.economy.settings.bindings.horn'), 'KeyO');
   await page.reload();
-  await unlock(page);
+  await begin(page);
   assert.deepEqual(await game(page, 'g => [g.economy.settings.muted, g.economy.settings.bindings.horn]'), [true, 'KeyO']);
   await page.keyboard.down('o');
   assert.equal(await game(page, 'g => g.drive.input.horn'), true);
@@ -371,7 +387,7 @@ check('pauses when left, holds no keys, and remembers settings', async (page) =>
 
 check('fits every window size', async (page) => {
   await page.goto(HOME);
-  await unlock(page);
+  await begin(page);
   for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 640], [2560, 1080], [800, 600]]) {
     await page.setViewportSize({ width, height });
     await page.waitForFunction(([w, h]) => {
@@ -393,7 +409,7 @@ check('plays with a gamepad', async (page) => {
     navigator.getGamepads = () => [pad];
   });
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const pad = (run) => page.evaluate(`(${run})(window.testPad)`);
   const twoFrames = () => page.evaluate(() => new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -426,9 +442,9 @@ check('can be lost inside a page that forbids gamepads and storage', async (page
   await page.setContent(`<iframe sandbox="allow-scripts" allow="gamepad 'none'"
     style="width: 760px; height: 420px" src="${HOME}?debug"></iframe>`);
   const frame = await (await page.waitForSelector('iframe')).contentFrame();
-  await frame.waitForSelector('#calc-display');
-  await page.click('iframe', { position: { x: 5, y: 5 } });
-  await unlock(page, 'driving', frame);
+  await inState(frame, 'driving');
+  await page.click('iframe', { position: { x: 5, y: 200 } });
+  await begin(page, frame);
   await crash(frame);
   await frame.locator('#btn-crash-restart').click();
   await inState(frame, 'driving');
@@ -437,8 +453,6 @@ check('can be lost inside a page that forbids gamepads and storage', async (page
 check('shows a way out when the game cannot be loaded', async (page) => {
   await page.route('**/game.js*', (route) => route.abort());
   await page.goto(HOME);
-  for (const key of '190311') await page.keyboard.press(key);
-  await page.keyboard.press('Enter');
   await page.locator('#btn-loading-retry').waitFor();
   await page.unroute('**/game.js*');
   await page.locator('#btn-loading-retry').click();
@@ -447,8 +461,6 @@ check('shows a way out when the game cannot be loaded', async (page) => {
 
 check('plays by touch on a phone', async (page) => {
   await page.goto(HOME);
-  for (const digit of '190311') await page.locator('.calc-keypad button', { hasText: new RegExp(`^${digit}$`) }).tap();
-  await page.locator('.calc-keypad button', { hasText: /^=$/ }).tap();
   await inState(page, 'driving');
   const finger = { pointerType: 'touch', isPrimary: true };
   await page.locator('.touch-clutch').dispatchEvent('pointerdown', { ...finger, pointerId: 3 });
@@ -462,7 +474,7 @@ check('plays by touch on a phone', async (page) => {
 
 check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await game(page, 'g => { g.loop.stop(); g.loop.start = () => {}; }');
   const fingers = await page.context().newCDPSession(page);
   const touch = (type, ...points) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -507,7 +519,7 @@ check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
   await touch('touchEnd');
   await game(page, 'g => g.editTouch(false)');
   await page.reload();
-  await unlock(page);
+  await begin(page);
   const kept = await game(page, 'g => g.economy.settings.touch');
   assert.deepEqual([kept.steering, kept.swapped], ['ARROWS', true]);
   const now = await at('[data-group="signals"]');
@@ -516,7 +528,7 @@ check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
 
 check('turns the camera, changes the drive mode and shows the map', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const yaw = () => game(page, 'g => Math.abs(g.view.rig.yaw)');
   await page.mouse.move(480, 250);
   await page.mouse.down();
@@ -551,7 +563,7 @@ check('turns the camera, changes the drive mode and shows the map', async (page)
 
 check('lets the weather change, pays a goal, and takes a picture', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   assert.equal(await game(page, 'g => g.economy.settings.weatherChanges'), true);
   await game(page, 'g => { g.view.changeWeather(3, 0.5); g.economy.state.goals.passes.have = 24; g.drive._emit("goal", g.economy.countGoal("passes")); }');
   await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.weather.name === 'Rain');
@@ -573,7 +585,7 @@ check('meets somebody in an online room', async (page) => {
   try {
     await new Promise((resolve) => rooms.stdout.once('data', resolve));
     await page.goto(`${HOME}?debug&rooms=ws://localhost:${port}`);
-    await unlock(page);
+    await begin(page);
     await page.keyboard.press('i');
     await inState(page, 'rooms');
     await page.fill('#rooms-name', 'Ada i');

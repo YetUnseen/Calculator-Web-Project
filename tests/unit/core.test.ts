@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Calculator } from '../../src/calculator/logic';
 import { GameLoop } from '../../src/core/loop';
 import { ACTIONS } from '../../src/input/actions';
 import { shapeStick } from '../../src/input/Gamepad';
@@ -38,28 +37,6 @@ test('a resting stick is centred and a full one is full', () => {
   assert.equal(shapeStick(-1), -1);
   assert.equal(shapeStick(1), 1);
   assert.ok(shapeStick(0.5) > 0.2 && shapeStick(0.5) < 0.5);
-});
-
-function type(keys: string) {
-  const calculator = new Calculator();
-  let opened = false;
-  for (const key of keys.split(' ')) opened = calculator.press(key) || opened;
-  return { display: calculator.display, opened };
-}
-
-test('the calculator calculates', () => {
-  assert.equal(type('1 2 + 3 =').display, '15');
-  assert.equal(type('0 . 1 + 0 . 2 =').display, '0.3');
-  assert.equal(type('2 + 3 * 4 =').display, '20');
-  assert.equal(type('8 / 0 =').display, 'Error');
-  assert.equal(type('8 / 0 = 5').display, '5');
-  assert.equal(type('5 0 %').display, '0.5');
-});
-
-test('only the passcode opens the game', () => {
-  assert.equal(type('1 9 0 3 1 1 =').opened, true);
-  assert.equal(type('1 9 0 3 1 2 =').opened, false);
-  assert.equal(type('1 9 0 3 1 1').opened, false);
 });
 
 test('radio links are recognised, and nothing but YouTube is', () => {

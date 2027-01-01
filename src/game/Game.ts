@@ -55,12 +55,12 @@ const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
 const GEARBOX_NAMES: Record<TransmissionMode, string> = { AUTO: 'automatic', SEMI: 'paddles', MANUAL: 'manual' };
 
-type State = 'locked' | 'driving' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
+type State = 'loading' | 'driving' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
 
 /**
  * The game around the drive. It is always in exactly one state:
  *
- *   locked    behind the calculator
+ *   loading   not to be seen yet
  *   driving
  *   paused    pause menu open
  *   garage    garage open; closing it goes back to where it was opened from
@@ -71,9 +71,9 @@ export class Game {
   readonly economy: HighwayEconomy;
   readonly view: View;
   drive: Drive;
-  state: State = 'locked';
-  /** The state to enter after the calculator. */
-  private openTo: State = 'driving';
+  state: State = 'loading';
+  /** Whether the page was tapped or a key pressed. */
+  private touched = false;
   private garageFrom: State = 'driving';
   private roomsFrom: State = 'driving';
   private readonly storage = browserStorage();
@@ -144,11 +144,8 @@ export class Game {
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '' };
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
 
-  /**
-   * @param onLock called when the player asks for the calculator
-   * @throws when the browser cannot show 3D graphics
-   */
-  constructor(private readonly onLock: () => void) {
+  /** @throws when the browser cannot show 3D graphics */
+  constructor() {
     this.economy = new HighwayEconomy(new SaveFile(this.storage));
     const { settings } = this.economy;
     this.drawOptions = { cameraMode: settings.camera, seat: this.economy.getSeatConfig(), motionBlur: settings.motionBlur };
@@ -222,19 +219,9 @@ export class Game {
 
   // --- States -------------------------------------------------------------------------------
 
-  /** Shows the game, from the calculator. Called from the key press that opened it, if possible. */
+  /** Shows the game, once it is built. */
   open() {
-    this.setState(this.openTo);
-  }
-
-  private lock() {
-    if (this.state === 'locked') return;
-    this.openTo = this.drive.player.crashed ? 'crashed' : 'driving';
-    this.crashedFor = Math.max(this.crashedFor, this.drive.player.crashed ? CRASH_SCREEN_DELAY : 0);
-    this.radio.close();
-    this.setState('locked');
-    this.economy.save();
-    this.onLock();
+    this.setState('driving');
   }
 
   private setState(next: State) {
@@ -243,7 +230,7 @@ export class Game {
     const before = this.state;
     this.state = next;
     document.documentElement.dataset.state = next;
-    byId('game').inert = next === 'locked';
+    byId('game').inert = false;
     this.releaseControls();
     this.keySettings.cancel();
     if (next !== 'driving') this.drawer.toggle(false);
@@ -274,10 +261,21 @@ export class Game {
   private updateRunning() {
     const settling = this.state === 'crashed' && this.crashedFor < CRASH_SCENE_SECONDS;
     const live = this.state === 'driving' || settling;
-    if (live && !document.hidden) this.audio.start();
+    if (live && !document.hidden) this.startAudio();
     else this.audio.stop();
     if ((live || this.state === 'garage' || this.state === 'photo') && !document.hidden) this.loop.start();
     else this.loop.stop();
+  }
+
+  /** Browsers refuse sound until the page was tapped or a key was pressed. Until then there is nothing to start. */
+  private startAudio() {
+    if (navigator.userActivation ? navigator.userActivation.hasBeenActive : this.touched) this.audio.start();
+  }
+
+  private wakeAudio() {
+    this.touched = true;
+    if (this.loop.running) this.startAudio();
+    if (this.usesTouch) this.touch.wake();
   }
 
   /** The road stands still, and the camera goes round the car. */
@@ -561,7 +559,7 @@ export class Game {
   private get showsHudMirror() {
     const { camera, mirror } = this.economy.settings;
     // The frame around it belongs to the display, which is away while a menu is open
-    return mirror && camera !== CAMERA_INTERIOR && (this.state === 'driving' || this.state === 'locked');
+    return mirror && camera !== CAMERA_INTERIOR && (this.state === 'driving' || this.state === 'loading');
   }
 
   private placeMirror() {
@@ -875,6 +873,7 @@ export class Game {
       look: (direction) => view.rig.point(direction),
       press: (id) => {
         this.usesPad = true;
+        this.wakeAudio();
         // This button turns the key while the engine is off, and with the handbrake pulled in a car that stands
         const { player, input } = this.drive, key = player.ignition !== 'ON' || (input.handbrake && player.speedKmh < 4);
         this.press(id === 'camera' && key ? 'ignition' : id);
@@ -939,7 +938,6 @@ export class Game {
     onClick('btn-rooms', () => this.openRooms());
     onClick('btn-pause-rooms', () => this.openRooms());
     onClick('btn-close-rooms', () => this.setState(this.roomsFrom));
-    onClick('btn-lock-calc', () => this.lock());
     onClick('btn-restart', () => this.restart());
     onClick('btn-drive-setup', () => this.drawer.toggle(!this.drawer.isOpen));
     onClick('btn-close-setup', () => this.drawer.toggle(false));
@@ -956,10 +954,8 @@ export class Game {
     onClick('btn-pause-photo', () => this.setState('photo'));
     onClick('btn-pause-garage', () => this.openGarage());
     onClick('btn-pause-restart', () => this.restart());
-    onClick('btn-pause-calc', () => this.lock());
     onClick('btn-crash-restart', () => this.restart());
     onClick('btn-crash-garage', () => this.openGarage());
-    onClick('btn-crash-calc', () => this.lock());
     onClick('btn-crash-drive-truck', () => {
       this.economy.selectCar(SECRET_TRUCK_ID);
       this.changeCar();
@@ -998,13 +994,8 @@ export class Game {
     }).observe(byId('game-canvas'));
     this.watchPixelRatio();
 
-    // Browsers may refuse sound until the page is tapped, for example if the game took a while to load
-    const wakeAudio = () => {
-      if (this.loop.running) this.audio.start();
-      if (this.usesTouch) this.touch.wake();
-    };
-    window.addEventListener('pointerup', wakeAudio);
-    window.addEventListener('keydown', wakeAudio);
+    window.addEventListener('pointerup', () => this.wakeAudio());
+    window.addEventListener('keydown', () => this.wakeAudio());
 
     if (window.matchMedia('(pointer: coarse)').matches) this.setTouch(true);
     window.addEventListener('pointerdown', ({ pointerType }) => {
@@ -1105,18 +1096,15 @@ export class Game {
   /** @returns whether the control did something */
   private press(id: string): boolean {
     const { state } = this;
-    if (state === 'locked') return false;
+    if (state === 'loading') return false;
     if (id === 'photo') {
       if (state === 'photo') this.setState('paused');
       else if (state === 'driving' || state === 'paused') this.setState('photo');
       else return false;
       return true;
     }
-    if (state === 'photo' && id !== 'pause' && id !== 'calculator') return false;
+    if (state === 'photo' && id !== 'pause') return false;
     switch (id) {
-      case 'calculator':
-        this.lock();
-        return true;
       case 'garage':
         if (state === 'garage') this.setState(this.garageFrom);
         else this.openGarage();

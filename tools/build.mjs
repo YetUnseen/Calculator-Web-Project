@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { build, context } from 'esbuild';
 
 const options = {
-  entryPoints: { calculator: 'src/calculator/index.ts', game: 'src/game/index.ts' },
+  entryPoints: { start: 'src/start/index.ts', game: 'src/game/index.ts' },
   outdir: 'dist',
   bundle: true,
   format: 'iife',

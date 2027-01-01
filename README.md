@@ -1,6 +1,7 @@
 # Highway Drive, web edition
 
-A working calculator that hides a 3D highway driving game. Enter `190311` and press `=`.
+A 3D highway driving game in the browser, on the real roads of Istanbul. It used to hide behind a calculator; now the page opens
+straight into the game. Saves are kept in the browser under the address of the page, as before.
 
 Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing needs installing: the built files in
 `dist/` are committed, so the folder also deploys to a static host such as Vercel as it is.
@@ -85,7 +86,7 @@ Needs Node 22 or newer.
 | `npm install` | Fetches TypeScript, esbuild, three.js and the fonts |
 | `npm run build` | Checks the types and writes `dist/`. Commit the result |
 | `npm run dev` | Rebuilds `dist/` on every change |
-| `npm test` | Unit tests: physics, traffic, money, saves, input, rooms, calculator |
+| `npm test` | Unit tests: physics, traffic, money, saves, input, rooms |
 | `npm run rooms` | Starts the room server on this computer |
 | `npm run test:smoke` | Plays the game in Chromium. Needs Playwright |
 
@@ -97,7 +98,7 @@ minutes.
 
 | Folder in `src/` | Holds |
 |---|---|
-| `calculator/` | The calculator, and the loader that builds the game behind it |
+| `start/` | The loading screen: fetches the game, builds it piece by piece and opens it |
 | `game/` | The game's states (driving, paused, garage, crashed) and what ties the rest together |
 | `sim/` | Driving, tyres, collisions, traffic, route, money. Knows nothing about drawing |
 | `data/` | Cars, upgrades, weather and vehicle types |

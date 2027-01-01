@@ -25,8 +25,6 @@ page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU
 page.on('pageerror', (e) => console.log('ERROR', e.message));
 await page.goto(`file://${fileURLToPath(new URL('../index.html', import.meta.url))}?debug`);
 await page.waitForFunction(() => window.__HIGHWAY_GAME__, null, { timeout: 90000 });
-await page.keyboard.type('190311');
-await page.keyboard.press('Enter');
 await page.waitForFunction(() => document.documentElement.dataset.state === 'driving', null, { timeout: 120000 });
 await page.addStyleTag({ content: 'body.bare #game > :not(canvas) { visibility: hidden !important }' });
 

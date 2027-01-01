@@ -1,4 +1,4 @@
-/* Highway Drive. The calculator comes first, then the game around the road. */
+/* Highway Drive. The loading screen comes first, then the game around the road. */
 
 :root {
   --ink: #f3f1ea;
@@ -32,7 +32,7 @@ html, body {
   margin: 0;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #dcd9d2;
+  background: var(--asphalt);
   color: var(--ink);
   font: 500 15px/1.4 var(--text);
   -webkit-tap-highlight-color: transparent;
@@ -58,63 +58,6 @@ kbd {
   border-radius: 3px;
   color: var(--dim);
   text-align: center;
-}
-
-/* --- Calculator ------------------------------------------------------------------------- */
-
-.calc {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: #dcd9d2;
-}
-.calc-body {
-  width: min(328px, 100%);
-  padding: 22px 20px 24px;
-  border-radius: 20px;
-  background: #2b2c2e;
-  box-shadow: inset 0 1px 0 #4a4b4d, inset 0 -3px 0 #1a1b1c, 0 2px 3px rgba(60, 52, 40, .35), 0 26px 44px -12px rgba(60, 52, 40, .5);
-}
-.calc-screen {
-  height: 96px;
-  margin-bottom: 22px;
-  padding: 11px 14px;
-  border-radius: 7px;
-  background: #c5cfbb;
-  box-shadow: inset 0 3px 6px rgba(30, 40, 25, .45), 0 1px 0 #4a4b4d;
-  color: #1f261c;
-  text-align: right;
-  overflow: hidden;
-}
-.calc-history { height: 20px; font: 400 14px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace; opacity: .65; white-space: nowrap; }
-.calc-display { font: 500 42px/54px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: -.02em; white-space: nowrap; }
-.calc-display.long { font-size: 25px; }
-.calc-keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.calc-key {
-  height: 54px;
-  border-radius: 27px;
-  background: #47494c;
-  box-shadow: inset 0 1px 0 #6a6c70, 0 3px 0 #17181a, 0 5px 7px rgba(0, 0, 0, .35);
-  color: #f5f3ee;
-  font: 500 21px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
-  touch-action: manipulation;
-}
-.calc-key.fn { background: #75736d; box-shadow: inset 0 1px 0 #98958e, 0 3px 0 #17181a, 0 5px 7px rgba(0, 0, 0, .35); font-size: 17px; }
-.calc-key.op { background: #6b4a35; box-shadow: inset 0 1px 0 #916750, 0 3px 0 #17181a, 0 5px 7px rgba(0, 0, 0, .35); }
-.calc-key.eq { background: #d9652b; box-shadow: inset 0 1px 0 #f08c57, 0 3px 0 #17181a, 0 5px 7px rgba(0, 0, 0, .35); }
-.calc-key.zero { grid-column: span 2; }
-@media (hover: hover) { .calc-key:hover { filter: brightness(1.08); } }
-.calc-key:active { transform: translateY(2px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35), 0 1px 0 #17181a; }
-.calc :focus-visible { outline-color: #f5f3ee; }
-@media (max-height: 500px) {
-  .calc-body { padding: 12px 16px 16px; width: min(420px, 100%); }
-  .calc-screen { height: 72px; margin-bottom: 12px; padding: 6px 12px; }
-  .calc-display { font-size: 32px; line-height: 40px; }
-  .calc-keypad { gap: 7px; }
-  .calc-key { height: min(42px, 12vh); }
 }
 
 /* --- Loading ---------------------------------------------------------------------------- */
