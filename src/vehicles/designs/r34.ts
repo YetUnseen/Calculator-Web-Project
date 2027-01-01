@@ -21,7 +21,7 @@ export const r34 = draft({
   sill: 0.1, handles: [[2.555, 0.843]],
   lamps: [[0.62, 0.67], [0.6, 0.796]],
   plates: [0.335, 0.5],
-  exhaust: [{ x: 0.59, y: 0.262, r: 0.06, single: true }],
+  exhaust: [{ x: 0.59, y: 0.262, r: 0.06, side: 1 }],
   mirror: { at: 1.77, up: 0.09, glass: [0.93, 1.005, 1.846, 0.17, 0.105] }, reach: [0.3, 0.3],
   wheels: { spokes: 6, form: 'single', width: [0.075, 0.05], size: 0.745, hollow: 0.12, color: 0x8d8f8c, brake: 0xc49a2a },
   sport: true,

@@ -1,7 +1,8 @@
 export type ArchetypeId =
   | 'corolla' | 'super_saloon' | 'stern_coupe' | 'sport_saloon' | 'player_gt' | 'rally_hatch' | 'sport_pickup' | 'sport_suv' | 'gt_v8' | 'supercar' | 'gt3' | 'jdm_coupe'
   | 'muscle' | 'hypercar' | 'prototype' | 'ev_hyper' | 'drift_coupe' | 'big_rig' | 'hatchback' | 'sedan'
-  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police';
+  | 'wagon' | 'suv' | 'coupe' | 'pickup' | 'van' | 'taxi' | 'semi' | 'bus' | 'city_bus' | 'police'
+  | 'sahin';
 
 /** Size on the road, in metres, and the speeds traffic of this kind drives at. */
 export interface Archetype {
@@ -378,6 +379,19 @@ export const ARCHETYPES: Record<ArchetypeId, Archetype> = {
     clearance: 0.14,
     minSpeedKmh: 98,
     maxSpeedKmh: 132
+  },
+  // New ones at the end: rooms send a car's place in this list
+  sahin: {
+    id: 'sahin',
+    label: 'Atmaca 1600 SL',
+    length: 4.262,
+    width: 1.65,
+    height: 1.411,
+    wheelRadius: 0.292,
+    wheelWidth: 0.17,
+    clearance: 0.15,
+    minSpeedKmh: 0,
+    maxSpeedKmh: 240
   }
 };
 

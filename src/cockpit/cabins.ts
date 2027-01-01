@@ -33,6 +33,8 @@ export interface CabinDesign {
   /** Small round gauges on top of the dashboard. */
   pods?: number;
   seats: 'comfort' | 'sport' | 'bucket';
+  /** How far behind the top of the windscreen the driver sits: more where it stands upright. */
+  seat?: number;
   belts?: number;
   cage?: boolean;
   cluster: ClusterStyle;
@@ -152,6 +154,12 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
   big_rig: {
     ...PLAIN, leather: TAN, insert: 0x8f5a34, lining: 0x8a8172, stitch: 0xe0bd8c, accent: 'wood', screen: { form: 'set', w: 0.22 }, wheel: { form: 'round', spokes: 4, r: 0.225, metal: 0xc3cacf },
     lever: 'stick', seats: 'comfort', cluster: { face: '#101010', ink: '#f7f1e0', needle: '#ff6a2a', accent: '#ffb02e', analog: true }
+  },
+  // Tofas Sahin: brown cloth, a plain plastic dash, a thin wheel and a long lever
+  sahin: {
+    ...PLAIN, leather: 0x3b322a, insert: 0x6a5642, lining: 0xa39a88, stitch: 0x2c251f, dash: 0x1b1a18, accent: 'gloss', screen: { form: 'set', w: 0.165 },
+    wheel: { form: 'round', spokes: 2, r: 0.197, color: 0x151515, metal: 0x2a2b2d }, lever: 'stick', handbrake: true, seats: 'comfort', seat: 0.27,
+    cluster: { face: '#141413', ink: '#f1efe4', needle: '#ff7a2a', accent: '#ff9a3a', analog: true }
   }
 };
 
