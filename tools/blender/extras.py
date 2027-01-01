@@ -296,3 +296,14 @@ def arches(car, skin, kit, wheels, sizes, low, deep=.035, reach=.24, material='p
     for i in range(n, len(car.parts)):
         v, m, f, name = car.parts[i]; car.parts[i] = (v, m, f[v[f][:, :, 1].min(1) > low], name)
     kit.wells(wheels, sizes, reach)
+
+
+def housings(car, skin, wheels, sizes, inner=.13, inset=.022):
+    """What is behind the wheel arches, like `Kit.wells`, but kept inside flanks that are drawn in further down (`skin.field.side`)."""
+    for (x, y, z, r, w), (rx, ry) in zip(wheels, sizes):
+        a = np.linspace(-.45, math.pi + .45, 30); inn = x - w / 2 - inner; rows = []
+        for t, k in ((1, .002), (.5, .012), (0, .012)):
+            py, pz = y + np.sin(a) * (ry + k), z + np.cos(a) * (rx + k); out = np.minimum(x + w / 2 - .03, skin.field.side(pz, py) - inset); rows.append(np.stack([inn + (out - inn) * t, py, pz], 1))
+        m = len(a); v = np.vstack(rows + [[[inn, y, z]]]); f = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(2) for j in range(m - 1)]; tri = [q for a0, b0, c0, d0 in f for q in ((a0, b0, c0), (a0, c0, d0))] + [(2 * m + j, 2 * m + j + 1, 3 * m) for j in range(m - 1)]
+        f = np.array(tri); n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); mid = v[f].mean(1); look = np.array([x + .3, y, z]) - mid; flip = (n * look).sum(1) < 0; f[flip] = f[flip][:, ::-1]
+        car.mesh(v, soft_normals(v, f), f, 'under')
