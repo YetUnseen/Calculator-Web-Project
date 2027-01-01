@@ -91,11 +91,12 @@ export function flowOf(busy: number, out: Flow): Flow {
 export function flowAt(s: number, level: number, seed: number, map: D100Map | null, out: Flow, now = 39): Flow {
   let place = 1;
   if (map) {
-    const loads = map.motorway ? NMA_LOAD : D100_LOAD, next = loads.findIndex(([at]) => at > s);
+    const { raw, s: here } = map.where(s);
+    const loads = raw.motorway ? NMA_LOAD : D100_LOAD, next = loads.findIndex(([at]) => at > here);
     if (next <= 0) place = loads[next < 0 ? loads.length - 1 : 0][1];
     else {
       const [a, from] = loads[next - 1], [b, to] = loads[next];
-      place = lerp(from, to, (s - a) / (b - a));
+      place = lerp(from, to, (here - a) / (b - a));
     }
   }
   const here = place * wave(s, seed);

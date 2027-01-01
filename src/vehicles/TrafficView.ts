@@ -4,7 +4,7 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { BUS_LINES, busAt, lineOf } from '../data/buses';
 import { Glares, GroundPatches } from '../render/Glow';
-import { LINK_RAMP } from '../sim/d100';
+import { ACROSS, LINK_ONE_WAY } from '../sim/d100';
 import { FORK_AFTER_EXIT } from '../sim/route';
 import { PATROL_D, pickPaint, type HighwayTraffic } from '../sim/traffic';
 import type { HazardInfo, Npc, RadarInfo, RoadBounds } from '../sim/types';
@@ -45,6 +45,8 @@ interface Extra {
   lane: number;
   /** Metres driven since it began to turn off. */
   away: number;
+  /** Whether it came towards us and now follows round a turning. */
+  follows?: boolean;
 }
 
 interface Shown {
@@ -280,7 +282,7 @@ export class TrafficView {
     for (let i = ghosts.length - 1; i >= 0; i--) {
       const car = ghosts[i];
       car.s += car.v * dt;
-      if (car.s > car.strand.to - 30 || car.s < playerS - 420 || !world.network.strands.includes(car.strand)) {
+      if (car.s > car.strand.to - 30 || car.s < playerS - 420 || (car.follows && car.s > playerS - 16) || !world.network.strands.includes(car.strand)) {
         ghosts.splice(i, 1);
         continue;
       }
@@ -298,6 +300,9 @@ export class TrafficView {
     const strand = this.strand as Strand;
     const fresh = oncoming.length === 0;
     this.laneTail.fill(playerS + (fresh ? -60 : ONCOMING_AHEAD - 260));
+    // Up to a turning there is another direction beside ours, and after it the next one
+    const turn = strand.route.map?.turnings.find(({ to }) => playerS < to), past = turn && playerS > turn.from + 150, end = turn && !past ? turn.from : Infinity;
+    if (past) this.laneTail.fill(Math.max(this.laneTail[0], turn.to));
     for (const car of oncoming) if (car.strand === strand) this.laneTail[car.lane] = Math.max(this.laneTail[car.lane], car.s);
     const { load, pace } = this.world.flow;
     const wanted = Math.round(clamp(ONCOMING_COUNT * load, 3, 34));
@@ -305,8 +310,10 @@ export class TrafficView {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
       let type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
       const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
+      if (s > end - 6) break;
       this.laneTail[lane] = s;
-      if (type === 'bus' && strand.route.map && !strand.route.map.motorway) type = busAt(s, Math.random);
+      const at = type === 'bus' ? strand.route.map?.where(s) : null;
+      if (at && !at.raw.motorway) type = busAt(at.s, Math.random);
       oncoming.push({
         strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
         paint: new Color(type === 'taxi' ? 0xf5b400 : lineOf(type)?.paint ?? PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
@@ -314,13 +321,23 @@ export class TrafficView {
     }
     for (let i = oncoming.length - 1; i >= 0; i--) {
       const car = oncoming[i];
+      const { joins } = car.strand;
+      if (turn && car.s < turn.to && car.s > turn.to - 60) {
+        // It drives on along the road that we come to, or round the turning after us
+        if (joins) car.strand = joins.other;
+        else {
+          oncoming.splice(i, 1);
+          this.ghosts.push({ ...car, s: turn.from + turn.to - car.s, d: -car.d - ACROSS, v: 14, yaw: 0, way: 1, follows: true });
+          continue;
+        }
+      }
       const zone = car.strand.route.getZoneInfo(car.s).zone;
       const town = zone === 'city' || zone === 'ramp_out';
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
-      const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_RAMP + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
+      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
+      const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_ONE_WAY + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);
         continue;

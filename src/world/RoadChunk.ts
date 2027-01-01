@@ -45,8 +45,12 @@ export function lampPower(strand: Strand, slot: number): number {
   const { route } = strand;
   if (route.getHighwayTunnelAt(s) || route.getHighwayTunnelAt(s + 14) || route.getHighwayTunnelAt(s - 14)) return 0;
   if (route.getZoneInfo(s).zone !== 'highway') return 1;
-  if (route.map?.motorway) return s < LINK_LIGHTS_END || route.map.places.some((place) => Math.abs(place.s - s) < 1100) ? 1 : 0;
-  if (route.map) return s < CITY_LIGHTS_END || hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
+  if (route.map) {
+    const { raw, s: at } = route.map.where(s);
+    if (route.map.turnings.some(({ from, to }) => s > from - 480 && s < to + 480)) return 1;
+    if (raw.motorway) return at < LINK_LIGHTS_END || raw.places.some((place) => Math.abs(place.s - at) < 1100) ? 1 : 0;
+    return at < CITY_LIGHTS_END || hash01(Math.floor(at / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
+  }
   if (route.isNearInterchange(s, 520, 420)) return 1;
   return hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.5 ? 1 : 0;
 }
@@ -404,7 +408,7 @@ export class RoadChunk {
     const ground = new GroundStrip();
     const outside = (row: Row) => !row.tunnel && !row.bridge && row.urban < 0.98;
     const shape = [[-0.05, 0.01], [0.9, -0.05], [3, -0.32], [9, -2.4]];
-    stretch.runs((row) => outside(row), (a, z) => ground.strip(stretch, a, z, shape, (row) => row.right, 1));
+    stretch.runs((row) => outside(row) && row.vergeRight, (a, z) => ground.strip(stretch, a, z, shape, (row) => row.right, 1));
     stretch.runs((row) => outside(row) && row.opposing, (a, z) => ground.strip(stretch, a, z, shape, () => OPPOSING_OUTER, -1));
     stretch.runs((row) => outside(row) && row.railLeft, (a, z) => ground.strip(stretch, a, z, shape, (row) => row.left, -1));
     return ground;

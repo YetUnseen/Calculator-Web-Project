@@ -91,14 +91,14 @@ export const ISLAND_D = 9.45, ISLAND_HALF = 0.8, BAY_D = 12.75;
 export const STOP_LINE = 25;
 
 /** The stop whose side road there is at `s`, or within `margin` of it. */
-export function stopNear(s: number, margin = 0): BusStop | null {
-  let low = 0, high = BUS_STOPS.length;
+export function stopNear(s: number, margin = 0, stops = BUS_STOPS): BusStop | null {
+  let low = 0, high = stops.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (BUS_STOPS[middle].s + BAY.to + margin < s) low = middle + 1;
+    if (stops[middle].s + BAY.to + margin < s) low = middle + 1;
     else high = middle;
   }
-  const stop = BUS_STOPS[low];
+  const stop = stops[low];
   return stop && s >= stop.s + BAY.from - margin ? stop : null;
 }
 
@@ -121,7 +121,7 @@ export function besideIsland(bounds: { minD: number; maxD: number }, stop: BusSt
 }
 
 /** The next stop of a bus from `s` on that it can still pull into, or null. */
-export function nextStop(type: ArchetypeId, s: number): BusStop | null {
+export function nextStop(type: ArchetypeId, s: number, stops = BUS_STOPS): BusStop | null {
   const line = lineOf(type)?.line;
-  return (line && BUS_STOPS.find((stop) => stop.s + BAY.from > s && stop.lines.includes(line))) || null;
+  return (line && stops.find((stop) => stop.s + BAY.from > s && stop.lines.includes(line))) || null;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { D100Map, LINK_RAMP, SEA_Y } from '../../src/sim/d100';
+import { D100Map, LINK_ONE_WAY, SEA_Y } from '../../src/sim/d100';
 import { RoadFeatures } from '../../src/sim/roadFeatures';
 import { CityRouteController } from '../../src/sim/route';
 import { Drive } from '../../src/sim/Drive';
@@ -53,7 +53,7 @@ test('nothing stands on either road where they part', () => {
   for (const [map, other] of [[d100, link], [link, d100]]) {
     for (let s = forkS - 300; s < forkS + 1400; s += 10) {
       map.position(s, p);
-      const h = map.heading(s), left = map.motorway && s < forkS + LINK_RAMP ? -7 : -26;
+      const h = map.heading(s), left = map.motorway && s < forkS + LINK_ONE_WAY ? -7 : -26;
       for (let d = left; d <= 9; d += 3) {
         const x = p.x + Math.cos(h) * d, z = p.z + Math.sin(h) * d;
         assert.ok(!map.occupied(x, z, s, 0), `a house on its own road at ${s}`);

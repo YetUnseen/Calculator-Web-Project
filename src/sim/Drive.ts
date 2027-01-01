@@ -2,6 +2,7 @@ import { LANE } from '../core/lanes';
 import { flowAt, newFlow, type Flow } from './flow';
 import { clamp } from '../core/math';
 import type { CarDef } from '../data/cars';
+import type { D100Map, Turning } from './d100';
 import type { DriveMode } from '../data/driveModes';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { HighwayEconomy } from './economy';
@@ -58,7 +59,8 @@ export interface DriveEvents {
   /** The player took the exit to the other real road. */
   link: void;
   /** The end of the real road. */
-  roadEnd: void;
+  /** The road leads round to the other side here, or on to another road. */
+  turning: { towards: string; joins: boolean };
   radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
   /** Hit something where the police could see it, or hit the police. */
   recklessFine: { ticket: number; hitPolice: boolean };
@@ -95,7 +97,9 @@ export class Drive {
   _seenLevel = 1;
   _flowSeed = 0;
   _nextPlace: number;
-  _atEnd: boolean;
+  /** The road whose places `_nextPlace` counts. */
+  _placesOf: D100Map | null;
+  _turn: Turning | null;
   _blindSpotPause: number;
   blindSpot: Readonly<BlindSpot>;
   _flashTime: number;
@@ -175,8 +179,9 @@ export class Drive {
     this._lastRadarSlot = -1;
     this._flowSeed = this.traffic.rng();
     this._ticketPause = 0;
-    this._nextPlace = this.route.map?.nextPlace(this.player.s) ?? 0;
-    this._atEnd = false;
+    this._placesOf = null;
+    this._nextPlace = 0;
+    this._turn = null;
     this._radarBeepPause = 0;
     this.lastFine = 0;
     this._fineTime = 0;
@@ -472,22 +477,23 @@ export class Drive {
     const { player, economy } = this;
     const { map } = this.route;
     if (map) {
+      if (map !== this._placesOf) {
+        this._placesOf = map;
+        this._nextPlace = map.nextPlace(player.s);
+      }
       const place = map.places[this._nextPlace];
       if (place && player.s >= place.s) {
         this._nextPlace++;
         this._emit('placeReached', { name: place.name, bonus: economy.awardPlace() });
       }
-      if (!this._atEnd && player.s >= map.endS) {
-        this._atEnd = true;
-        this._emit('roadEnd');
-      }
+      const turn = map.turnAt(player.s);
+      if (turn && turn !== this._turn) this._emit('turning', { towards: turn.towards, joins: turn.joins });
+      this._turn = turn;
     }
     this.route.checkExitCommit(player.s, player.d);
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
-      if (type === 'link') {
-        this._nextPlace = this.route.map!.nextPlace(player.s);
-        this._emit('link');
-      } else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
+      if (type === 'link') this._emit('link');
+      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
       else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete() });
     }
   }

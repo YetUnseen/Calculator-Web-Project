@@ -1,5 +1,8 @@
 import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { clamp, lerp } from '../core/math';
+import { wide } from '../core/lanes';
+import { ASIDE, Bend, ROUND, type Pose } from './bend';
+import { BAY, BUS_STOPS, type BusStop } from './busStops';
 
 /** A stretch of the road, in metres along it. */
 export type Span = [number, number];
@@ -88,7 +91,67 @@ interface Streets {
 export interface Place {
   name: string;
   s: number;
+  /** Its number among the places in this direction, which is also that of its signs. */
+  sign: number;
 }
+
+/** Which way a surveyed road is driven: 1 as it was surveyed, -1 back on its other side. */
+export type Way = 1 | -1;
+
+/** A piece of road that leads from the end of one road to another. */
+export interface Turning {
+  from: number;
+  to: number;
+  bend: Bend;
+  /** Whether it joins the other road from the side. Otherwise it goes round to the other side of the same one. */
+  joins: boolean;
+  /** Where it leads, as the signs say. */
+  towards: string;
+}
+
+/** A stretch of road on a surveyed one, or on the turning after that. */
+interface Leg {
+  /** Where it begins; it goes on to the next one. */
+  from: number;
+  raw: D100Map;
+  way: Way;
+  /** `s` of the surveyed road is `way * (s - at)`. */
+  at: number;
+  /** What is added to the surveyed direction, so that the direction never jumps. */
+  round: number;
+  turn: Turning | null;
+}
+
+/** Where something along a road is on the surveyed one. On a turning that is where the road before it ended. */
+export interface Where {
+  raw: D100Map;
+  s: number;
+  way: Way;
+  turn: Turning | null;
+}
+
+/** A road that is seen beside a turning that joins it, as far as the turning itself does not show it. */
+export interface Scenery {
+  map: D100Map;
+  from: number;
+  to: number;
+  /** Whether it splits off from the one before in the list. */
+  splits: boolean;
+}
+
+/** From our side's middle to where that of the other direction is when one drives there: both ways the road takes up the same ground. */
+export const ACROSS = -wide(-25.9) - wide(9.55 + 0.75);
+/** The same for the line between the two directions. */
+const MEDIAN_SHIFT = -ACROSS - 2 * wide(-9.45);
+/** How far ahead of a turning it has to be known: further than anything looks ahead. */
+const NOTICE = 4600;
+/** Where the way to the motorway begins to have two directions. The way back leaves it there for the D-100. */
+const LINK_MEETS = 6768;
+/** Where that is on the D-100 again, and how long the way there is. */
+const JOINS_AT = 6912, JOINS_AFTER = 720;
+const TURN_LENGTH = 864;
+/** Both ways of the D-100 and of the motorway: where they end, in metres of the survey. */
+const ENDS = { d100: { [1]: 115920, [-1]: 720 }, nma: { [1]: 147168, [-1]: LINK_MEETS } } as const;
 
 /** A real road that leaves another one. */
 export interface Branch {
@@ -97,8 +160,10 @@ export interface Branch {
   s: number;
 }
 
-/** How long the ramp between the two is: this far there is no road for the other direction beside it. */
+/** How long the ramp between the two is. */
 export const LINK_RAMP = 300;
+/** This far from where they part there is no road for the other direction beside the new one. */
+export const LINK_ONE_WAY = LINK_MEETS - 6175;
 /** How far along the D-100 the branch is close to it, and what it takes up to both sides of its middle there. */
 const BESIDE_BRANCH = 2600;
 const BRANCH_LEFT = -30.5, BRANCH_RIGHT = 14.5;
@@ -110,15 +175,21 @@ export const SEA_Y = -13;
 const TOWER_HEIGHT = 62;
 
 const heading = { x: 0, z: 0, y: 0, dx: 0, dz: 0, dy: 0, ddx: 0, ddz: 0 };
+const onBend: Pose = { x: 0, y: 0, z: 0, heading: 0, slope: 0 };
 
 /**
  * A real road: its line, height, bridges and tunnels, the land and sea around it, and the buildings beside it. Made from open map
  * data by `tools/d100`. One is the D-100 through Istanbul, from Tuzla to Silivri. The other leaves it after Güzelyalı, goes by way of
  * Kurtköy onto the Kuzey Marmara motorway (O-7) and ends with that at Akyazı; it counts its metres on from where it left.
+ *
+ * No drive ends there: `carriedOn` gives the same road with a turning at its end and the way back after that, which is the other side
+ * of the surveyed road, seen the other way round. Such a road counts its metres on, too, and has all the same answers.
  */
 export class D100Map {
   readonly meta: Meta;
   readonly places: Place[];
+  /** The surveyed road: itself, or the one that this is driven on after its last turning. */
+  readonly raw: D100Map = this;
   /** Where a drive may start and must end. */
   readonly startS: number;
   readonly endS: number;
@@ -140,6 +211,18 @@ export class D100Map {
   private readonly firsts: Uint32Array;
   private readonly boxes: { x: Int16Array; z: Int16Array; turn: Uint8Array; w: Uint8Array; d: Uint8Array; h: Uint8Array; kind: Uint8Array };
   private readonly blocks = new Map<number, Building[]>();
+  /** The stretches it is made of, unless it is a surveyed one. */
+  private readonly legs: Leg[] | null = null;
+  /** The turnings on it, and those beside it. */
+  readonly turnings: Turning[] = [];
+  private readonly clear: ((x: number, z: number, size: number) => boolean)[] = [];
+  /** The bus stops on our side. */
+  readonly stops: readonly BusStop[];
+  /** Roads that are only looked at. */
+  readonly scenery: Scenery[] = [];
+  private nextRoad: D100Map | null = null;
+  /** The other surveyed road. */
+  private partner: D100Map | null = null;
 
   private readonly streets: Streets | null;
   private readonly streetBlocks = new Map<number, Street[]>();
@@ -211,8 +294,9 @@ export class D100Map {
     }
     meta.over = kept.sort((a, b) => a[0] - b[0]);
 
-    this.places = meta.places.map(([name, s]) => ({ name, s }));
+    this.places = meta.places.map(([name, s], sign) => ({ name, s, sign }));
     this.motorway = !meta.bosphorus;
+    this.stops = this.motorway ? [] : BUS_STOPS;
     this.forkS = this.motorway ? meta.s0 + 1000 : NaN;
     this.startS = this.motorway ? this.forkS + 800 : 0;
     this.endS = meta.s0 + (n - 1) * meta.knot - 3200;
@@ -222,8 +306,10 @@ export class D100Map {
   join(map: D100Map) {
     const { forkS: s } = map;
     this.branch = { map, s };
+    this.partner = map;
+    map.partner = this;
     // For a while there is only a ramp, and right beside it the D-100
-    this.inOther = map.corridor(s + 20, s + BESIDE_BRANCH, s + LINK_RAMP);
+    this.inOther = map.corridor(s + 20, s + BESIDE_BRANCH, s + LINK_ONE_WAY);
     map.inOther = this.corridor(s, s + BESIDE_BRANCH, 0);
     this.blocks.clear();
     this.streetBlocks.clear();
@@ -234,7 +320,7 @@ export class D100Map {
   private corridor(from: number, to: number, rampTo: number) {
     const line: { x: number; z: number; cos: number; sin: number; left: number }[] = [];
     for (let s = from; s < to; s += 12) {
-      const { x, z } = this.curve(s), h = this.heading(s);
+      const { x, z } = this.position(s, { x: 0, z: 0 }), h = this.heading(s);
       line.push({ x, z, cos: Math.cos(h), sin: Math.sin(h), left: s < rampTo ? -11 : BRANCH_LEFT });
     }
     return (x: number, z: number, size: number) => line.some((p) => {
@@ -248,8 +334,10 @@ export class D100Map {
   /** Whether the real road that this one parts from, or that leaves this one, runs here or closer than `size`. */
   inOther: (x: number, z: number, size: number) => boolean = () => false;
 
-  /** Whether a stretch may lie beside the other real road. */
-  besideOther(s: number) {
+  /** Whether a stretch may lie beside the other real road, or beside a turning. */
+  besideOther(s: number): boolean {
+    const leg = this.leg(s);
+    if (leg) return this.besideTurn(s) || leg.raw.besideOther(leg.way * (s - leg.at));
     return Math.abs(s - (this.branch?.s ?? this.forkS)) < BESIDE_BRANCH;
   }
 
@@ -298,14 +386,174 @@ export class D100Map {
     return heading;
   }
 
-  /** The middle of our side of the road. */
-  position(s: number, out: { x: number; z: number }) {
-    const { x, z } = this.curve(s);
-    out.x = x;
-    out.z = z;
+  // --- Roads made of stretches of the surveyed ones -----------------------------------------
+
+  /** The stretch at a distance; null on a surveyed road. */
+  private leg(s: number): Leg | null {
+    const { legs } = this;
+    if (!legs) return null;
+    let i = legs.length - 1;
+    while (i > 0 && s < legs[i].from) i--;
+    return legs[i];
   }
 
-  heading(s: number) {
+  /** Where a place along this road is on the surveyed one. */
+  where(s: number): Where {
+    const leg = this.leg(s);
+    if (!leg) return { raw: this, s, way: 1, turn: null };
+    return { raw: leg.raw, s: leg.way * ((leg.turn ? Math.min(s, leg.turn.from) : s) - leg.at), way: leg.way, turn: leg.turn };
+  }
+
+  /** What has to be added to metres of the surveyed road, on which those of the way back count down, to get this road's. NaN if that is not part of it. */
+  shift(motorway: boolean, way: Way) {
+    if (!this.legs) return motorway === this.motorway && way === 1 ? 0 : NaN;
+    for (let i = this.legs.length - 1; i >= 0; i--) {
+      const { raw, way: own, at, turn } = this.legs[i];
+      if (!turn && raw.motorway === motorway && own === way) return at;
+    }
+    return NaN;
+  }
+
+  private besideTurn(s: number, margin = 400) {
+    return this.clear.length > 0 && (this.turnings.length === 0 || this.turnings.some(({ from, to }) => s > from - margin && s < to + margin));
+  }
+
+  /** The turning that lies here. */
+  turnAt(s: number): Turning | null {
+    return this.leg(s)?.turn ?? null;
+  }
+
+  /** The next turning at or beyond `s`. */
+  turnAhead(s: number): Turning | null {
+    return this.turnings.find(({ from }) => from >= s) ?? null;
+  }
+
+  /** The same road with what follows after its end, once that is near. */
+  carriedOn(s: number): D100Map {
+    const last = this.legs?.at(-1) ?? { from: -Infinity, raw: this, way: 1, at: 0, round: 0, turn: null } satisfies Leg;
+    const end = last.at + last.way * ENDS[last.raw.motorway ? 'nma' : 'd100'][last.way];
+    if (s < end - NOTICE) return this;
+    return this.nextRoad ??= this.follow(last, end);
+  }
+
+  /** The way a surveyed road leads at a place, and where the middle of the side is that is driven. */
+  private pose(s: number, way: Way, round: number): Pose {
+    const h = this.heading(s), { x, z } = this.position(s, { x: 0, z: 0 }), d = way > 0 ? 0 : ACROSS;
+    return { x: x - Math.cos(h) * d, z: z - Math.sin(h) * d, y: this.elevation(s), heading: h + round, slope: this.slope(s) * way };
+  }
+
+  private follow(last: Leg, end: number): D100Map {
+    const { raw, way, at, round } = last, here = way * (end - at);
+    const joins = raw.motorway && way < 0 && raw.partner !== null;
+    const next = joins ? raw.partner! : raw, nextWay: Way = joins ? 1 : way > 0 ? -1 : 1;
+    const there = joins ? JOINS_AT : here, length = joins ? JOINS_AFTER : TURN_LENGTH;
+    const begin = raw.pose(here, way, round), finish = next.pose(there, nextWay, 0);
+    // Round to the left is half a circle less; to the side of a road, the shorter way
+    const wanted = joins ? begin.heading + 1.2 : begin.heading - Math.PI;
+    const turned = Math.round((wanted - finish.heading) / Math.PI) * Math.PI;
+    finish.heading += turned;
+    const goal = nextWay > 0 ? next.places[next.places.length - 1] : next.places[0];
+    const turn: Turning = {
+      from: end, to: end + length, bend: new Bend(begin, finish, length, joins ? ASIDE : ROUND), joins,
+      towards: raw.motorway ? 'İstanbul' : goal.name
+    };
+    const main: Leg = { from: turn.to, raw: next, way: nextWay, at: turn.to - nextWay * there, round: turned, turn: null };
+    const road = D100Map.compose([{ ...last, from: -Infinity }, { ...last, from: end, turn }, main]);
+    if (joins) {
+      const beside = D100Map.compose([{ ...main, from: -Infinity }], [road.clear[0]], [turn.to - 330, turn.to]);
+      const link = D100Map.compose([{ ...main, raw, from: -Infinity }], [road.clear[0]]);
+      (beside as { branch: Branch }).branch = { map: link, s: link.forkS };
+      road.scenery.push(
+        { map: beside, from: turn.to - 1584, to: turn.to, splits: false },
+        { map: link, from: link.forkS, to: LINK_MEETS + main.at, splits: true }
+      );
+    }
+    return road;
+  }
+
+  /** Puts a road together. It has the last stretch's survey for whatever does not depend on the place along it. */
+  private static compose(legs: Leg[], clear: D100Map['clear'] = [], closed: Span | null = null): D100Map {
+    const main = legs[legs.length - 1], { raw } = main;
+    const road = Object.create(raw) as { -readonly [K in keyof D100Map]: D100Map[K] } & Record<string, unknown>;
+    const turns = legs.flatMap(({ turn }) => turn ?? []);
+    /** Everything of one kind in the stretches where it is needed, moved to where it is on this road. */
+    const gather = <T>(list: (raw: D100Map, way: Way) => readonly T[], where: (item: T) => number, move: (item: T, leg: Leg) => T, margin = 0) => legs.flatMap((leg, i) => {
+      if (leg.turn) return [];
+      const from = i < legs.length - 1 ? legs[i + 1].from - 16000 : leg.from + margin, to = i < legs.length - 1 ? legs[i + 1].from - margin : Infinity;
+      const found = list(leg.raw, leg.way).filter((item) => {
+        const s = leg.at + leg.way * where(item);
+        return s > from && s < to;
+      }).map((item) => move(item, leg));
+      return leg.way > 0 ? found : found.reverse();
+    });
+    const span = ([a, b]: Span, { at, way }: Leg): Span => (way > 0 ? [at + a, at + b] : [at - b, at - a]);
+    const middle = ([a, b]: Span) => (a + b) / 2;
+    const { meta } = raw;
+    Object.assign(road, {
+      legs, turnings: turns, scenery: [], nextRoad: null, branch: null, closed,
+      blocks: new Map(), streetBlocks: new Map(),
+      meta: {
+        ...meta,
+        bridges: gather((map) => map.meta.bridges, middle, span), tunnels: gather((map) => map.meta.tunnels, middle, span),
+        over: gather<Overpass>((map) => map.meta.over, ([s]) => s, ([s, turn, width], { at, way }) => (
+          [way > 0 ? at + s : at - s - MEDIAN_SHIFT * Math.tan(turn), turn, width]), 60),
+        bosphorus: meta.bosphorus && span(meta.bosphorus, main)
+      },
+      places: gather<Place>((map) => map.places, ({ s }) => s, ({ name, s, sign }, { raw: { places }, at, way }) => (
+        { name, s: at + way * s, sign: way > 0 ? sign : places.length - 1 - sign }), 600),
+      // The stops are on the side that was surveyed
+      stops: gather<BusStop>((map, way) => (way > 0 ? map.stops : []), ({ s }) => s, (stop, { at }) => ({ ...stop, s: at + stop.s }), BAY.to + 60)
+        .filter(({ s }) => !closed || s < closed[0] - 260),
+      forkS: raw.motorway && main.way > 0 ? raw.forkS + main.at : NaN,
+      startS: main.from + 60,
+      endS: main.at + main.way * ENDS[raw.motorway ? 'nma' : 'd100'][main.way]
+    });
+    const whole = road as unknown as D100Map;
+    const own = turns.map(({ from, to, joins }) => whole.corridor(from + 20, joins ? to - 240 : to - 20, Infinity));
+    Object.assign(road, {
+      clear: [...own, ...clear],
+      inOther: (x: number, z: number, size: number) => whole.clear.some((test) => test(x, z, size)) || legs.some((leg) => leg.raw.inOther(x, z, size))
+    });
+    if (raw.branch && main.way > 0 && raw.branch.s + main.at > main.from + 300 && legs.length > 1) road.branch = { map: D100Map.compose([{ ...main, raw: raw.branch.map, from: -Infinity }]), s: raw.branch.s + main.at };
+    return whole;
+  }
+
+  /** Between these distances no street joins from the right. */
+  private readonly closed: Span | null = null;
+
+  /** The blocks of the surveyed roads from which what stands along one of this road's comes. */
+  private sources(k: number): [D100Map, number][] {
+    const leg = this.leg((k + 0.5) * BLOCK_LENGTH)!, { raw, way, at, turn } = leg;
+    const block = (n: number) => (way > 0 ? n - at / BLOCK_LENGTH : at / BLOCK_LENGTH - 1 - n);
+    if (!turn) return [[raw, block(k)]];
+    if (turn.joins) return [];
+    // Around a turning lies what comes after the road's end
+    const first = turn.from / BLOCK_LENGTH, n = first + (k - first) * 2;
+    return [[raw, block(n)], [raw, block(n + 1)]];
+  }
+
+  // ------------------------------------------------------------------------------------------
+
+  /** The middle of our side of the road. */
+  position<T extends { x: number; z: number }>(s: number, out: T): T {
+    const leg = this.leg(s);
+    if (leg?.turn) {
+      const { x, z } = leg.turn.bend.pose(s - leg.from, onBend);
+      out.x = x;
+      out.z = z;
+      return out;
+    }
+    const { x, z, dx, dz } = leg ? leg.raw.curve(leg.way * (s - leg.at)) : this.curve(s);
+    const shift = leg && leg.way < 0 ? ACROSS / Math.hypot(dx, dz) : 0;
+    out.x = x + dz * shift;
+    out.z = z - dx * shift;
+    return out;
+  }
+
+  heading(s: number): number {
+    const leg = this.leg(s);
+    if (leg?.turn) return leg.turn.bend.pose(s - leg.from, onBend).heading;
+    if (leg) return leg.raw.heading(leg.way * (s - leg.at)) + leg.round;
     const { dx, dz } = this.curve(s);
     const turn = Math.atan2(dx, -dz);
     const { turns, meta } = this;
@@ -313,16 +561,38 @@ export class D100Map {
     return turn + Math.round((near - turn) / (Math.PI * 2)) * Math.PI * 2;
   }
 
-  curvature(s: number) {
+  /** How sharp it bends to the right: 1 / radius. */
+  curvature(s: number): number {
+    const leg = this.leg(s);
+    if (leg?.turn) return leg.turn.bend.curvature(s - leg.from);
+    if (leg) {
+      const bend = leg.raw.curvature(leg.way * (s - leg.at));
+      return leg.way > 0 ? bend : -bend / (1 + bend * ACROSS);
+    }
     const { dx, dz, ddx, ddz } = this.curve(s);
     return (dx * ddz - ddx * dz) / Math.pow(dx * dx + dz * dz, 1.5);
   }
 
-  elevation(s: number) {
-    return this.curve(s).y;
+  elevation(s: number): number {
+    const leg = this.leg(s);
+    if (!leg) return this.curve(s).y;
+    if (!leg.turn) return leg.raw.elevation(leg.way * (s - leg.at));
+    const { y } = leg.turn.bend.pose(s - leg.from, onBend), left = leg.turn.to - s;
+    // Where it has reached the other road it lies on that
+    if (!leg.turn.joins || left > 340) return y;
+    const main = this.legs!.at(-1)!, { x, z } = onBend;
+    let at = s - main.at;
+    for (let i = 0; i < 2; i++) {
+      const c = main.raw.curve(at);
+      at += ((x - c.x) * c.dx + (z - c.z) * c.dz) / (c.dx * c.dx + c.dz * c.dz);
+    }
+    return lerp(y, main.raw.elevation(at), clamp((340 - left) / 90, 0, 1));
   }
 
-  slope(s: number) {
+  slope(s: number): number {
+    const leg = this.leg(s);
+    if (leg?.turn) return leg.turn.joins ? (this.elevation(s + 1) - this.elevation(s - 1)) / 2 : leg.turn.bend.pose(s - leg.from, onBend).slope;
+    if (leg) return leg.raw.slope(leg.way * (s - leg.at)) * leg.way;
     const { dx, dz, dy } = this.curve(s);
     return dy / Math.hypot(dx, dz);
   }
@@ -336,7 +606,13 @@ export class D100Map {
     return this.meta.tunnels.find(([a, b]) => s >= a && s <= b) ?? null;
   }
 
-  limitAt(s: number) {
+  limitAt(s: number): number {
+    const leg = this.leg(s);
+    if (leg) {
+      if (leg.turn) return leg.turn.joins ? 70 : 50;
+      const real = leg.raw.limitAt(leg.way * (s - leg.at));
+      return this.turnings.some(({ from }) => s < from && s > from - 450) ? Math.min(70, real) : real;
+    }
     let limit = 90;
     for (const [from, kmh] of this.meta.speeds) if (s >= from) limit = kmh;
     return limit;
@@ -345,6 +621,7 @@ export class D100Map {
   /** Where a drive begins that starts from a place: just before its first signs. */
   startFrom(place: number) {
     const chosen = this.places[place];
+    if (this.legs) return Math.max(chosen ? chosen.s - 1200 : 0, !chosen || chosen.s > this.startS ? this.startS : 0);
     return chosen && (place > 0 || this.motorway) ? chosen.s - 1200 : this.startS;
   }
 
@@ -379,19 +656,32 @@ export class D100Map {
   /** Height of the land, or of the sea bed, in the game's world. */
   ground(x: number, z: number) {
     const near = this.fine(x, z, this.heights, quarter);
-    return (Number.isNaN(near) ? this.coarse(x, z, this.farHeights, half) : near) + SEA_Y;
+    if (!Number.isNaN(near)) return near + SEA_Y;
+    const other = this.before?.fine(x, z, this.before.heights, quarter) ?? NaN;
+    return (Number.isNaN(other) ? this.coarse(x, z, this.farHeights, half) : other) + SEA_Y;
+  }
+
+  /** The survey of the road before the last turning, if that is another one. */
+  private get before(): D100Map | undefined {
+    const first = this.legs?.[0].raw;
+    return first !== this.raw ? first : undefined;
+  }
+
+  private cover(x: number, z: number, pick: (value: number) => number) {
+    const near = this.fine(x, z, this.covers, pick);
+    if (!Number.isNaN(near)) return near;
+    const other = this.before?.fine(x, z, this.before.covers, pick) ?? NaN;
+    return Number.isNaN(other) ? this.coarse(x, z, this.farCovers, pick) : other;
   }
 
   /** 0 to 1: how wooded a place is. */
   trees(x: number, z: number) {
-    const near = this.fine(x, z, this.covers, high);
-    return Number.isNaN(near) ? this.coarse(x, z, this.farCovers, high) : near;
+    return this.cover(x, z, high);
   }
 
   /** 0 to 1: how much of a place is built over. */
   built(x: number, z: number) {
-    const near = this.fine(x, z, this.covers, low);
-    return Number.isNaN(near) ? this.coarse(x, z, this.farCovers, low) : near;
+    return this.cover(x, z, low);
   }
 
   /** The buildings nearest to one stretch of the road, but for the towers. */
@@ -399,6 +689,12 @@ export class D100Map {
     let list = this.blocks.get(k);
     if (!list) {
       if (this.blocks.size > 90) this.blocks.clear();
+      if (this.legs) {
+        list = this.sources(k).flatMap(([raw, block]) => raw.buildings(block));
+        if (this.besideTurn(k * BLOCK_LENGTH)) list = list.filter(({ x, z, w, d }) => !this.clear.some((test) => test(x, z, Math.max(w, d) * 0.5)));
+        this.blocks.set(k, list);
+        return list;
+      }
       list = this.read(k).filter(({ h }) => h < TOWER_HEIGHT);
       if (this.branch && this.besideOther(k * BLOCK_LENGTH)) list = list.filter(({ x, z, w, d }) => !this.inOther(x, z, Math.max(w, d) * 0.5));
       this.blocks.set(k, list);
@@ -427,6 +723,12 @@ export class D100Map {
     let list = this.streetBlocks.get(k);
     if (list) return list;
     if (this.streetBlocks.size > 90) this.streetBlocks.clear();
+    if (this.legs) {
+      list = this.sources(k).flatMap(([raw, block]) => raw.streetsAt(block));
+      if (this.besideTurn(k * BLOCK_LENGTH)) list = this.clearOfBranch(list);
+      this.streetBlocks.set(k, list);
+      return list;
+    }
     this.streetBlocks.set(k, list = []);
     const { streets, meta } = this;
     const i = k - meta.k0;
@@ -449,7 +751,13 @@ export class D100Map {
   }
 
   /** How far the asphalt reaches beyond the edge of the road, where a street joins it. 0 where the edge is closed. */
-  opening(s: number, side: 1 | -1) {
+  opening(s: number, side: 1 | -1): number {
+    const leg = this.leg(s);
+    if (leg) {
+      if (leg.turn || this.turnings.some(({ from, to }) => s > from - 60 && s < to + 60)) return 0;
+      if (side > 0 && this.closed && s > this.closed[0] && s < this.closed[1]) return 0;
+      return leg.raw.opening(leg.way * (s - leg.at), leg.way > 0 ? side : side > 0 ? -1 : 1);
+    }
     const mouths = this.streets?.mouths ?? [];
     let low = 0, high = mouths.length;
     while (low < high) {

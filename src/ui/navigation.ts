@@ -37,12 +37,19 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   out.exit = '';
   out.state = 'real';
   const [from, to] = map.meta.bosphorus ?? [0, 0];
-  const number = !map.motorway ? 'D-100' : s < MOTORWAY_FROM ? 'Kurtköy link' : 'O-7';
-  out.road = zone.inTunnel ? `${number} ${map.motorway ? 'tunnel' : 'underpass'}` : s > from && s < to ? '15 July Martyrs Bridge' : `${number} ${here?.name ?? ''}`.trim();
-  const left = next.s - s;
-  out.next = left > 0 ? next.name : 'End of the road';
-  out.distance = roughDistance(left > 0 ? left : map.endS - s);
-  out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
+  const { raw: { motorway }, s: at, turn } = map.where(s);
+  const number = !motorway ? 'D-100' : at < MOTORWAY_FROM ? 'Kurtköy link' : 'O-7';
+  out.road = turn ? number : zone.inTunnel ? `${number} ${motorway ? 'tunnel' : 'underpass'}` : s > from && s < to ? '15 July Martyrs Bridge' : `${number} ${here?.name ?? ''}`.trim();
+  // The road goes on beyond its end, but one has to know in time that it turns there
+  const ahead = turn ?? map.turnAhead(s), end = ahead?.from ?? map.endS;
+  if (turn || next.s > end || next.s < s) {
+    out.next = !ahead ? 'Turning' : ahead.joins ? 'On to the D-100' : `Back to ${ahead.towards}`;
+    out.distance = turn ? '' : roughDistance(end - s);
+  } else {
+    out.next = next.name;
+    out.distance = roughDistance(next.s - s);
+  }
+  out.caution = ahead && !turn && ahead.from - s < 700 ? 'Slow, turn ahead' : Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
   const exit = map.branch ? map.branch.s - 40 - s : -1;
   if (exit > 0 && exit < ANNOUNCED) {
     out.next = 'Kurtköy, O-7';

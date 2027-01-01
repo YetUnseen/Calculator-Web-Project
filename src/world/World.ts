@@ -4,7 +4,7 @@ import type { Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
-import type { D100Map } from '../sim/d100';
+import type { D100Map, Way } from '../sim/d100';
 import type { CityRouteController } from '../sim/route';
 import { LOOKS, type Look } from './looks';
 import { CityBlock, type CityMaterials } from './City';
@@ -12,7 +12,7 @@ import { facadeMaterial } from './facade';
 import { Forest } from './Forest';
 import { Land } from './Land';
 import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
-import { RoadNetwork, type Strand } from './RoadNetwork';
+import { RoadNetwork, Strand } from './RoadNetwork';
 import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
 import { newFlow, type Flow } from '../sim/flow';
@@ -47,8 +47,8 @@ export class World {
   private unfinished: IstanbulBlock[] = [];
   /** What is still to be put beside new parts of the road, one thing a frame. */
   private readonly waiting: { key: string; make: () => void }[] = [];
-  private skyline: IstanbulSkyline | null = null;
-  private readonly boards = new Map<D100Map, IstanbulSigns>();
+  private readonly skylines = new Map<D100Map, IstanbulSkyline>();
+  private readonly boards = { [1]: new Map<D100Map, IstanbulSigns>(), [-1]: new Map<D100Map, IstanbulSigns>() };
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
   /** How busy the road is. */
@@ -119,36 +119,43 @@ export class World {
     this.network.reset();
     this.origin.set(0, 0, 0);
     this.group.position.set(0, 0, 0);
-    if (this.skyline && this.skyline.map !== this.route.map) {
-      for (const skyline of [this.skyline, ...this.leftSkylines.splice(0)]) skyline.dispose();
-      this.skyline = null;
+    const { map } = this.route;
+    for (const [raw, skyline] of this.skylines) {
+      if (map && (raw === map.raw || raw === map.where(-Infinity).raw)) continue;
+      skyline.dispose();
+      this.skylines.delete(raw);
     }
   }
 
-  /** The player took the exit to another real road: its towers join those that are there already. */
+  /** The road goes on as another one, or the player took the exit to one: its towers join those that are there already. */
   private changeMap() {
     const { map } = this.route;
     this.land.map = map;
-    if (map && this.skyline) {
-      const skyline = new IstanbulSkyline(map, this.network.current, this.materials);
-      this.group.add(skyline.group);
-      this.leftSkylines.push(this.skyline);
-      this.skyline = skyline;
-    }
+    if (map) this.addSkyline(map.raw);
   }
 
-  private readonly leftSkylines: IstanbulSkyline[] = [];
+  private addSkyline(raw: D100Map) {
+    if (this.skylines.has(raw)) return;
+    const skyline = new IstanbulSkyline(raw, new Strand(this.route.fork(null, raw), null, -Infinity, null, 0), this.materials);
+    this.group.add(skyline.group);
+    this.skylines.set(raw, skyline);
+  }
+
+  /** Draws those far things that are only drawn when they come near. Returns whether something is still missing. */
+  private updateSkylines(playerS: number, idle: boolean) {
+    const at = this.route.map?.where(playerS);
+    return (at && this.skylines.get(at.raw)?.update(at.s, idle)) ?? false;
+  }
 
   /** Makes everything near the start at once. Yields between parts, so the page stays alive. */
   * prepare(playerS: number) {
     const { map } = this.route;
     this.land.map = map;
-    if (map && !this.skyline) {
-      this.skyline = new IstanbulSkyline(map, this.network.current, this.materials);
-      this.group.add(this.skyline.group);
+    if (map && !this.skylines.has(map.raw)) {
+      this.addSkyline(map.raw);
       yield;
       // Painted now, so that the picture does not stutter at the exit
-      for (const each of [map, map.branch?.map]) if (each) this.signsOf(each);
+      for (const each of [map, map.branch?.map]) if (each) this.signsOf(each.raw, 1);
       yield;
     }
     this.network.update(playerS);
@@ -158,7 +165,7 @@ export class World {
     while (this.terrain.update(at.x, at.y, at.z, 14) > 0) yield;
     while (this.updateChunks(playerS, 3)) yield;
     while (this.forest.update(at, this.network.current, playerS, 24)) yield;
-    while (this.skyline?.update(playerS, true)) yield;
+    while (this.updateSkylines(playerS, true)) yield;
   }
 
   private updateLand(playerS: number) {
@@ -170,16 +177,19 @@ export class World {
     land.changes = [];
   }
 
-  private signsOf(map: D100Map) {
-    let signs = this.boards.get(map);
-    if (!signs) this.boards.set(map, signs = new IstanbulSigns(map));
+  /** The signs of a surveyed road, for one of the ways along it. */
+  private signsOf(raw: D100Map, way: Way) {
+    const boards = this.boards[way];
+    let signs = boards.get(raw);
+    if (!signs) boards.set(raw, signs = new IstanbulSigns(raw, way));
     return signs;
   }
 
   private build(key: string, strand: Strand, from: number, to: number) {
     const { map } = strand.route;
     if (map) {
-      const real = new IstanbulBlock(strand, map, this.land, this.signsOf(map), from, to, this.materials);
+      const { raw, way } = map.where((from + to) / 2);
+      const real = new IstanbulBlock(strand, map, this.land, this.signsOf(raw, way), from, to, this.materials);
       this.blocks.set(key, real);
       this.group.add(real.group);
       this.unfinished.push(real);
@@ -198,10 +208,11 @@ export class World {
     const wanted: { key: string; strand: Strand; from: number; to: number; dist: number }[] = [];
     const keep = new Set<string>();
     network.strands.forEach((strand) => {
-      const start = Math.max(strand.from, playerS - BEHIND);
+      const start = Math.max(strand.from, strand.since, playerS - BEHIND);
       const index0 = Math.floor(start / CHUNK_LENGTH);
       for (let k = index0; k * CHUNK_LENGTH < strand.to; k++) {
         const from = Math.max(k * CHUNK_LENGTH, strand.from);
+        if (strand.hides(from)) continue;
         // Roads that have not begun are drawn by the one they split from
         const to = (k + 1) * CHUNK_LENGTH;
         const key = `${this.nameOf(strand)}/${k}`;
@@ -277,7 +288,7 @@ export class World {
     }
     this.terrain.update(at.x, at.y + 2, at.z, 0);
     const busy = this.updateChunks(playerS, 1) > 0;
-    this.skyline?.update(playerS, !busy);
+    this.updateSkylines(playerS, !busy);
     this.forest.update(at, network.current, playerS, 1);
 
     this.water.mesh.position.set(at.x, this.water.mesh.position.y, at.z);

@@ -160,9 +160,9 @@ export class IstanbulBlock {
     const { map, materials, signs, from, to } = this;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     const random = randomFrom(block * 7919 + 17);
-    const plan = Plan.around(map, this.strand, from, to);
+    const plan = Plan.around(map, this.strand, from, to), here = map.where((from + to) / 2);
     yield;
-    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt(map.motorway && from > LINK_END ? VILLAGES : (from + to) / 2));
+    const facades = new Facades(), houses = new Houses(facades, this.props, this.small, districtAt(here.raw.motorway && here.s > LINK_END ? VILLAGES : here.s));
     const { strand, small, origin } = this;
     const grounds = new Grounds({ strand, map, plan, facades, small, origin, height: (x, z) => this.height(x, z) });
     this.trees = grounds.trees;
@@ -182,18 +182,24 @@ export class IstanbulBlock {
     this.ownBridge();
     this.mouths();
     yield;
-    if (!map.motorway) BUS_STOPS.forEach((stop, i) => {
+    map.stops.forEach((stop) => {
       if (stop.s > from - 60 && stop.s < to + 60) {
-        drawStop(stop, signs.stop(i), { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) });
+        drawStop(stop, signs.stop(BUS_STOPS.findIndex(({ name }) => name === stop.name)), { from, to, props: this.props, small, boards: this.boards, place: (s, d, up) => this.place(s, d, up), heading: (s) => strand.route.getHeading(s) });
       }
     });
     for (const [s, turn, width] of map.meta.over) if (s >= from && s < to) this.overpass(s, turn, width);
-    map.places.forEach((place, i) => {
+    map.places.forEach((place) => {
+      const i = place.sign;
       this.when(place.s - 1000, (s) => this.gantry(s, signs.exit(i), signs.distances(Math.max(0, i - 1))));
       this.when(place.s - 30, (s) => this.nameBoard(s, signs.name(i)));
       this.when(place.s + 260, (s) => this.nameBoard(s, signs.distances(i)));
     });
 
+    for (const { from: end, joins } of map.turnings) {
+      this.when(end - 1000, (s) => this.gantry(s, signs.turning(0), signs.turning(0)));
+      this.when(end - 330, (s) => this.gantry(s, signs.turning(1), signs.turning(1)));
+      if (!joins) this.when(end - 36, (s) => this.nameBoard(s, signs.turning(1)));
+    }
     if (map.branch) {
       const exitS = map.branch.s - 40;
       this.when(exitS - 1000, (s) => this.gantry(s, signs.link(0), signs.link(1)));

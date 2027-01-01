@@ -126,8 +126,15 @@ The way to Akyazı is a second map of the same kind, `data/nma.bin` and `data/nm
 from the exit, with 10,300 buildings and 850 km of streets. It follows the real roads: the link from Pendik past Sabiha Gökçen airport
 with its tunnel, a short piece of the O-4 at Kurtköy, then the O-7. Tunnels, viaducts and speed limits are where they really are. Both
 maps are the same road up to the exit; who keeps right there changes from one to the other (`CityRouteController.checkExitCommit`).
-There is no way back onto the D-100, and the other exits of the motorway are only signs. Slopes are evened out to at most 5 %,
-and the road has the same lanes all the way, which the link does not really have.
+The other exits of the motorway are only signs. Slopes are evened out to at most 5 %, and the road has the same lanes all the way,
+which the link does not really have.
+
+No road ends (`D100Map.carriedOn`). At Silivri, Tuzla and Akyazı the road turns round to its other side, and the whole way back is the
+other carriageway of the same real road: the same houses, bridges and limits, with signs for that direction. The motorway's way back
+comes onto the D-100 again where the exit left it, towards İstanbul, and the next time round that exit can be taken again. A road that
+has been carried on goes on counting its metres, and is made of stretches of the two maps with a bend (`src/sim/bend.ts`) between
+them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
+and there is no exit to the motorway; that is only on the way from Tuzla.
 
 The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
 Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.

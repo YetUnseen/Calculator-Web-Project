@@ -1,7 +1,7 @@
 import { wide } from '../core/lanes';
 import { bayWidth, stopNear, type BusStop } from './busStops';
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
-import { LINK_RAMP, type D100Map } from './d100';
+import { LINK_ONE_WAY, type D100Map } from './d100';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
 
 export const FIRST_EXIT_S = 950;
@@ -87,6 +87,12 @@ const KURTKOY: City = Object.freeze({
   accentColor: 0x34d399, secondaryColor: 0x0ea5e9, description: 'The link road to Kurtköy and the Kuzey Marmara motorway'
 });
 const LINK_ZONE: ZoneInfo = Object.freeze({ zone: 'ramp_in', city: KURTKOY, inTunnel: false });
+/** The same where one real road leads on to another. */
+const TURNING: City = Object.freeze({ ...KURTKOY, id: 'turning', name: 'Turning', subtitle: '', speedLimitKmh: 50, description: 'The way from the end of one road to another' });
+const TURN_ZONE: ZoneInfo = Object.freeze({ zone: 'ramp_in', city: TURNING, inTunnel: false });
+const JOIN_ZONE: ZoneInfo = Object.freeze({ zone: 'ramp_in', city: Object.freeze({ ...TURNING, speedLimitKmh: 70 }), inTunnel: false });
+/** Where the metres of the way back begin to count for drivers who share a road: those of the survey run against them. */
+const BACK_FROM = 300000;
 
 export const CITIES: readonly City[] = [
   {
@@ -385,13 +391,28 @@ export class CityRouteController {
 
   /** Changes to another road. The drive has to start over afterwards. */
   useMap(map: D100Map | null, startS = 0) {
-    this.map = map;
-    this._linkSlot = null;
     this.startS = startS;
+    this._follow(map);
     this.resetRoute();
   }
 
+  _follow(map: D100Map | null) {
+    this.map = map;
+    this._linkSlot = null;
+    this.version++;
+  }
+
+  /** Lets the road go on where it ends, in good time. */
+  _carryOn(s: number) {
+    let on = this.map?.carriedOn(s) ?? null;
+    while (on !== this.map) {
+      this._follow(on);
+      on = this.map!.carriedOn(s);
+    }
+  }
+
   resetRoute() {
+    this._carryOn(this.startS);
     this.activeVisit = null;
     this.completedVisits = [];
     this.visits = []; // completed visits, then the active one
@@ -400,14 +421,25 @@ export class CityRouteController {
     this.version++;
   }
 
-  /** Which road was taken, for drivers who should only see those on the same one: -1 is the first. */
-  get detour() {
-    return this.activeVisit?.slot ?? (this.map?.motorway ? 0 : -1);
+  /**
+   * Which road this is, for drivers who should only see those on the same one: -1 is the first, or the D-100. 0 is the motorway, and
+   * 1 and 2 are the ways back on those two.
+   */
+  roadAt(s: number) {
+    if (!this.map) return this.activeVisit?.slot ?? -1;
+    const { raw, way } = this.map.where(s);
+    return raw.motorway ? (way > 0 ? 0 : 2) : way > 0 ? -1 : 1;
   }
 
-  /** A bus stop near here. There are none on the motorway. */
+  /** What has to be added to the metres that drivers on that road tell each other to get this route's; NaN if it is not part of this route. */
+  sharedShift(road: number) {
+    if (!this.map) return road === (this.activeVisit?.slot ?? -1) ? 0 : NaN;
+    return road > 0 ? this.map.shift(road === 2, -1) - BACK_FROM : this.map.shift(road === 0, 1);
+  }
+
+  /** A bus stop near here. There are none on the motorway, nor on the way back. */
   stopNear(s: number, margin?: number): BusStop | null {
-    return this.map && !this.map.motorway ? stopNear(s, margin) : null;
+    return this.map ? stopNear(s, margin, this.map.stops) : null;
   }
 
   /** The exit to the other real road, if there is one. */
@@ -421,7 +453,8 @@ export class CityRouteController {
   fork(visit: Visit | null, map = this.map): CityRouteController {
     if (map) {
       const same = new CityRouteController();
-      same.useMap(map, this.startS);
+      same.startS = this.startS;
+      same._follow(map);
       return same;
     }
     const other = new CityRouteController();
@@ -624,7 +657,12 @@ export class CityRouteController {
     const a = afterM !== undefined ? afterM : 480;
     if (this.map) {
       const link = this._link();
-      return link && s >= link.exitS - b && s <= link.exitS + a ? link : null;
+      if (link && s >= link.exitS - b && s <= link.exitS + a) return link;
+      // The road that one is on after the exit has the same one behind it
+      const left = this.map.forkS - FORK_AFTER_EXIT;
+      if (s >= left - b && s <= left + a) return { slot: 0, exitS: left, city: KURTKOY };
+      const turn = this.map.turnings.find(({ from, to }) => s >= from - b && s <= to + a);
+      return turn ? { slot: 0, exitS: turn.from, city: TURNING } : null;
     }
     const slot = firstExitSlotNear(s);
     for (let k = Math.max(0, slot - 1); k <= slot + 2; k++) {
@@ -639,7 +677,7 @@ export class CityRouteController {
     const currS = s || 0;
     if (this.map) {
       const span = this.map.tunnelAt(currS);
-      return span && { startS: span[0], endS: span[1], urban: !this.map.motorway, slot: UNDERPASS_SLOT + span[0] };
+      return span && { startS: span[0], endS: span[1], urban: !this.map.where(currS).raw.motorway, slot: UNDERPASS_SLOT + span[0] };
     }
     if (currS < HIGHWAY_TUNNEL_FIRST_S - 200) return null;
     const visit = this._findVisitAt(currS);
@@ -672,7 +710,7 @@ export class CityRouteController {
     const res: Tunnel[] = [];
     if (this.map) {
       for (const [a, b] of this.map.meta.tunnels) {
-        if (b >= currS - behind && a <= currS + ahead) res.push({ startS: a, endS: b, urban: !this.map.motorway, slot: UNDERPASS_SLOT + a });
+        if (b >= currS - behind && a <= currS + ahead) res.push({ startS: a, endS: b, urban: !this.map.where(a).raw.motorway, slot: UNDERPASS_SLOT + a });
       }
       return res;
     }
@@ -701,7 +739,9 @@ export class CityRouteController {
   /** Returns a shared, read-only record: compare its fields, never modify it. */
   getZoneInfo(s: number): ZoneInfo {
     const currS = s || 0;
-    if (this.map && currS >= this.map.forkS && currS < this.map.forkS + LINK_RAMP) return LINK_ZONE;
+    if (this.map && currS >= this.map.forkS && currS < this.map.forkS + LINK_ONE_WAY) return LINK_ZONE;
+    const turn = this.map?.turnAt(currS);
+    if (turn) return turn.joins ? JOIN_ZONE : TURN_ZONE;
     const visit = this._findVisitAt(currS);
     if (!visit) return this.getHighwayTunnelAt(currS) ? HIGHWAY_TUNNEL_ZONE : HIGHWAY_ZONE;
     if (currS < visit.rampInEndS) return visit.zones.rampIn;
@@ -841,6 +881,7 @@ export class CityRouteController {
   }
 
   checkExitCommit(playerS: number, playerD: number) {
+    this._carryOn(playerS);
     this._finalizeVisitIfNeeded(playerS);
     if (this.activeVisit) {
       return { entered: false, city: null };
@@ -853,9 +894,7 @@ export class CityRouteController {
       playerD >= wide(7.35)
     ) {
       if (this.map?.branch) {
-        this.map = this.map.branch.map;
-        this._linkSlot = null;
-        this.version++;
+        this._follow(this.map.branch.map);
         this.pendingEvents.push({ type: 'link', city: nextSlot.city });
         return { entered: true, city: nextSlot.city };
       }

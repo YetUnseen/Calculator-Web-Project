@@ -3,7 +3,7 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import type { Weather } from '../data/weather';
 import { ARCHETYPES, type ArchetypeId, EVERYDAY_PALETTE, VAN_PALETTE, BUS_PALETTE } from '../data/archetypes';
 import { BUS_LINES, busAt, isBus, lineOf } from '../data/buses';
-import { BAY, BAY_D, bayWidth, besideIsland, BUS_STOPS, NOSE, nextStop, PLATFORM, STOP_LINE } from './busStops';
+import { BAY, BAY_D, bayWidth, besideIsland, NOSE, nextStop, PLATFORM, STOP_LINE } from './busStops';
 import { newFlow, Wave, type Flow } from './flow';
 import type { HighwayPlayer } from './player';
 import type { RoadFeatures } from './roadFeatures';
@@ -299,7 +299,8 @@ export class HighwayTraffic {
     const zoneInfo = this.route.getZoneInfo(s);
     const isCity = zoneInfo.zone === 'city';
     let typeKey = forcedTypeKey || this.pickType(safeLane, isCity, 110);
-    if (typeKey === 'bus' && this.route.map && !this.route.map.motorway) typeKey = busAt(s, rng);
+    const at = typeKey === 'bus' ? this.route.map?.where(s) : null;
+    if (at && !at.raw.motorway) typeKey = busAt(at.s, rng);
     const spec = ARCHETYPES[typeKey];
     const temper = this.pickTemper(typeKey), traits = TEMPERS[temper];
     const isHeavy = temper === 'heavy';
@@ -374,7 +375,7 @@ export class HighwayTraffic {
       shoulderOpen: true,
       mergeEndS: null,
       clearS: -Infinity,
-      stop: this.route.map && !this.route.map.motorway ? nextStop(typeKey, s + 30) : null,
+      stop: this.nextStop(typeKey, s + 30),
       wait: 0,
 
       wantsExit: !isCity && !code3Active && safeLane < SHOULDER && rng() < lerp(0.22, 0.07, this.flow.packed),
@@ -738,8 +739,8 @@ export class HighwayTraffic {
   /** Puts a bus at some of the stops that come into reach, as if it had been there for a while. */
   private fillStops() {
     const from = this.stopsTo, to = this.stopsTo = Math.max(from, this.front + 15);
-    if (!this.route.map || this.route.map.motorway || this.led || to === from) return;
-    for (const stop of BUS_STOPS) {
+    if (!this.route.map || this.led || to === from) return;
+    for (const stop of this.route.map.stops) {
       if (stop.s < from || stop.s >= to || this.rng() > BUS_WAITS || this.vehicles.length >= MAX_VEHICLES) continue;
       const here = BUS_LINES.filter(({ line }) => stop.lines.includes(line));
       const { id } = here[Math.floor(this.rng() * here.length)];
@@ -750,6 +751,10 @@ export class HighwayTraffic {
       npc.wait = 3 + this.rng() * 22;
       this.look(npc);
     }
+  }
+
+  private nextStop(type: ArchetypeId, s: number) {
+    return this.route.map ? nextStop(type, s, this.route.map.stops) : null;
   }
 
   /** Whether a bus keeps to the right because it soon calls at a stop. */
@@ -763,7 +768,7 @@ export class HighwayTraffic {
     if (npc.laneState !== 'CALLING') {
       if (ds > BAY.from + 20) {
         // Nobody let it over in time
-        npc.stop = nextStop(npc.typeKey, npc.s);
+        npc.stop = this.nextStop(npc.typeKey, npc.s);
         if (npc.laneState === 'KEEP') npc.blinkerDir = 0;
       } else if (npc.lane === 3 && npc.laneState !== 'CHANGING' && npc.wreck <= 0) {
         if (ds > BAY.from - 110) npc.blinkerDir = 1;
@@ -789,7 +794,7 @@ export class HighwayTraffic {
     npc.blinkerDir = -1;
     npc.mergeEndS = stop.s + BAY.to - 30;
     npc.clearS = stop.s + BAY.island[1] + NOSE + npc.length / 2;
-    npc.stop = nextStop(npc.typeKey, npc.s);
+    npc.stop = this.nextStop(npc.typeKey, npc.s);
   }
 
   // --- What everyone sees ---------------------------------------------------------------------

@@ -42,7 +42,7 @@ export class Roadside {
       this.when(visit.rampInEndS - 60, (s) => this.roadSign(s, strand.row(s).right + 1.3, 0.9, 0.9, SIGNS.limit(visit.city.speedLimitKmh)));
     }
 
-    for (let slot = 0, seen = 0; slot < 400 && seen < 1; slot++) {
+    for (let slot = Math.max(0, features.radarSlotBefore(from) - 4); ; slot++) {
       const radar = features.getRadarBySlot(slot);
       if (radar.radarS > to + 500) break;
       if (radar.radarS < from - 20) continue;
@@ -54,7 +54,7 @@ export class Roadside {
       });
       this.when(radar.radarS - 120, (s) => this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)));
     }
-    for (let slot = 0; slot < 1000; slot++) {
+    for (let slot = Math.max(0, features.hazardSlotBefore(from) - 4); ; slot++) {
       const hazard = features.getShoulderHazardBySlot(slot);
       if (hazard.hazardS > to + 60) break;
       if (hazard.hazardS < from - 60) continue;

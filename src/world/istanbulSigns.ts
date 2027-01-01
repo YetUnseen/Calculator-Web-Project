@@ -1,6 +1,6 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 import { BUS_STOPS } from '../sim/busStops';
-import type { D100Map } from '../sim/d100';
+import type { D100Map, Place, Way } from '../sim/d100';
 import { signSurface, type SignCell } from './signs';
 
 const COLUMNS = 8;
@@ -12,14 +12,22 @@ const GREEN = '#00693e';
 /** Where the way to the motorway becomes that. */
 const MOTORWAY_FROM = 21500;
 
-/** The road signs of a real road: boards with the places ahead, blue on the D-100 and green on the motorway. */
+/** The road signs of one way along a real road: boards with the places ahead, blue on the D-100 and green on the motorway. */
 export class IstanbulSigns {
   readonly material;
   private readonly rows: number;
+  /** In the order in which one comes to them. */
+  private readonly places: Place[];
 
-  constructor(private readonly map: D100Map) {
-    this.rows = Math.ceil((map.places.length * 3 + (map.motorway ? 0 : BUS_STOPS.length + 3)) / COLUMNS);
+  constructor(private readonly map: D100Map, private readonly way: Way) {
+    this.places = way > 0 ? map.places : [...map.places].reverse();
+    this.rows = Math.ceil((map.places.length * 3 + 2 + (this.hasStops ? BUS_STOPS.length + 3 : 0)) / COLUMNS);
     this.material = signSurface(this.paint());
+  }
+
+  /** Only the D-100 has bus stops, and the exit to the motorway, and both only the way it was surveyed. */
+  private get hasStops() {
+    return !this.map.motorway && this.way > 0;
   }
 
   private cell(index: number): SignCell {
@@ -44,16 +52,21 @@ export class IstanbulSigns {
 
   /** What the sign at a bus stop says: its name and the lines that call there. */
   stop(index: number) {
-    return this.cell(this.map.places.length * 3 + index);
+    return this.cell(this.places.length * 3 + 2 + index);
   }
 
   /** The exit to the motorway: 0 a kilometre ahead of it, 2 right before it, 1 what the motorway leads to. */
   link(index: 0 | 1 | 2) {
-    return this.cell(this.map.places.length * 3 + BUS_STOPS.length + index);
+    return this.cell(this.places.length * 3 + 2 + BUS_STOPS.length + index);
+  }
+
+  /** Where the road leads on at its end: 0 a kilometre ahead of that, 1 right before it. */
+  turning(index: 0 | 1) {
+    return this.cell(this.places.length * 3 + index);
   }
 
   private paint() {
-    const { places, motorway } = this.map;
+    const { places, way, hasStops } = this, { motorway } = this.map;
     const sheet = document.createElement('canvas');
     sheet.width = COLUMNS * CELL_W;
     sheet.height = this.rows * CELL_H;
@@ -107,7 +120,7 @@ export class IstanbulSigns {
           g.textAlign = 'left';
           text(place.name, 22, y, 34, 200);
           g.textAlign = 'right';
-          text(String(Math.max(1, Math.round((place.s - s) / 1000))), CELL_W - 22, y, 34, 70);
+          text(String(Math.max(1, Math.round(Math.abs(place.s - s) / 1000))), CELL_W - 22, y, 34, 70);
         });
       });
       board(i * 3 + 2, '#f4f5f1', '#15181b', () => {
@@ -119,8 +132,34 @@ export class IstanbulSigns {
         text(number, CELL_W / 2, 120, 32, 110, 800);
       });
     });
-    if (!motorway) {
-      const first = places.length * 3 + BUS_STOPS.length;
+    for (const [index, far] of [[0, '1000 m'], [1, '']] as const) {
+      const joins = motorway && way < 0;
+      board(places.length * 3 + index, motorway && way > 0 ? GREEN : BLUE, '#ffffff', () => {
+        g.textAlign = 'left';
+        text(motorway ? 'İstanbul' : way > 0 ? 'Tuzla' : 'Silivri', 24, far ? 42 : 54, 46, 200);
+        text(joins ? 'D 100' : 'U dönüşü', 24, far ? 86 : 108, 32, 200, 600);
+        text(far, 24, 128, 30, 150, 600);
+        if (joins) {
+          arrow(266, 84, 0.75, 74);
+          return;
+        }
+        // Up, round to the left and down again
+        g.lineWidth = 15;
+        g.beginPath();
+        g.moveTo(290, 132);
+        g.lineTo(290, 66);
+        g.arc(262, 66, 28, 0, Math.PI, true);
+        g.lineTo(234, 96);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(212, 92);
+        g.lineTo(234, 128);
+        g.lineTo(256, 92);
+        g.fill();
+      });
+    }
+    if (hasStops) {
+      const first = places.length * 3 + 2 + BUS_STOPS.length;
       for (const [index, way] of [[0, '1000 m'], [2, '']] as const) {
         board(first + index, BLUE, '#ffffff', () => {
           g.textAlign = 'left';
@@ -140,8 +179,8 @@ export class IstanbulSigns {
         text('İzmit  Akyazı', 24, 128, 30, 272, 600);
       });
     }
-    if (!motorway) BUS_STOPS.forEach(({ name, lines }, i) => {
-      board(places.length * 3 + i, '#f4f5f1', '#15181b', () => {
+    if (hasStops) BUS_STOPS.forEach(({ name, lines }, i) => {
+      board(places.length * 3 + 2 + i, '#f4f5f1', '#15181b', () => {
         g.fillStyle = BLUE;
         g.fillRect(0, 0, CELL_W, 92);
         g.fillStyle = '#ffffff';

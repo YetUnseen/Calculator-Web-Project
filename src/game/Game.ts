@@ -131,7 +131,6 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private roadEnded = false;
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
 
@@ -196,7 +195,6 @@ export class Game {
       isMetric: () => economy.settings.metric,
       clutchName: () => (this.usesTouch ? 'the clutch' : `${keyName(economy.settings.bindings.clutch)} (clutch)`),
       onCrash: ({ unlockedCar }) => this.showCrash(unlockedCar),
-      onRoadEnd: () => { this.roadEnded = true; },
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
@@ -422,10 +420,6 @@ export class Game {
     this.drive.step(dt);
     this.session?.after(dt);
     this.stepMs += performance.now() - began;
-    if (this.roadEnded) {
-      this.roadEnded = false;
-      this.restart('End of the road, back to the start');
-    }
     if (this.state !== 'crashed') return;
     this.crashedFor += dt;
     if (this.crashedFor >= CRASH_SCREEN_DELAY) this.crashMenu.open();
@@ -723,8 +717,13 @@ export class Game {
   /** Starts again a little behind someone else in the room. */
   private driveTo(id: number) {
     const other = this.session?.others.get(id);
-    if (!other || other.visit >= 0) return;
-    this.view.route.startS = Math.max(0, other.track.s - 45);
+    const { route } = this.view, { map } = this;
+    if (!other || (other.visit >= 0 && !route.map)) return;
+    if (route.map && map) {
+      const road = other.visit === 0 || other.visit === 2 ? map.branch?.map ?? map : map;
+      route.useMap(other.visit > 0 ? road.carriedOn(Infinity) : road);
+    }
+    route.startS = Math.max(0, other.track.s + (route.sharedShift(other.visit) || 0) - 45);
     this.restartDrive();
     this.setState('driving');
     this.syncSettings();
