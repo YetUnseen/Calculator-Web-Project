@@ -696,10 +696,10 @@ export class HighwayTraffic {
   private feedRamp(zone: string) {
     if (zone !== 'highway' || this.route.map || this.flow.busy < 8 || this.tick % 20 || this.rng() > 0.1 + this.flow.packed * 0.1 || this.vehicles.length >= MAX_VEHICLES) return;
     const { player } = this;
-    const exit = this.route.getUpcomingExitInfo(player.s + 430, this._exit);
+    const exit = this.route.getUpcomingExitInfo(Math.min(player.s + 430, this.front - 60), this._exit);
     const from = (exit.mergeExitS ?? NaN) + 190;
     if (!(from > player.s + 210 && from < this.front)) return;
-    for (const npc of this.vehicles) if (npc.lane === SHOULDER && Math.abs(npc.s - from) < 32) return;
+    for (const npc of this.vehicles) if (npc.lane === SHOULDER && Math.abs(npc.s - from) < lerp(32, 13, this.flow.packed)) return;
     const r = this.rng();
     const queue = Math.min(this.farSpeed(3), 99);
     const npc = this.createNPC(from, SHOULDER, Math.min(68 * KMH_TO_MS * this.mods.speed, queue + 3), r < 0.34 ? 'sedan' : r < 0.62 ? 'hatchback' : r < 0.82 ? 'suv' : 'pickup');
@@ -1226,7 +1226,8 @@ export class HighwayTraffic {
     npc.v += npc.accel * dt;
     if (npc.v <= 0) {
       npc.v = 0;
-      npc.accel = Math.max(0, npc.accel);
+      // The body settles back instead of jumping
+      npc.accel = Math.min(0, npc.accel + 18 * dt);
     }
     npc.s += npc.v * dt;
 
