@@ -3857,13 +3857,14 @@ function clamp(v, lo, hi) {
 }
 
 // src/data/cars.ts
-var PLAYER_CARS = [
+var MODELS = [
   {
     id: "starter_hatch",
     name: "Corolla Touring",
     category: "Compact",
     group: "street",
     price: 0,
+    gearbox: "MANUAL",
     archetype: "corolla",
     baseTopSpeedKmh: 192,
     baseAccel: 5.5,
@@ -3883,6 +3884,7 @@ var PLAYER_CARS = [
     category: "Old Saloon",
     group: "street",
     price: 1400,
+    gearbox: "MANUAL",
     archetype: "sahin",
     baseTopSpeedKmh: 165,
     baseAccel: 4.4,
@@ -3903,6 +3905,7 @@ var PLAYER_CARS = [
     category: "Sport Sedan",
     group: "street",
     price: 3500,
+    gearbox: "MANUAL",
     archetype: "player_gt",
     baseTopSpeedKmh: 215,
     baseAccel: 6.5,
@@ -3922,6 +3925,7 @@ var PLAYER_CARS = [
     category: "Rally Spec",
     group: "street",
     price: 5200,
+    gearbox: "MANUAL",
     archetype: "rally_hatch",
     baseTopSpeedKmh: 222,
     baseAccel: 7.1,
@@ -3941,6 +3945,7 @@ var PLAYER_CARS = [
     category: "All-Weather AWD",
     group: "street",
     price: 7500,
+    gearbox: "MANUAL",
     archetype: "wagon",
     baseTopSpeedKmh: 230,
     baseAccel: 7.3,
@@ -3960,6 +3965,8 @@ var PLAYER_CARS = [
     category: "Turbo Tuner",
     group: "sport",
     price: 10500,
+    manual: 9800,
+    gearbox: "AUTO",
     archetype: "jdm_coupe",
     baseTopSpeedKmh: 245,
     baseAccel: 8.1,
@@ -3979,6 +3986,7 @@ var PLAYER_CARS = [
     category: "Sport Truck",
     group: "special",
     price: 12e3,
+    gearbox: "PADDLES",
     archetype: "sport_pickup",
     baseTopSpeedKmh: 242,
     baseAccel: 8.2,
@@ -3998,6 +4006,8 @@ var PLAYER_CARS = [
     category: "Performance Coupe",
     group: "sport",
     price: 14e3,
+    manual: 13e3,
+    gearbox: "PADDLES",
     archetype: "coupe",
     baseTopSpeedKmh: 258,
     baseAccel: 8.6,
@@ -4017,6 +4027,8 @@ var PLAYER_CARS = [
     category: "Drift Tuner",
     group: "sport",
     price: 15200,
+    manual: 14100,
+    gearbox: "AUTO",
     archetype: "drift_coupe",
     baseTopSpeedKmh: 260,
     baseAccel: 8.8,
@@ -4036,6 +4048,7 @@ var PLAYER_CARS = [
     category: "Performance SUV",
     group: "special",
     price: 16500,
+    gearbox: "PADDLES",
     archetype: "sport_suv",
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -4055,6 +4068,7 @@ var PLAYER_CARS = [
     category: "Sport Saloon",
     group: "sport",
     price: 17500,
+    gearbox: "PADDLES",
     archetype: "sport_saloon",
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -4074,6 +4088,7 @@ var PLAYER_CARS = [
     category: "Muscle V8",
     group: "sport",
     price: 19500,
+    gearbox: "PADDLES",
     archetype: "muscle",
     baseTopSpeedKmh: 268,
     baseAccel: 9.2,
@@ -4093,6 +4108,8 @@ var PLAYER_CARS = [
     category: "Turbo Coupe",
     group: "sport",
     price: 21e3,
+    manual: 19500,
+    gearbox: "PADDLES",
     archetype: "supra",
     baseTopSpeedKmh: 276,
     baseAccel: 9.5,
@@ -4112,6 +4129,7 @@ var PLAYER_CARS = [
     category: "V8 Coupe",
     group: "sport",
     price: 22500,
+    gearbox: "PADDLES",
     archetype: "stern_coupe",
     baseTopSpeedKmh: 282,
     baseAccel: 9.6,
@@ -4131,6 +4149,8 @@ var PLAYER_CARS = [
     category: "Super Saloon",
     group: "sport",
     price: 24500,
+    manual: 22800,
+    gearbox: "PADDLES",
     archetype: "super_saloon",
     baseTopSpeedKmh: 285,
     baseAccel: 9.7,
@@ -4150,6 +4170,7 @@ var PLAYER_CARS = [
     category: "Grand Tourer",
     group: "sport",
     price: 26e3,
+    gearbox: "PADDLES",
     archetype: "gt_v8",
     baseTopSpeedKmh: 282,
     baseAccel: 9.8,
@@ -4169,6 +4190,7 @@ var PLAYER_CARS = [
     category: "Pursuit Unit",
     group: "special",
     price: 32e3,
+    gearbox: "AUTO",
     archetype: "police",
     baseTopSpeedKmh: 290,
     baseAccel: 10.1,
@@ -4188,6 +4210,7 @@ var PLAYER_CARS = [
     category: "Supercar",
     group: "super",
     price: 48e3,
+    gearbox: "PADDLES",
     archetype: "supercar",
     baseTopSpeedKmh: 315,
     baseAccel: 11.2,
@@ -4207,6 +4230,7 @@ var PLAYER_CARS = [
     category: "Electric Hyper-Sedan",
     group: "super",
     price: 56e3,
+    gearbox: "AUTO",
     archetype: "ev_hyper",
     baseTopSpeedKmh: 322,
     baseAccel: 12.6,
@@ -4226,6 +4250,7 @@ var PLAYER_CARS = [
     category: "Track Special",
     group: "super",
     price: 64e3,
+    gearbox: "PADDLES",
     archetype: "gt3",
     baseTopSpeedKmh: 326,
     baseAccel: 11.7,
@@ -4246,6 +4271,7 @@ var PLAYER_CARS = [
     category: "Hypercar",
     group: "super",
     price: 85e3,
+    gearbox: "PADDLES",
     archetype: "hypercar",
     baseTopSpeedKmh: 341,
     baseAccel: 12.2,
@@ -4265,6 +4291,7 @@ var PLAYER_CARS = [
     category: "Hyper Prototype",
     group: "super",
     price: 125e3,
+    gearbox: "PADDLES",
     archetype: "prototype",
     baseTopSpeedKmh: 360,
     baseAccel: 13,
@@ -4285,6 +4312,7 @@ var PLAYER_CARS = [
     category: "Secret Heavy Rig",
     group: "special",
     price: 0,
+    gearbox: "AUTO",
     secretUnlock: "crash_streak_3",
     unlockHint: "Crash 3 times in a row to unlock",
     archetype: "big_rig",
@@ -4303,6 +4331,10 @@ var PLAYER_CARS = [
     desc: "15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes."
   }
 ];
+var PLAYER_CARS = MODELS.flatMap(({ manual, ...car }) => {
+  const own = { ...car, model: car.id };
+  return manual ? [own, { ...own, id: `${car.id}_manual`, name: `${car.name} Manual`, price: manual, gearbox: "MANUAL", desc: `${car.desc} With a clutch and a six-speed stick.` }] : [own];
+});
 
 // src/data/weather.ts
 var WEATHER_PRESETS = [
@@ -4586,7 +4618,7 @@ var ACTIONS = [
   { id: "shiftUp", group: "Driving & Shifting", label: "Shift Up", key: "KeyE" },
   { id: "shiftDown", group: "Driving & Shifting", label: "Shift Down", key: "KeyQ" },
   { id: "clutch", group: "Driving & Shifting", label: "Clutch (Manual)", key: "ShiftLeft", held: true },
-  { id: "transmission", group: "Driving & Shifting", label: "Change Transmission", key: "KeyM" },
+  { id: "transmission", group: "Driving & Shifting", label: "Automatic or Paddles", key: "KeyM" },
   { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
@@ -4703,6 +4735,13 @@ var DEFAULT_ROOM = {
   tuned: true,
   cars: []
 };
+function roomCars({ cars, gearbox }) {
+  if (gearbox === "ANY") return cars;
+  const suits = (car) => car.gearbox === "MANUAL" || gearbox === "SHIFT" && car.gearbox === "PADDLES";
+  const picked = PLAYER_CARS.filter(({ id }) => !cars.length || cars.includes(id)), models = picked.map(({ model }) => model);
+  const fit = [picked, PLAYER_CARS.filter(({ model }) => models.includes(model))].map((list) => list.filter(suits)).find((list) => list.length);
+  return fit?.map(({ id }) => id) ?? cars;
+}
 function cleanRoom(raw) {
   const def = DEFAULT_ROOM;
   const from = isObject2(raw) ? raw : {};
@@ -4842,7 +4881,7 @@ var Room = class {
   /** What a driver says about themselves, under a name nobody else here has. */
   driver(raw, self) {
     const driver = cleanDriver(raw);
-    const { cars } = this.config;
+    const cars = roomCars(this.config);
     if (cars.length && !cars.includes(driver.car)) driver.car = cars[0];
     const taken = new Set(this.clients.filter((other) => other !== self).map((other) => other.driver?.name));
     const { name } = driver;
