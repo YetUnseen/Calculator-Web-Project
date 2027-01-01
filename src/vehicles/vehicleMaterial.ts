@@ -205,7 +205,8 @@ const COLOUR = /* glsl */`
       else if(part<3.5){ light=amberLight; k=vState.z*9.; }
       else if(part<4.5){ light=amberLight; k=vState.w*9.; }
       else { float c=fract(t*1.55+(part>5.5?.5:0.)); k=vExtra.x*step(c,.42)*step(.35,fract(c*9.))*16.; light=part>5.5?vec3(.05,.16,1.):vec3(1.,.03,.02); }
-      gGlow=light*k; gRough=.12; gCoat=1.;
+      // Simple models have one large lamp instead of a small one and what is around it
+      gGlow=light*k*(vSurface.z>0.?vSurface.z:1.); gRough=.12; gCoat=1.;
     } else if(part>9.5){
       // A red lens that only glows a little from the light beside it
       diffuseColor.rgb=uLook.y<.5?vColour:uLook.y<1.5?vec3(.02,.004,.004):vec3(.42,.36,.36); gGlow=redLight*(on*.1+brake*.5)*(uLook.y>.5&&uLook.y<1.5?.5:1.); gCoat=1.;
