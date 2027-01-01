@@ -208,18 +208,19 @@ export class IstanbulBlock {
       this.when(end - 330, (s) => this.gantry(s, signs.turning(1), signs.turning(1)));
       if (!joins) this.when(end - 36, (s) => this.nameBoard(s, signs.turning(1)));
     }
-    if (map.branch) {
-      const exitS = map.branch.s - 40;
-      this.when(exitS - 1000, (s) => this.gantry(s, signs.link(0), signs.link(1)));
-      this.when(exitS - 375, (s) => this.gantry(s, signs.link(2), signs.link(1)));
-      this.when(exitS - 45, (s) => this.gantry(s, signs.link(2), map.motorway ? signs.link(1) : signs.distances(1)));
-      this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(2)));
+    for (const { s: fork, exit: { id } } of map.branches) {
+      const exitS = fork - 40;
+      if (exitS < from - 200 || exitS > to + 1100) continue;
+      this.when(exitS - 1000, (s) => this.gantry(s, signs.link(id, 0), signs.link(id, 1)));
+      this.when(exitS - 375, (s) => this.gantry(s, signs.link(id, 2), signs.link(id, 1)));
+      this.when(exitS - 45, (s) => this.gantry(s, signs.link(id, 2), id === 'kurtkoy' ? signs.distances(1) : signs.link(id, 1)));
+      this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(id, 2)));
     }
 
     drawRoadside({
       strand, map, from, to, signs, small, props: this.props, boards: this.boards, place: (s, d, up) => this.place(s, d, up),
       isTaken: (s) => [-8, 8].some((k) => map.bridgeAt(s + k) || map.tunnelAt(s + k)) || map.turnAt(s) !== null || strand.route.gateNear(s, 70) !== null || !!strand.route.isNearInterchange(s, 200, 500)
-        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26)
+        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26) || this.inExit(s)
     });
     yield;
     if (this.props.vertexCount + this.small.vertexCount) {
@@ -230,6 +231,15 @@ export class IstanbulBlock {
     }
     if (!this.pavement.isEmpty) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
     if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
+  }
+
+  /** Whether an exit runs right beside the road here. */
+  private inExit(s: number) {
+    const { map, strand } = this;
+    return map.besideOther(s) && [strand.row(s).right + 2.5, OPPOSING_OUTER - 2.5].some((d) => {
+      const { x, z } = strand.point(s, d, 0, { x: 0, y: 0, z: 0 });
+      return map.inOther(x, z, 1);
+    });
   }
 
   private addMesh(mesh: Mesh, casts: boolean, order: number) {

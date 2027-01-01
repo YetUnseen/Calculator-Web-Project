@@ -111,7 +111,7 @@ export class Feedback implements DriveListener {
 
   link({ city }: DriveEvents['link']) {
     this.parts.audio.playCityChime(false);
-    this.parts.toasts.message(city.id === 'kurtkoy' ? 'Kurtköy link, on to the O-7 motorway' : `Turning round at Kurtköy, back to ${city.name}`, 3);
+    this.parts.toasts.message(city.subtitle, 3);
   }
 
   turning({ towards, joins }: DriveEvents['turning']) {

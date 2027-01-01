@@ -52,10 +52,12 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   }
   const gate = map.tolls.find((each) => each.s > s && each.s - s < 1000);
   out.caution = gate ? `Toll ${roughDistance(gate.s - s)}, slow to ${GATE_LIMIT_KMH}` : ahead && !turn && ahead.from - s < 700 ? 'Slow, turn ahead' : Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
-  const exit = map.branch ? map.branch.s - 40 - s : -1;
-  if (exit > 0 && exit < ANNOUNCED) {
-    out.next = motorway ? 'Back to Akyazı' : 'Kurtköy, O-7';
-    out.distance = exit < 280 ? 'keep right' : `exit ${roughDistance(exit)}`;
+  for (const branch of map.branches) {
+    const left = branch.s - 40 - s;
+    if (left <= 0 || left >= ANNOUNCED) continue;
+    out.next = branch.exit.name;
+    out.distance = left < 280 ? 'keep right' : `exit ${roughDistance(left)}`;
+    break;
   }
 }
 

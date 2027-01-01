@@ -10,7 +10,7 @@ export interface Pose {
 }
 
 /** A curve that begins and ends somewhere along a road, both as shares of its length, and about how far it turns to the right. */
-type Turn = readonly [from: number, to: number, angle: number];
+export type Turn = readonly [from: number, to: number, angle: number];
 
 /** Once round and back: a little to the right, all the way round to the left, and to the right again. */
 export const ROUND: readonly Turn[] = [[0, 0.3, 0.75], [0.18, 0.82, -4.64], [0.7, 1, 0.75]];

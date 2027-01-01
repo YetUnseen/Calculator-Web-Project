@@ -1,7 +1,7 @@
 import { wide } from '../core/lanes';
 import { bayWidth, stopNear, type BusStop } from './busStops';
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
-import { LINK_ONE_WAY, type D100Map } from './d100';
+import { LINK_ONE_WAY, type Branch, type D100Map } from './d100';
 import { gateNear, type TollGate } from './tolls';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
 
@@ -50,6 +50,8 @@ export interface ExitSlot {
   readonly slot: number;
   readonly exitS: number;
   readonly city: City;
+  /** The road that it leads to, on the real ones. */
+  readonly branch?: Branch;
 }
 
 export interface Tunnel {
@@ -87,8 +89,6 @@ const KURTKOY: City = Object.freeze({
   id: 'kurtkoy', name: 'Kurtköy', subtitle: 'O-7 Kuzey Marmara Otoyolu', speedLimitKmh: 60, cashMult: 1, theme: 'bay', accentHex: '#34d399',
   accentColor: 0x34d399, secondaryColor: 0x0ea5e9, description: 'The link road to Kurtköy and the Kuzey Marmara motorway'
 });
-/** The same for the exit by which the motorway's way back turns round to Akyazı again. */
-const AKYAZI: City = Object.freeze({ ...KURTKOY, id: 'akyazi', name: 'Akyazı', subtitle: 'Turn round at Kurtköy', description: 'The way over the motorway and back towards Akyazı' });
 const LINK_ZONE: ZoneInfo = Object.freeze({ zone: 'ramp_in', city: KURTKOY, inTunnel: false });
 /** The same where one real road leads on to another. */
 const TURNING: City = Object.freeze({ ...KURTKOY, id: 'turning', name: 'Turning', subtitle: '', speedLimitKmh: 50, description: 'The way from the end of one road to another' });
@@ -384,7 +384,8 @@ export class CityRouteController {
   map: D100Map | null = null;
   /** Where a drive begins. */
   startS = 0;
-  private _linkSlot: ExitSlot | null = null;
+  /** The exits of the real road. */
+  private _exits: readonly ExitSlot[] = [];
   /** What the speed traps are rolled with. In an online room everyone shares it. */
   radars = { seed: 0, shared: false };
 
@@ -403,7 +404,8 @@ export class CityRouteController {
 
   _follow(map: D100Map | null) {
     this.map = map;
-    this._linkSlot = null;
+    // An exit keeps its number when the road is carried on
+    this._exits = map?.branches.map((branch) => Object.freeze({ slot: Math.round(branch.s), exitS: branch.s - FORK_AFTER_EXIT, city: { ...KURTKOY, id: branch.exit.id, name: branch.exit.name, subtitle: branch.exit.message }, branch })) ?? [];
     this.version++;
   }
 
@@ -450,13 +452,6 @@ export class CityRouteController {
   /** A toll plaza within `margin` of here. */
   gateNear(s: number, margin: number): TollGate | null {
     return this.map ? gateNear(this.map.tolls, s, margin) : null;
-  }
-
-  /** The exit to the other real road, if there is one. */
-  private _link(): ExitSlot | null {
-    const { map } = this;
-    if (!map?.branch) return null;
-    return this._linkSlot ??= Object.freeze({ slot: 0, exitS: map.branch.s - FORK_AFTER_EXIT, city: map.motorway ? AKYAZI : KURTKOY });
   }
 
   /** The same road, but going on to this visit, if one is given. */
@@ -515,8 +510,7 @@ export class CityRouteController {
   /** First exit at or after `minS` that is not swallowed by a city visit. */
   findNextExit(minS: number): ExitSlot {
     if (this.map) {
-      const link = this._link();
-      return link && link.exitS >= minS ? link : NO_EXIT;
+      return this._exits.find(({ exitS }) => exitS >= minS) ?? NO_EXIT;
     }
     let slot = minS <= FIRST_EXIT_S - 300
       ? 0
@@ -550,8 +544,8 @@ export class CityRouteController {
 
   _findExitSlipWindowAt(s: number) {
     if (this.map) {
-      const link = this._link();
-      return link && s >= link.exitS - 280 && s <= link.exitS + 75 ? this._slipWindow(link, null) : null;
+      const exit = this._exits.find(({ exitS }) => s >= exitS - 280 && s <= exitS + 75);
+      return exit ? this._slipWindow(exit, null) : null;
     }
     // Check if s is inside a highway exit slip-lane window [exitS - 280, exitS + 20]
     const slot = firstExitSlotNear(s);
@@ -668,8 +662,8 @@ export class CityRouteController {
     const b = beforeM !== undefined ? beforeM : 360;
     const a = afterM !== undefined ? afterM : 480;
     if (this.map) {
-      const link = this._link();
-      if (link && s >= link.exitS - b && s <= link.exitS + a) return link;
+      const exit = this._exits.find(({ exitS }) => s >= exitS - b && s <= exitS + a);
+      if (exit) return exit;
       // The road that one is on after the exit has the same one behind it
       const left = this.map.leftS - FORK_AFTER_EXIT;
       if (s >= left - b && s <= left + a) return { slot: 0, exitS: left, city: KURTKOY };
@@ -905,8 +899,8 @@ export class CityRouteController {
       playerS <= nextSlot.exitS + 18 &&
       playerD >= wide(7.35)
     ) {
-      if (this.map?.branch) {
-        this._follow(this.map.branch.map);
+      if (nextSlot.branch) {
+        this._follow(nextSlot.branch.map);
         this.pendingEvents.push({ type: 'link', city: nextSlot.city });
         return { entered: true, city: nextSlot.city };
       }

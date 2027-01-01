@@ -333,7 +333,7 @@ export class TrafficView {
         // The road it was on is now seen from its other side, and it goes the same way as we do
         const at = car.strand.route.map!.where(car.s), { joins: to } = strand;
         if (to && !at.turn) {
-          const s = to.other.route.map!.shift(at.raw.motorway, 1) + at.s;
+          const { map } = to.other.route, { way } = map!.where(to.turn.to), s = map!.shift(at.raw.motorway, way) + way * at.s;
           this.ghosts.push({ ...car, strand: s < to.turn.to ? to.other : strand, s, d: -car.d - ACROSS, yaw: 0, way: 1 });
         }
         oncoming.splice(i, 1);

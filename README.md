@@ -159,8 +159,13 @@ has been carried on goes on counting its metres, and is made of stretches of the
 them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
 and there is no exit to the motorway; that is only on the way from Tuzla.
 
-On the way back from Akyazı, an exit at Kurtköy leads over the motorway on a bridge and towards Akyazı again, so the motorway can be
-driven as a loop. Straight on is still the way to the D-100. The loop road and its bridge are made up (`LOOP` in `src/sim/d100.ts`).
+One does not have to go to the end of a road to turn round. Some exits lead over the road by a bridge and onto its other side
+(`src/sim/exits.ts`). The junctions lie where the land leaves room for them; their ramps and bridges are made up.
+
+| Driving | Exit | Where it comes out |
+| --- | --- | --- |
+| to the motorway | Sabiha Gökçen, after the airport tunnel | the way back, and with that the D-100 towards İstanbul |
+| back from Akyazı | Kurtköy | the motorway towards Akyazı again, so that it can be driven as a loop |
 
 Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
 the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı

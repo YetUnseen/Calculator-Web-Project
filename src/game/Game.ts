@@ -391,13 +391,13 @@ export class Game {
   private placeOf(start: number): { map: D100Map; place: number } | null {
     const { map } = this;
     if (!map) return null;
-    const count = map.places.length, next = map.branch?.map;
+    const count = map.places.length, next = map.partner;
     return start >= count && next ? { map: next, place: Math.min(start - count, next.places.length - 1) } : { map, place: start < count ? start : 0 };
   }
 
   private placeNames() {
     const { map } = this;
-    return [...map?.places.map(({ name }) => name) ?? [], ...map?.branch?.map.places.map(({ name }) => `${name} (O-7)`) ?? []];
+    return [...map?.places.map(({ name }) => name) ?? [], ...map?.partner?.places.map(({ name }) => `${name} (O-7)`) ?? []];
   }
 
   /** What a room decides for everyone in it, or the player's own choice. */
@@ -790,7 +790,7 @@ export class Game {
     const { route } = this.view, { map } = this;
     if (!other || (other.visit >= 0 && !route.map)) return;
     if (route.map && map) {
-      const road = other.visit === 0 || other.visit === 2 ? map.branch?.map ?? map : map;
+      const road = other.visit === 0 || other.visit === 2 ? map.partner ?? map : map;
       route.useMap(other.visit > 0 ? road.carriedOn(Infinity) : road);
     }
     route.startS = Math.max(0, other.track.s + (route.sharedShift(other.visit) || 0) - 45);

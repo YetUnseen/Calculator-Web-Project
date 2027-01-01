@@ -239,11 +239,43 @@ check('drives the real D-100 from end to end', async (page) => {
   assert.ok(Math.min(...seen) > 4, `houses along the road: ${seen}`);
 });
 
+check('leaves each road by every exit over a bridge', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await unlock(page);
+  const roads = await game(page, `(g) => {
+    const d100 = g.map, nma = d100.partner, out = [];
+    window.exits = [d100, d100.carriedOn(Infinity), nma, nma.carriedOn(Infinity)].flatMap((road, i) => road.branches.filter(({ exit, s }) => exit.over && (i % 2 === 0 || s > road.turnings[0].to)).map((branch) => ({ road, branch })));
+    return window.exits.map(({ branch }) => branch.exit.id);
+  }`);
+  assert.ok(roads.includes('sabiha') && roads.includes('akyazi'), roads.join());
+  for (const [i, id] of roads.entries()) {
+    const end = await game(page, `(g) => {
+      const { drive, view } = g, { player, traffic } = drive, { road, branch: { s, map, exit } } = window.exits[${i}];
+      view.route.useMap(road, s - 260);
+      g.restartDrive();
+      const [{ to }] = map.turnings;
+      player.transmissionMode = 'AUTO';
+      for (let i = 0; i < 60 * 150 && player.s < to + 120 && !player.crashed; i++) {
+        const goal = player.s < s + 40 ? 9.9 : 2;
+        const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+        traffic.vehicles.length = 0;
+        drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
+        drive.input.throttle = player.speed < 19 ? 0.7 : 0;
+        drive.step(1 / 60);
+        if (i % 90 === 0) g._redraw();
+      }
+      const { raw, way } = view.route.map.where(player.s);
+      return { took: view.route.map === map, past: Math.round(player.s - to), damage: player.damage, road: raw.motorway === exit.to.motorway && way === exit.to.way };
+    }`);
+    assert.ok(end.took && end.road && end.past >= 120 && end.damage === 0, `${id}: ${JSON.stringify(end)}`);
+  }
+});
+
 check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes back onto the D-100', async (page) => {
   await page.goto(`${HOME}?debug`);
   await unlock(page);
   const exit = await game(page, `(g) => {
-    const { drive, view } = g, { player, traffic } = drive, { branch } = view.route.map;
+    const { drive, view } = g, { player, traffic } = drive, branch = view.route.map.branches.find(({ exit }) => exit.id === 'kurtkoy');
     view.route.startS = branch.s - 700;
     g.restartDrive();
     for (let i = 0; i < 60 * 70 && player.s < branch.s + 700; i++) {

@@ -186,7 +186,7 @@ export class Strand {
 
   private isBesideRamp(s: number) {
     const exit = this.route.findNextExit(s - 160);
-    return s > exit.exitS + 36 && s < exit.exitS + (this.route.map?.branch ? 40 + this.route.map.branch.open : 148);
+    return s > exit.exitS + 36 && s < exit.exitS + (exit.branch ? 40 + exit.branch.open : 148);
   }
 }
 
@@ -217,8 +217,15 @@ export class RoadNetwork {
   update(playerS: number) {
     const { route, ramps } = this;
     const { activeVisit } = route;
-    if (route.map !== this.current.route.map && this.current.route.map?.branch?.map !== route.map) this.current.route._follow(route.map);
-    if (route.map !== this.current.route.map) this.follow(ramps.get(0) ?? this.addRamp(this.current.route.findNextExit(0)), 0);
+    if (route.map !== this.current.route.map) {
+      const taken = this.current.route.map?.branches.find((branch) => branch.leadsTo(route.map));
+      if (taken) {
+        const exit = this.current.route.findNextExit(taken.s - 60);
+        this.follow(ramps.get(exit.slot) ?? this.addRamp(exit), exit.slot);
+      } else {
+        this.current.route._follow(route.map);
+      }
+    }
     if (activeVisit && activeVisit !== this.seenVisit) {
       this.seenVisit = activeVisit;
       this.follow(ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city }), activeVisit.slot);
@@ -285,7 +292,7 @@ export class RoadNetwork {
 
   private addRamp(exit: ExitSlot) {
     const { route } = this.current;
-    const branch = route.map?.branch, visit = branch ? null : planVisit(exit), from = branch?.s ?? visit!.forkS;
+    const { branch } = exit, visit = branch ? null : planVisit(exit), from = branch?.s ?? visit!.forkS;
     const strand = new Strand(route.fork(visit, branch?.map), this.current, from, exit.slot, from + RAMP_PREVIEW);
     this.ramps.set(exit.slot, strand);
     this.strands.push(strand);
