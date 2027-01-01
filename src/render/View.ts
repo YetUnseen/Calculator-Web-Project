@@ -125,7 +125,7 @@ export class View {
     this.world.setWeather(0, this.weather, true);
     yield;
     yield* this.world.prepare(this.route.startS);
-    this.fleet = new Fleet(scene, 40, tier.surfaceSize >= 512 ? 1024 : 512);
+    this.fleet = new Fleet(scene, 80, tier.surfaceSize >= 512 ? 1024 : 512);
     for (const type of TrafficView.types) {
       this.fleet.get(type);
       yield;
@@ -177,6 +177,13 @@ export class View {
     this.particles.setPlain(!!tier.lite);
     this.showroom.setPlain(!!tier.lite);
     this.fleet.simpleFrom = tier.lite ? [24, 0] : [150, 20];
+    this.limitTraffic();
+  }
+
+  /** A queue ends sooner where drawing it would take too long. */
+  private limitTraffic() {
+    const { tier } = this.quality;
+    if (this.drive) this.drive.traffic.queueReach = tier.lite ? [110, 220] : tier.surfaceSize < 512 ? [140, 270] : tier.surfaceSize < 1024 ? [190, 340] : [230, 400];
   }
 
   private pixelRatio() {
@@ -193,6 +200,7 @@ export class View {
   setDrive(drive: Drive) {
     this.drive = drive;
     this.world.flow = drive.flow;
+    this.limitTraffic();
     this.traffic = new TrafficView(this.world, this.fleet, this.glow, drive.traffic);
   }
 

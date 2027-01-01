@@ -78,7 +78,8 @@ export const FLAG = { brake: 1, left: 2, right: 4, lights: 8, highBeams: 16, cra
 /** One car of the traffic: `[id, type, paint, s, d, speed, yaw, flags]`. */
 export type TrafficState = [id: number, type: number, paint: number, s: number, d: number, v: number, yaw: number, flags: number];
 export const TRAFFIC_FLAG = { brake: 1, left: 2, right: 4, beacon: 8 } as const;
-export const MAX_TRAFFIC = 90;
+/** More than there can be, even in a jam. */
+export const MAX_TRAFFIC = 200;
 
 export type ToServer =
   | { k: 'ping'; t: number }
