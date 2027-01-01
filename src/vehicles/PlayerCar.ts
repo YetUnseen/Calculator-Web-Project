@@ -155,7 +155,7 @@ export class PlayerCar {
     const { shape, body } = this;
     const { design } = shape.shape;
     if (design) {
-      return design.exhaust.flatMap(({ x, y }) => (x ? [-x, x] : [0]).map((side) => new Vector3(side, y, shape.z1 + 0.05).applyMatrix4(body)));
+      return design.exhaust.flatMap(({ x, y, single }) => (x && !single ? [-x, x] : [x]).map((side) => new Vector3(side, y, shape.z1 + 0.05).applyMatrix4(body)));
     }
     const count = shape.shape.exhausts;
     if (!count) return [];

@@ -135,7 +135,8 @@ export interface Design {
   /** Where the number plates go: height, and for the front whether there is room for one. */
   plates: readonly [number | null, number];
   plateText?: string;
-  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number }[];
+  /** On both sides, unless it is a `single` one or in the middle. */
+  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number; single?: boolean }[];
   /** Colour and place of the door mirrors. */
   mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean; glass?: readonly [x: number, y: number, z: number, w: number, h: number] };
   aerial?: boolean;

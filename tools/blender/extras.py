@@ -91,3 +91,49 @@ def slat(car, at, path, width, thick, material='black', tilt=0.0):
     """One bar of a grille along a path, `width` deep into the car and tilted by degrees."""
     c, s = math.cos(math.radians(tilt)), math.sin(math.radians(tilt)); prof = [(a * c - b * s, a * s + b * c) for a, b in rrect(width, thick, thick * .45, 3)]
     sweep(car, prof, [np.add(q, at) for q in path], material, ends=False)
+
+
+def loft(car, loops, material, angle=40, caps=(True, True), closed=True):
+    """A skin over a row of outlines with the same number of points each, such as a wing's post or a bent plate."""
+    b = bmesh.new(); rings = [[b.verts.new(tuple(map(float, q))) for q in loop] for loop in loops]; n = len(rings[0])
+    for p, q in zip(rings[:-1], rings[1:]):
+        for i in range(n if closed else n - 1): b.faces.new((p[i], p[(i + 1) % n], q[(i + 1) % n], q[i]))
+    if caps[0]: b.faces.new(rings[0][::-1])
+    if caps[1]: b.faces.new(rings[-1])
+    car.bm(b, material, angle)
+
+
+def housing(k, at, size, material='cap', glass=.90, base=None, stalk='black', square=1.0, tilt=0.0, toe=.16):
+    """A door mirror with flatter sides than `Kit.mirror`: a box with soft edges that gets narrower to the front.
+    `square` 0..1: how much of a box it is. `base`: where its foot stands on the door."""
+    w, h, d = size; x, y, z = at; c = k.c; rot = math.radians(tilt)
+    def ring(f, back, n=9):
+        out = []
+        for a in np.linspace(0, 2 * math.pi, 4 * n, endpoint=False):
+            e = 2 / (2 + 3 * square); u = math.copysign(abs(math.cos(a)) ** e, math.cos(a)) * w / 2 * f; v = math.copysign(abs(math.sin(a)) ** e, math.sin(a)) * h / 2 * f
+            # The outer end is a little lower than the inner one
+            v *= 1 - .16 * (u / w + .5); out.append((x + u * math.cos(rot) - v * math.sin(rot), y + v * math.cos(rot) + u * math.sin(rot), z + back - max(0, u) * toe * (1 if back > 0 else -.3)))
+        return out
+    c_ = [(.93, d * .47), (.97, d * .5), (1, d * .47), (1, d * .25), (.975, -d * .05), (.90, -d * .28), (.76, -d * .42), (.52, -d * .49), (.2, -d * .515)]
+    loft(c, [ring(f, q) for f, q in c_], material, 50, (False, True)); inner = ring(glass, d * .44); flat = [ring(.93, d * .47), inner]
+    loft(c, flat, 'black', 40, (False, False)); p = np.array(inner); n = np.cross(p[9] - p[0], p[18] - p[0]); n = n / np.linalg.norm(n); n = n if n[2] > 0 else -n
+    m = p.mean(0); v = np.vstack([p, m]); i = np.arange(len(p)); f = np.stack([i, (i + 1) % len(p), np.full(len(p), len(p))], 1)
+    q = np.cross(v[f[0, 1]] - v[f[0, 0]], v[f[0, 2]] - v[f[0, 0]]); c.mesh(v, np.tile(n, (len(v), 1)), f if q @ n > 0 else f[:, ::-1], 'mirror')
+    if base is not None:
+        a = np.array([x - w * .34, y - h * .40, z - d * .05]); q = np.array(base, float)
+        c.tube([tuple(q), tuple(q * .5 + a * .5 + [0, -.006, 0]), tuple(a)], lambda t: .020 + .006 * abs(2 * t - 1), stalk, sides=10, flat=1.9)
+
+
+def across(points, n=8):
+    """A drawn shape that reaches over the middle of the car, from its right half: starts and ends at the middle (x = 0)."""
+    left = [(-q[0],) + tuple(q[1:]) for q in points[::-1] if q[0] > 1e-6]
+    return Polygon(smooth(list(points) + left, n=n)).buffer(0)
+
+
+def round_tail(car, at, r, axis=(0, 0, 1), middle='red', ring=(.58, .90)):
+    """A round tail lamp in a hole 3 cm deep: a black edge, a glass ring that glows, a chrome line and a darker middle. `at` lies on the skin."""
+    lay = lambda p: [(q * r, h) for q, h in p][::-1]; a, b = ring; m = (a + b) / 2
+    car.lathe(lay([(b + .015, -.022), (b + .02, -.008), (.965, -.003), (.995, -.004), (1.0, -.012)]), 'gloss', at, axis, 40, out=True)
+    car.lathe(lay([(a + .01, -.020), (a + .015, -.012), (a + .05, -.0085), (m, -.0065), (b - .03, -.0085), (b, -.013), (b + .005, -.022)]), 'redbar', at, axis, 40, out=True)
+    car.lathe(lay([(a - .055, -.020), (a - .045, -.0095), (a - .01, -.0095), (a, -.020)]), 'chrome', at, axis, 40, out=True)
+    car.lathe(lay([(0, -.0085), (a * .45, -.0095), (a * .8, -.012), (a - .06, -.018)]), middle, at, axis, 32, out=True)
