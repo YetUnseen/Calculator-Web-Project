@@ -198,10 +198,13 @@ test('no speed trap and no broken-down car stands at the exit, whichever of the 
     for (const map of [on, on.branch!.map]) {
       const route = new CityRouteController();
       route.useMap(map, exit - 900);
-      const features = new RoadFeatures(route);
-      const trap = features.getRadarInfo(exit - 340), car = features.getShoulderHazardInfo(exit - 340);
-      assert.ok(trap.radarS > exit + 430, `a trap ${trap.radarS - exit} m from the exit`);
-      assert.ok(car.hazardS > exit + 430, `a car ${car.hazardS - exit} m from the exit`);
+      for (let seed = 0; seed < 25; seed++) {
+        route.radars = { seed, shared: false };
+        const features = new RoadFeatures(route);
+        const trap = features.getRadarInfo(exit - 340), car = features.getShoulderHazardInfo(exit - 340);
+        assert.ok(trap.radarS > exit + 430, `a trap ${trap.radarS - exit} m from the exit`);
+        assert.ok(car.hazardS > exit + 430, `a car ${car.hazardS - exit} m from the exit`);
+      }
     }
   }
 });

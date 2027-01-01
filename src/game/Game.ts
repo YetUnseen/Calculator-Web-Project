@@ -363,6 +363,8 @@ export class Game {
 
   private restartDrive() {
     this.followLive();
+    const room = this.session?.room;
+    this.drive.roomRadars = room ? room.seed ?? 0 : null;
     this.drive.restart();
     if (this.session) {
       // Not everyone in the same place

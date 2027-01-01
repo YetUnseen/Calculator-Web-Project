@@ -425,8 +425,7 @@ export class View {
   }
 
   /** The flash of a speed camera beside the road. */
-  triggerRadarFlash(slot: number) {
-    const { radarS } = this.features.getRadarBySlot(slot);
+  triggerRadarFlash(radarS: number) {
     const strand = this.world.network.current;
     this.world.toScene(strand, radarS, wide(strand.row(radarS).right + 1.5), 4.2, this.flash.at);
     this.flash.time = RADAR_FLASH_SECONDS;

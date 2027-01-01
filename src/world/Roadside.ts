@@ -42,17 +42,14 @@ export class Roadside {
       this.when(visit.rampInEndS - 60, (s) => this.roadSign(s, strand.row(s).right + 1.3, 0.9, 0.9, SIGNS.limit(visit.city.speedLimitKmh)));
     }
 
-    for (let slot = Math.max(0, features.radarSlotBefore(from) - 4); ; slot++) {
-      const radar = features.getRadarBySlot(slot);
-      if (radar.radarS > to + 500) break;
-      if (radar.radarS < from - 20) continue;
-      this.when(radar.radarS, (s) => this.camera(s));
-      this.when(radar.radarS - 380, (s) => {
+    for (const radar of features.radarSites(from - 20, to + 500)) {
+      if (radar.trap) this.when(radar.s, (s) => this.camera(s));
+      this.when(radar.s - 380, (s) => {
         const right = strand.row(s).right;
         this.roadSign(s, right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh), 2.35);
-        this.roadSign(s, right + 1.2, 0.95, 0.95, SIGNS.camera, 1.2, false);
+        if (radar.trap) this.roadSign(s, right + 1.2, 0.95, 0.95, SIGNS.camera, 1.2, false);
       });
-      this.when(radar.radarS - 120, (s) => this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)));
+      if (radar.trap) this.when(radar.s - 120, (s) => this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)));
     }
     for (let slot = Math.max(0, features.hazardSlotBefore(from) - 4); ; slot++) {
       const hazard = features.getShoulderHazardBySlot(slot);

@@ -109,9 +109,9 @@ export class Feedback implements DriveListener {
     this.parts.toasts.message(joins ? `On to the D-100, towards ${towards}` : `Turning back towards ${towards}`, 3);
   }
 
-  radarFine({ slot, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {
+  radarFine({ s, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {
     this.parts.audio.playRadarFlash();
-    this.parts.view.triggerRadarFlash(slot);
+    this.parts.view.triggerRadarFlash(s);
     this.parts.hud.flashScreen();
     this.parts.view.rig.addShake(0.14);
     this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);

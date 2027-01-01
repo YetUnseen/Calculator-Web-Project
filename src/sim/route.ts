@@ -385,6 +385,8 @@ export class CityRouteController {
   /** Where a drive begins. */
   startS = 0;
   private _linkSlot: ExitSlot | null = null;
+  /** What the speed traps are rolled with. In an online room everyone shares it. */
+  radars = { seed: 0, shared: false };
 
   constructor() {
     this.version = 0;
@@ -462,11 +464,13 @@ export class CityRouteController {
     if (map) {
       const same = new CityRouteController();
       same.startS = this.startS;
+      same.radars = this.radars;
       same._follow(map);
       return same;
     }
     const other = new CityRouteController();
     other.pastHeading = this.pastHeading;
+    other.radars = this.radars;
     other.completedVisits = this.visits.filter((past) => past !== visit);
     other.activeVisit = visit;
     other._refreshVisits();

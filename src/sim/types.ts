@@ -72,7 +72,6 @@ export interface UpcomingExit {
 }
 
 export interface RadarInfo {
-  slot: number;
   radarS: number;
   distToRadar: number;
   limitKmh: number;

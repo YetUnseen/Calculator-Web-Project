@@ -56,6 +56,8 @@ export interface RoomInfo extends Omit<RoomConfig, 'password'> {
   id: string;
   locked: boolean;
   drivers: number;
+  /** What the speed traps are rolled with. Older servers do not send it. */
+  seed?: number;
   /** The driver who may change the room, 0 if it belongs to nobody. */
   host: number;
 }

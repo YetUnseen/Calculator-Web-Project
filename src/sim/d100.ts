@@ -464,6 +464,14 @@ export class D100Map {
     return { raw: leg.raw, s: leg.way * ((leg.turn ? Math.min(s, leg.turn.from) : s) - leg.at), way: leg.way, turn: leg.turn };
   }
 
+  /** What lies between two places, without the turnings: `s = at + way * metres of the survey`. */
+  stretches(from: number, to: number): { raw: D100Map; way: Way; at: number; from: number; to: number }[] {
+    const { legs } = this;
+    if (!legs) return [{ raw: this, way: 1, at: 0, from, to }];
+    return legs.map(({ raw, way, at, from: begin, turn }, i) => ({ raw, way, at, turn, from: Math.max(from, begin), to: Math.min(to, legs[i + 1]?.from ?? Infinity) }))
+      .filter((leg) => !leg.turn && leg.from < leg.to);
+  }
+
   /** What has to be added to metres of the surveyed road, on which those of the way back count down, to get this road's. NaN if that is not part of it. */
   shift(motorway: boolean, way: Way) {
     if (!this.legs) return motorway === this.motorway && way === 1 ? 0 : NaN;

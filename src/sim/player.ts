@@ -54,7 +54,7 @@ export class HighwayPlayer {
   lastCrashReason: string;
   _needleCooldown: number;
   _lastHazardHitSlot: number;
-  _lastRadarHitSlot: number;
+  _lastRadarHit: number;
   barrierCooldown: number;
   crashed: boolean;
   collisionCount: number;
@@ -382,7 +382,7 @@ export class HighwayPlayer {
     this.collisionCount = 0;
     this.crashed = false;
     this.barrierCooldown = 0;
-    this._lastRadarHitSlot = -1;
+    this._lastRadarHit = -1;
     this._lastHazardHitSlot = -1;
     this._needleCooldown = 0;
     this.lastCrashReason = '';
@@ -1071,9 +1071,9 @@ export class HighwayPlayer {
     // 7. Parked Emergency Shoulder Obstacles (Undercover Radar Cars + Broken-Down Hazard Cars)
     if (!this.crashed) {
       const rInfo = this.features.getRadarInfo(this.s - 10, this._radar);
-      if (rInfo && this._lastRadarHitSlot !== rInfo.slot) {
+      if (rInfo && rInfo.distToRadar < 60 && this._lastRadarHit !== rInfo.radarS) {
         if (this._resolveStaticObstacle(rInfo.radarS, PATROL_D, 5.04, 1.9, 'Collided with parked radar patrol unit', events)) {
-          this._lastRadarHitSlot = rInfo.slot;
+          this._lastRadarHit = rInfo.radarS;
           (events[events.length - 1] as CollisionEvent).patrol = true;
         }
       }

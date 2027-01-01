@@ -105,7 +105,7 @@ test('the motorway has limits of its own, no bus stops and an open road up to it
     assert.equal(route.stopNear(s), null);
     const { minD, maxD } = route.getRoadBounds(s);
     assert.ok(maxD - minD > 14 && maxD - minD < 40);
-    assert.ok(Number.isFinite(features.getRadarInfo(s).radarS));
+    assert.ok(features.getRadarInfo(s).limitKmh >= 40);
   }
   assert.ok(drive.player.s > 140000);
 });

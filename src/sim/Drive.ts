@@ -1,6 +1,6 @@
 import { LANE } from '../core/lanes';
 import { flowAt, newFlow, type Flow } from './flow';
-import { clamp } from '../core/math';
+import { clamp, hash01 } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
 import { BARRIER, BARRIER_COST, BARRIER_KMH, isTolled, tollBetween } from './tolls';
@@ -66,7 +66,7 @@ export interface DriveEvents {
   link: { city: City };
   /** The road leads round to the other side here, or on to another road. */
   turning: { towards: string; joins: boolean };
-  radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
+  radarFine: { s: number; ticket: number; speedKmh: number; limitKmh: number };
   /** Hit something where the police could see it, or hit the police. */
   recklessFine: { ticket: number; hitPolice: boolean };
   radarPass: { speedKmh: number; limitKmh: number };
@@ -92,7 +92,6 @@ export class Drive {
   _fineTime: number;
   lastFine: number;
   _radarBeepPause: number;
-  _lastRadarSlot: number;
   /** Metres driven that no goal has counted yet, and kilometres since the car last touched something. */
   _driven = 0;
   readonly pay = new TrafficPay();
@@ -162,6 +161,7 @@ export class Drive {
     this.features = features;
     this.economy = economy;
     this.listener = listener;
+    this._seed = seed;
     this.player = new HighwayPlayer(route, features, economy.getActiveCarSpecs(), economy.getTransmission());
     this.player.setDriveMode(economy.settings.driveMode);
     this.traffic = new HighwayTraffic(route, features, { seed });
@@ -199,7 +199,6 @@ export class Drive {
 
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
-    this._lastRadarSlot = -1;
     this._tollFrom = null;
     this._driven = 0;
     this._cleanKm = 0;
@@ -229,10 +228,20 @@ export class Drive {
     this._updateBeams();
   }
 
+  /** What the speed traps of the online room are rolled with; null while driving alone, where every drive has its own. */
+  roomRadars: number | null = null;
+  private _drives = 0;
+  private readonly _seed: number | undefined;
+
+  private _rollSeed() {
+    return Math.floor((this._seed === undefined ? Math.random() : hash01(this._seed * 7.13 + ++this._drives)) * 2 ** 31);
+  }
+
   /** Starts over from the beginning of the highway. */
   restart() {
     if (!this.player.crashed) this.economy.resetCrashStreak();
     this.releaseControls();
+    this.route.radars = { seed: this.roomRadars ?? this._rollSeed(), shared: this.roomRadars !== null };
     this.route.resetRoute();
     this.player.reset();
     this.player.applyCarSpecs(this.economy.getActiveCarSpecs());
@@ -608,19 +617,15 @@ export class Drive {
   /** Speed traps the car went past since `fromS`. */
   _checkRadars(fromS: number) {
     const { player, economy } = this;
-    for (;;) {
-      const radar = this.features.getRadarBySlot(this._lastRadarSlot + 1);
-      if (player.s < radar.radarS) return;
-      this._lastRadarSlot = radar.slot;
-      if (fromS >= radar.radarS) continue;
+    for (const { s, limitKmh, trap } of this.features.radarSites(fromS, player.s)) {
+      if (!trap) continue;
       const { speedKmh } = player;
-      const { limitKmh, slot } = radar;
       if (speedKmh > limitKmh + RADAR_TOLERANCE_KMH) {
         const over = Math.round(speedKmh - limitKmh);
         const { ticket } = economy.applyFine(Math.min(2500, 120 + Math.round(over / 10) * 65));
         this.lastFine = ticket;
         this._fineTime = FINE_SHOWN_SECONDS;
-        this._emit('radarFine', { slot, ticket, speedKmh, limitKmh });
+        this._emit('radarFine', { s, ticket, speedKmh, limitKmh });
       } else {
         this._emit('radarPass', { speedKmh, limitKmh });
         this._count('cameras');
