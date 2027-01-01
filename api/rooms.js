@@ -3872,7 +3872,7 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 
 // server/Lobby.ts
-import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, randomInt, timingSafeEqual, createHash } from "node:crypto";
 
 // src/core/math.ts
 function clamp(v, lo, hi) {
@@ -4796,6 +4796,7 @@ var Room = class {
     this.host = 0;
     this.nextId = 1;
     this.ticks = 0;
+    this.seed = randomInt(2 ** 31);
     this.removed = /* @__PURE__ */ new Set();
     this.config = config;
     this.id = id || randomBytes(6).toString("hex");
@@ -4804,7 +4805,7 @@ var Room = class {
   }
   get info() {
     const { password, ...open } = this.config;
-    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host };
+    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host, seed: this.seed };
   }
   send(message, except) {
     for (const client of this.clients) if (client !== except) client.send(message);
@@ -4862,6 +4863,7 @@ var Room = class {
     const at = this.clients.indexOf(client);
     if (at < 0) return;
     this.clients.splice(at, 1);
+    if (!this.clients.length) this.seed = randomInt(2 ** 31);
     client.room = null;
     client.driver = null;
     this.send({ k: "out", id: client.id });

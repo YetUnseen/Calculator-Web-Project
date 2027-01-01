@@ -4788,6 +4788,7 @@ var Room = class {
     this.host = 0;
     this.nextId = 1;
     this.ticks = 0;
+    this.seed = (0, import_node_crypto.randomInt)(2 ** 31);
     this.removed = /* @__PURE__ */ new Set();
     this.config = config;
     this.id = id || (0, import_node_crypto.randomBytes)(6).toString("hex");
@@ -4796,7 +4797,7 @@ var Room = class {
   }
   get info() {
     const { password, ...open } = this.config;
-    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host };
+    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host, seed: this.seed };
   }
   send(message, except) {
     for (const client of this.clients) if (client !== except) client.send(message);
@@ -4854,6 +4855,7 @@ var Room = class {
     const at = this.clients.indexOf(client);
     if (at < 0) return;
     this.clients.splice(at, 1);
+    if (!this.clients.length) this.seed = (0, import_node_crypto.randomInt)(2 ** 31);
     client.room = null;
     client.driver = null;
     this.send({ k: "out", id: client.id });
