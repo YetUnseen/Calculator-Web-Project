@@ -3901,6 +3901,26 @@ var PLAYER_CARS = [
     desc: "Dependable daily compact saloon. Light, nimble, and easy to place in traffic."
   },
   {
+    id: "atmaca_sl",
+    name: "Atmaca 1600 SL",
+    category: "Old Saloon",
+    group: "street",
+    price: 1400,
+    archetype: "sahin",
+    baseTopSpeedKmh: 165,
+    baseAccel: 4.4,
+    baseBrake: 13.2,
+    baseGrip: 0.93,
+    weatherGrip: 0.88,
+    durability: 1.12,
+    engineTone: "i4",
+    hornType: "compact",
+    turboLevel: 0,
+    defaultColor: 15328988,
+    after: "Tofas Sahin",
+    desc: "Every street in the city knows it. Slow, light and rear-driven: lift off in a bend and the tail comes round."
+  },
+  {
     id: "sport_sedan",
     name: "Apex GT Sedan",
     category: "Sport Sedan",
