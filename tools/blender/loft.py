@@ -63,12 +63,9 @@ def on_side(k, z, y, out=0.0): return tuple(k.on(SIDE, z, y)[0] + [out, 0, 0])
 def on_top(k, z, x, up=0.0): return tuple(k.on(TOP, z, x)[0] + [0, up, 0])
 
 
-def flush(k, view, points, material, high, thick, lift=0.0, closed=False, n=6, straight=False, sides=8, ends=0.0):
-    """A strip that lies on the skin along a drawn line: `high` across the line, standing out by `thick`. `ends`: how much thinner it gets there."""
-    line = points if straight else smooth(points, closed, n); path = []; up = []
-    for u, v in line:
-        p, n_ = k.on(view, u, v); path.append(p + n_ * lift); up.append(n_)
-    path = np.array(path); up = np.array(up); m = len(path); b = bmesh.new(); rings = []
+def strip(car, path, up, material, high, thick, closed=False, sides=8, ends=0.0):
+    """A flat strip along a path: `up` says for each point which way it faces, `high` is its width across the path, `thick` how far it stands out."""
+    path = np.array(path, float); up = np.array(up, float); m = len(path); b = bmesh.new(); rings = []
     for i in range(m):
         a = path[(i - 1) % m] if closed or i > 0 else path[i]; e = path[(i + 1) % m] if closed or i < m - 1 else path[i]
         t = (e - a) / max(np.linalg.norm(e - a), 1e-9); w = np.cross(t, up[i]); w /= max(np.linalg.norm(w), 1e-9); o = np.cross(w, t)
@@ -77,7 +74,20 @@ def flush(k, view, points, material, high, thick, lift=0.0, closed=False, n=6, s
     for i in range(m if closed else m - 1):
         for j in range(sides): b.faces.new((rings[i][j], rings[i][(j + 1) % sides], rings[(i + 1) % m][(j + 1) % sides], rings[(i + 1) % m][j]))
     if not closed: b.faces.new(rings[0][::-1]); b.faces.new(rings[-1])
-    k.c.bm(b, material, 60)
+    car.bm(b, material, 60)
+
+
+def flush(k, view, points, material, high, thick, lift=0.0, closed=False, n=6, straight=False, sides=8, ends=0.0):
+    """A strip that lies on the skin along a drawn line: `high` across the line, standing out by `thick`. `ends`: how much thinner it gets there."""
+    at = [k.on(view, u, v) for u, v in (points if straight else smooth(points, closed, n))]
+    strip(k.c, [p + n_ * lift for p, n_ in at], [n_ for p, n_ in at], material, high, thick, closed, sides, ends)
+
+
+def moulding(k, points, material, high, thick, n=5, sides=8, ends=0.0):
+    """The same round corners of the car, along points on it."""
+    at = []
+    for q in smooth3(points, n): p = np.array(k.tree.find_nearest(Vector(q))[0]); at.append((p, k.s.normals(p[None])[0]))
+    strip(k.c, [p for p, n_ in at], [n_ for p, n_ in at], material, high, thick, False, sides, ends)
 
 
 def bow(a, b, n=6):
