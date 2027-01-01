@@ -2,7 +2,7 @@ import { ShapeUtils, Vector2 } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import type { Finish } from '../render/Builder';
 import type { CabinBuilder } from './CabinBuilder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import type { CabinDesign } from './cabins';
 import { HEADER, type Room } from './Room';
 import { rounded, roundedLoop, roundRect, sheet, slab, tube, type P3 } from './sheet';
@@ -185,7 +185,9 @@ export function buildDoors(b: CabinBuilder, room: Room, design: CabinDesign) {
   const { lines, deck, eye } = room;
   const inlay = inlayOf(design), hard: Finish = { color: design.dash, rough: 0.78, grain: STUFF.leather }, skin: Finish = { color: design.leather, rough: 0.62, grain: STUFF.leather };
   const from = Math.max(lines.z(room.cowl) + 0.06, deck.z - 0.42), to = Math.min(Math.max(eye.z + 0.62, room.house.back - 0.35), lines.body.z1 - 0.3);
-  const steps = 25, at = (i: number) => from + ((to - from) * i) / (steps - 1);
+  // Places along the door: close together where the armrest comes out of it and goes back into it
+  const marks = (b.fine ? [0.06, 0.095, 0.13, 0.165, 0.2] : [0.06, 0.2]).flatMap((d) => [deck.z + d, eye.z + d * 0.86 + 0.148]), gap = b.fine ? 0.14 : 0.32, parts = Math.round((to - from) / gap);
+  const stations = [...Array.from({ length: parts + 1 }, (_, i) => from + ((to - from) * i) / parts).filter((z) => !marks.some((m) => Math.abs(m - z) < gap * 0.3)), ...marks.filter((z) => z > from + 0.01 && z < to - 0.01)].sort((p, q) => p - q), steps = stations.length, at = (i: number) => stations[i];
   const plain = design.accent === 'gloss' && design.vents === 'slots' && design.wheel.spokes === 2;
   for (const side of [1, -1]) {
     /** Where a point of the door's section is, given how far it stands in and how high it is above the sill. */
@@ -198,9 +200,9 @@ export function buildDoors(b: CabinBuilder, room: Room, design: CabinDesign) {
       return [side * (room.wall(t) - stands - 0.006 * Math.sin(clamp((z - from) / (to - from), 0, 1) * Math.PI)), lines.belt(t) + up + 0.012 * smoothstep(deck.z + 0.5, deck.z, z) * smoothstep(0, -0.05, up), z];
     };
     const profile = (finish: Finish, points: readonly (readonly [number, number, number?])[], round = 3) => {
-      const line = rounded(points, round);
+      const line = rounded(points, b.fine ? round : 1);
       b.use(finish);
-      sheet(b, steps, line.length, (i, j) => place(at(i), ...line[j]));
+      sheet(b, steps, line.length, (i, j) => place(at(i), ...line[j]), true);
     };
     // The sill below the glass, the soft upper part, the trim with its line of light, the armrest and the pocket
     profile(RUBBER, [[-0.03, -0.01], [0.004, 0.008], [0.014, 0.011]]);

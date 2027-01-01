@@ -1,6 +1,6 @@
 import type { Finish } from '../render/Builder';
 import type { CabinBuilder } from './CabinBuilder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import type { CabinDesign } from './cabins';
 import type { Room } from './Room';
 import { buildBench } from './seats';

@@ -1,6 +1,7 @@
+import { clamp } from '../core/math';
 import type { Finish } from '../render/Builder';
 import { BONE, type CabinBuilder } from './CabinBuilder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import type { CabinDesign } from './cabins';
 import type { Spot } from './dash';
 import { roundRect, sheet, slab } from './sheet';
@@ -9,6 +10,9 @@ const CHROME: Finish = { color: 0xb4bbc0, rough: 0.2, metal: 1 }, LEATHER: Finis
 
 /** How deep below the console a gear stick turns. */
 export const STICK_PIVOT = 0.06;
+
+/** How thick something is that is rounded off from `from` to its end at 1. */
+const blunt = (u: number, from: number, power: number) => Math.sqrt(1 - clamp((u - from) / (1 - from), 0, 1) ** power);
 
 /** The gear lever. Gives how high its knob is over the place it turns around, or null where no hand is needed. */
 export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Spot, truck: boolean): number | null {
@@ -45,7 +49,7 @@ export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Sp
     b.use(BLACK).at(0, 0.0012, 0, () => slab(b, roundRect(0.073, 0.107, 0.018), 0.006, 0.0016), -Math.PI / 2);
     // A handle that leans towards the driver, flat on top, with the button to park
     b.use(LEATHER).at(0, 0, 0.008, () => sheet(b, 11, 25, (i, j) => {
-      const u = i / 10, a = (j / 24) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), end = Math.sqrt(1 - Math.max(0, (u - 0.82) / 0.18) ** 2.4);
+      const u = i / 10, a = (j / 24) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), end = blunt(u, 0.82, 2.4);
       const w = (0.0125 + 0.0085 * Math.sin(Math.max(0, u - 0.15) * 1.9)) * end, d = (0.0165 + 0.017 * Math.max(0, u - 0.2)) * end;
       return [-Math.sign(s) * Math.abs(s) ** 0.7 * w, u * 0.082, Math.sign(c) * Math.abs(c) ** 0.7 * d + 0.012 * u - 0.03 * u * u];
     }), 0.1);
@@ -56,7 +60,7 @@ export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Sp
     b.use(CHROME).at(0, 0.0005, 0, () => slab(b, roundRect(0.084, 0.13, 0.014), 0.006, 0.0016), -Math.PI / 2);
     b.use(LEATHER).lathe([[0.036, 0.001], [0.031, 0.012], [0.019, 0.026], [0.0135, 0.034]], 22);
     b.use(LEATHER).at(0, 0.03, 0, () => sheet(b, 13, 25, (i, j) => {
-      const u = i / 12, a = (j / 24) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), end = Math.sqrt(1 - Math.max(0, (u - 0.86) / 0.14) ** 2.4);
+      const u = i / 12, a = (j / 24) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), end = blunt(u, 0.86, 2.4);
       const w = (0.0125 + 0.0055 * Math.sin(u * 2.6)) * end, d = (0.0165 + 0.0075 * Math.sin(u * 2.4) - 0.002 * Math.sin(u * 19)) * end;
       return [-Math.sign(s) * Math.abs(s) ** 0.75 * w, u * 0.098, Math.sign(c) * Math.abs(c) ** 0.75 * d - 0.018 * u];
     }), -0.12);
@@ -81,7 +85,7 @@ export function buildHandbrake(b: CabinBuilder, { x, y, z }: Spot, truck: boolea
     b.use({ color: 0x17181a, rough: 0.5 }).bar([0, 0, 0], [0, 0.03, -0.08], 0.0085, 12);
     b.use(LEATHER);
     sheet(b, 11, 19, (i, j) => {
-      const u = i / 10, a = (j / 18) * Math.PI * 2, r = (0.0128 + 0.0024 * Math.sin(u * Math.PI) + 0.0006 * Math.sin(u * 26)) * Math.sqrt(1 - Math.max(0, (u - 0.9) / 0.1) ** 2) + 0.0004;
+      const u = i / 10, a = (j / 18) * Math.PI * 2, r = (0.0128 + 0.0024 * Math.sin(u * Math.PI) + 0.0006 * Math.sin(u * 26)) * blunt(u, 0.9, 2) + 0.0004;
       return [Math.sin(a) * r, 0.026 + 0.05 * u + Math.cos(a) * r, -0.07 - 0.145 * u + Math.cos(a) * r * 0.33];
     });
     b.use(CHROME).bar([0, 0.0745, -0.212], [0, 0.0785, -0.224], 0.0066, 14);

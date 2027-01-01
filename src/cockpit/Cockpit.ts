@@ -1,4 +1,4 @@
-import { Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Texture } from 'three';
+import { BufferGeometry, Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Texture } from 'three';
 import { clamp, damp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
@@ -11,18 +11,14 @@ import type { Lines } from '../vehicles/bodyGeometry';
 import { mirrorPlace } from '../vehicles/bodyParts';
 import { Arms } from './Arms';
 import { BONE, CabinBuilder, showSections } from './CabinBuilder';
-import { cabinMaterial, cabinUniforms, LAMPS_INSIDE, STUFF } from './cabinMaterial';
+import { cabinMaterial, cabinUniforms, LAMPS_INSIDE } from './cabinMaterial';
 import { cabinOf, type CabinDesign } from './cabins';
-import { buildDash } from './dash';
 import { glassOf } from './glass';
-import { buildHandbrake, buildLever, STICK_PIVOT } from './levers';
-import { buildRear } from './rear';
+import { buildInterior, mirrorAt, planWipers } from './interior';
+import { STICK_PIVOT } from './levers';
 import { Room } from './Room';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
-import { buildDriver, buildSeat } from './seats';
-import { buildCeiling, buildDoors, buildFloor, buildRoof, buildSides } from './shell';
-import { roundRect, slab } from './sheet';
-import { buildWheel, PADDLE, Rim } from './wheel';
+import { PADDLE, Rim } from './wheel';
 import { addWindowLight } from './windowLight';
 import { Windscreen, type WiperPlan } from './Windscreen';
 
@@ -61,7 +57,7 @@ export class Cockpit {
   private readonly mount: Matrix4;
   private readonly stick = new Vector3();
   private readonly brake = new Vector3();
-  private readonly wiperFeet: Matrix4[] = [];
+  private readonly wiperFeet: readonly Matrix4[];
   private readonly arms: Arms;
   /** Colour of the light strips; without one it follows the road. */
   private readonly ambient: number | null;
@@ -79,50 +75,25 @@ export class Cockpit {
     const design: CabinDesign = seats === null ? own : { ...own, leather: seats, insert: seats };
     this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;
     this.cluster = new Cluster(false, design.cluster);
-    const room = this.room = new Room(lines, design, glassOf(archetype, lines)), { truck, house, wheel, driverX } = room;
+    const room = this.room = new Room(lines, design, glassOf(archetype, lines)), { truck, house, wheel } = room;
     this.eye = room.eye;
     const rim = new Rim(design, truck);
+    this.plan = planWipers(room);
+    this.cabin = new Mesh(new BufferGeometry(), cabinMaterial(this.uniforms));
+    this.cabin.renderOrder = ORDER.cabin;
+    this.cabin.onBeforeRender = this.place;
 
-    const [, footY, footZ] = room.glass(0, 0), [, topY, topZ] = room.glass(0, 1), [width] = room.glass(1, 0.4);
-    const length = Math.min(0.62, Math.hypot(topY - footY, topZ - footZ) * 0.84);
-    // At rest they lie along the foot of the glass and end just short of its edge
-    const first = length - width + 0.07;
-    this.plan = { pivots: [first, Math.min(width * 0.86, first + length * 0.96)], length, swing: 1.75 };
-
-    const b = new CabinBuilder(!isLite());
-    const places = buildDash(b, room, design);
-    buildDoors(b, room, design);
-    buildFloor(b, room, design);
-    buildWheel(b, rim, design, wheel, truck);
-    const knob = buildLever(b, design, places.lever, truck);
-    if (design.handbrake) buildHandbrake(b, places.handbrake, truck);
-    buildSeat(b, -driverX, room.seatZ, room.hip, this.eye.y - 0.02, design);
-    this.buildMirror(b);
-    this.buildWipers(b);
-    b.into('own', () => {
-      buildRoof(b, room, design);
-      buildSides(b, room, design);
-    });
-    b.into('others', () => {
-      buildCeiling(b, room, design);
-      buildSeat(b, driverX, room.seatZ, room.hip, this.eye.y - 0.02, design);
-      buildRear(b, room, design);
-    });
-    b.into('person', () => buildDriver(b, this.eye, room.hip, { ...wheel, r: rim.r }));
-
+    const b = new CabinBuilder(!isLite()), places = buildInterior(b, room, design, rim, this.plan);
     this.mount = new Matrix4().makeRotationX(wheel.tilt).setPosition(wheel.x, wheel.y, wheel.z);
     this.stick.set(places.lever.x, places.lever.y - STICK_PIVOT, places.lever.z);
     this.brake.set(places.handbrake.x, places.handbrake.y, places.handbrake.z);
-    this.arms = new Arms(rim, this.eye, knob);
+    this.wiperFeet = places.wipers;
+    this.arms = new Arms(rim, this.eye, places.knob);
     this.arms.shift(0, 1, false, this.uniforms.uBones.value[BONE.lever], this.stick);
     this.steer(0);
+    this.wipe();
     this.uniforms.uBones.value[BONE.handbrake].setPosition(this.brake);
-
-    const geometry = b.build();
-    addWindowLight(geometry, b.hangsOn, this.uniforms.uBones.value, house);
-    this.cabin = new Mesh(geometry, cabinMaterial(this.uniforms));
-    this.cabin.renderOrder = ORDER.cabin;
-    this.cabin.onBeforeRender = this.place;
+    this.cabin.geometry = this.lit(b);
 
     const { uHouse, uHouse2, uDeck, uWells, uWellSide, uScreens } = this.uniforms, { body } = lines;
     uHouse.value.set(house.foot, house.back, house.belt, house.roof);
@@ -147,6 +118,13 @@ export class Cockpit {
     this.own.add(this.windscreen.mesh);
     this.group.add(this.cabin, this.own);
     this.look(false, false);
+  }
+
+  /** The finished mesh, with the light that falls on it through the windows. */
+  private lit(b: CabinBuilder) {
+    const geometry = b.build();
+    addWindowLight(geometry, b.hangsOn, this.uniforms.uBones.value, this.room.house);
+    return geometry;
   }
 
   /** Tells the material where the car stands, and which street lamps shine in, just before it is drawn. */
@@ -189,29 +167,11 @@ export class Cockpit {
     this.arms.pose(bones, angle);
   }
 
-  /** Where the inside mirror hangs. */
-  private get mirrorAt() {
-    const { glass, eye } = this.room, [, top, edge] = glass(0.1, 1), y = top - 0.112;
-    // As far ahead as the glass allows, for cars in which one sits close to it
-    let v = 1;
-    while (v > 0.4 && glass(0.1, v)[1] > y + 0.035) v -= 0.02;
-    return { x: -0.07, y, z: Math.max(glass(0.1, v)[2] + 0.05, Math.min(edge - 0.075, eye.z - 0.48)), tilt: 0.06, turn: -0.42 };
-  }
-
-  private buildMirror(b: CabinBuilder) {
-    if (this.room.truck) return;
-    const { x, y, z, tilt, turn: to } = this.mirrorAt, [gx, gy, gz] = this.room.glass(x / this.room.glass(1, 1)[0], 0.93);
-    b.use({ color: 0x0e0f11, rough: 0.5, grain: STUFF.soft });
-    b.at(x, y, z, () => slab(b, roundRect(0.258, 0.07, 0.022), 0.03, 0.005), tilt, to);
-    b.bar([x, y + 0.012, z - 0.02], [gx, gy - 0.004, gz + 0.004], 0.0085, 12);
-    b.at(gx, gy - 0.006, gz + 0.006, () => slab(b, roundRect(0.034, 0.05, 0.012), 0.014, 0.004), -1.1);
-  }
-
   /** Live pictures over the glass of the mirrors. */
   private hangMirrors({ rear, left, right }: { rear: Texture; left: Texture; right: Texture }) {
     const { lines, room } = this, { body } = lines, { truck } = room;
     if (!truck) {
-      const { x, y, z, tilt, turn: to } = this.mirrorAt, glass = screenMesh(rear, 0.246, 0.058, true);
+      const { x, y, z, tilt, turn: to } = mirrorAt(room), glass = screenMesh(rear, 0.246, 0.058, true);
       glass.rotation.set(tilt, to, 0, 'YXZ');
       glass.position.set(0, 0, 0.0005).applyEuler(glass.rotation).add(new Vector3(x, y, z));
       glass.renderOrder = ORDER.cabin;
@@ -229,22 +189,6 @@ export class Cockpit {
       this.own.add(glass);
       this.sideMirrors.push(glass);
     }
-  }
-
-  private buildWipers(b: CabinBuilder) {
-    const { plan, room } = this, [edge] = room.glass(1, 0);
-    plan.pivots.forEach((x, i) => {
-      // Each turns in the plane through its foot, its tip at rest, and the glass above
-      const foot = new Vector3(...room.glass(x / edge, 0.01)), tip = new Vector3(...room.glass((x - plan.length) / edge, 0.01)), high = new Vector3(...room.glass(x / edge, 0.8));
-      const across = tip.subVectors(foot, tip).normalize(), up = high.sub(foot);
-      up.addScaledVector(across, -up.dot(across)).normalize();
-      this.wiperFeet.push(new Matrix4().makeBasis(across, up, new Vector3().crossVectors(across, up)).setPosition(foot));
-      b.on(i ? BONE.rightWiper : BONE.leftWiper, () => {
-        b.use({ color: 0x0b0c0d, rough: 0.55 }).bar([0, -0.012, -0.022], [-plan.length * 0.52, 0.004, -0.026], 0.006, 8);
-        b.at(-plan.length * 0.54, 0, -0.016, () => b.box(plan.length * 0.92, 0.009, 0.012, 0.003));
-      });
-    });
-    this.wipe();
   }
 
   /** Puts the wipers where they are in their sweep. */

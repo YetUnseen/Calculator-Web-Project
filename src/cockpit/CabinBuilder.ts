@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { Builder, type Finish } from '../render/Builder';
+import { Builder, type Finish, type Point2 } from '../render/Builder';
 
 /** What moves in the cabin. Everything is one mesh, drawn in one go: every point says which of these it hangs on. */
 export const BONE = {
@@ -9,8 +9,8 @@ export type Bone = (typeof BONE)[keyof typeof BONE];
 export const BONES = 14;
 
 /**
- * Who sees what. In this order, so that what the driver sees, and what the others see with or without somebody at the
- * wheel, each lies in one piece: from `own` to `both`, from `hands` to `person`, or from `both` to `others`.
+ * Who sees what: only the driver, everybody if somebody drives, everybody, only others, and others if somebody drives.
+ * In this order, so that each sees one piece: from `own` to `both`, from `hands` to `person`, or from `both` to `others`.
  */
 export const SECTIONS = ['own', 'hands', 'both', 'others', 'person'] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -36,15 +36,26 @@ export class CabinBuilder extends Builder {
   /** How much light gets to the next points, where something around them keeps it out. */
   private dim = 1;
 
-  /** @param fine with all small things, or only what matters, for computers that can do little */
-  constructor(readonly fine = true) {
+  /** With all small things, or only what matters, for computers that can do little. */
+  readonly fine: boolean;
+
+  constructor(fine = true) {
     super();
+    this.fine = fine;
   }
 
   override vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number) {
     this.bones.push(this.bone);
     this.open.push(this.dim);
     return super.vertex(x, y, z, nx, ny, nz);
+  }
+
+  override box(w: number, h: number, d: number, bevel = 0) {
+    return super.box(w, h, d, this.fine ? bevel : 0);
+  }
+
+  override lathe(points: readonly Point2[], sides = 12, sharp = false) {
+    return super.lathe(points, this.fine ? sides : Math.max(7, Math.round(sides * 0.4)), sharp);
   }
 
   /** Draws whatever `draw` adds in the space of something that moves. */

@@ -1,7 +1,7 @@
 import { clamp } from '../core/math';
 import type { Finish } from '../render/Builder';
 import { BONE, type CabinBuilder } from './CabinBuilder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import type { CabinDesign } from './cabins';
 import { roundedLoop, roundRect, rounded, sheet, slab } from './sheet';
 import { stitches } from './shell';
@@ -112,10 +112,9 @@ function simpleCentre(b: CabinBuilder, rim: Rim, { wheel, accent }: CabinDesign)
 }
 
 /** Levers behind the wheel, pulled to change gear. */
-function buildPaddles(b: CabinBuilder, { accent, wheel }: CabinDesign) {
+function buildPaddles(b: CabinBuilder, { accent }: CabinDesign) {
   const shape = rounded([[0.0, -0.016], [0.03, -0.03, 0.01], [0.062, -0.022, 0.012], [0.072, 0.02, 0.02], [0.058, 0.066, 0.014], [0.03, 0.07, 0.014], [0.012, 0.03, 0.02], [0, 0.02]], 4);
   const finish: Finish = accent === 'carbon' ? { color: 0x1b1e21, rough: 0.24, grain: STUFF.carbon } : accent === 'metal' ? { color: 0x8d9499, rough: 0.35, metal: 0.95, grain: STUFF.brushed } : { color: 0x17181b, rough: 0.25, metal: 0.2 };
-  void wheel;
   for (const side of [-1, 1]) {
     b.on(side < 0 ? BONE.leftPaddle : BONE.rightPaddle, () => b.at(0, 0, 0, () => {
       b.use(finish);

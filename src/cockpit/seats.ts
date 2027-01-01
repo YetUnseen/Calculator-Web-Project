@@ -1,5 +1,5 @@
 import { Builder, type Finish } from '../render/Builder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import type { CabinDesign } from './cabins';
 import { sheet, tube, type P3 } from './sheet';
 

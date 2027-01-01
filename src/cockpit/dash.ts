@@ -1,7 +1,7 @@
 import { clamp, smoothstep } from '../core/math';
 import type { Finish } from '../render/Builder';
 import type { CabinBuilder } from './CabinBuilder';
-import { STUFF } from './cabinMaterial';
+import { STUFF } from './stuff';
 import { boardOf, type CabinDesign } from './cabins';
 import type { Room } from './Room';
 import { frame, rounded, roundRect, sheet, slab, type P3 } from './sheet';
@@ -23,9 +23,9 @@ function vent(b: CabinBuilder, kind: CabinDesign['vents'], w: number, h: number)
     b.use(HOLE).at(0, 0, -0.03, () => slab(b, hole, 0.002, 0.0005));
     b.use(DARK).at(0, 0, 0.002, () => frame(b, rim, hole, 0.034));
     b.use({ color: 0x1c1e21, rough: 0.4 });
-    const count = Math.max(2, Math.round(h / 0.0115));
+    const count = Math.max(2, Math.round(h / (b.fine ? 0.0115 : 0.016)));
     for (let k = 0; k < count; k++) b.at(0, ((k + 0.5) / count - 0.5) * (h - 0.01), -0.008, () => b.box(w - 0.009, 0.0026, 0.017, 0.0011), 0.3);
-    for (let k = 1; k < w / 0.03; k++) b.at((k / Math.floor(w / 0.03 + 1) - 0.5) * w, 0, -0.022, () => b.box(0.0015, h - 0.01, 0.014));
+    if (b.fine) for (let k = 1; k < w / 0.03; k++) b.at((k / Math.floor(w / 0.03 + 1) - 0.5) * w, 0, -0.022, () => b.box(0.0015, h - 0.01, 0.014));
     b.use(CHROME).at(0, 0, 0.0035, () => b.box(w - 0.012, 0.0022, 0.004, 0.0008)).at(w * 0.12, 0, 0.004, () => slab(b, roundRect(0.014, 0.011, 0.003, 2), 0.008, 0.0015));
     return;
   }
@@ -82,17 +82,19 @@ export function buildDash(b: CabinBuilder, room: Room, design: CabinDesign): Das
   /** 1 where the dash sinks in front of the instruments, 0 elsewhere. */
   const from = driverX - cw, to = wide ? map.x + map.w / 2 + 0.035 : driverX + cw;
   const near = (x: number) => smoothstep(from - 0.004, from + 0.022, x) * (1 - smoothstep(to - 0.022, to + 0.004, x));
-  const xs = 57, station = (j: number) => ((j / (xs - 1)) * 2 - 1) * half;
+  // Places across the dash: close together where it dips, further apart elsewhere
+  const marks = (b.fine ? [-0.004, 0.005, 0.013, 0.022] : [-0.004, 0.022]).flatMap((d) => [from + d, to - d]).filter((x) => Math.abs(x) < half - 0.01), gap = b.fine ? 0.06 : 0.16, parts = Math.round((half * 2) / gap);
+  const stations = [...Array.from({ length: parts + 1 }, (_, i) => ((i / parts) * 2 - 1) * half).filter((x) => !marks.some((m) => Math.abs(m - x) < gap * 0.3)), ...marks].sort((p, q) => p - q), xs = stations.length, station = (j: number) => stations[j];
   type Line = readonly (readonly [number, number, number?])[];
   const bend = (x: number) => 0.05 * (x / half) ** 4, sag = (x: number) => room.drop(x);
   /** A band of the dash from door to door: its section, and the one in front of the instruments. */
   const band = (finish: Finish, line: Line, dip: Line = line, round = 3, reach = 1) => {
-    const a = rounded(line, round), c = rounded(dip, round);
+    const a = rounded(line, b.fine ? round : 1), c = rounded(dip, b.fine ? round : 1);
     b.use(finish);
     sheet(b, a.length, xs, (i, j) => {
       const x = station(j) * reach, n = near(x);
       return [x, y + a[i][1] + (c[i][1] - a[i][1]) * n - sag(x), z + a[i][0] + (c[i][0] - a[i][0]) * n + bend(x)];
-    });
+    }, true);
   };
   // The top, from the foot of the windscreen to the edge, with a grille along the glass
   const [edge] = room.glass(1, 0);
@@ -105,16 +107,14 @@ export function buildDash(b: CabinBuilder, room: Room, design: CabinDesign): Das
   };
   const pad = (finish: Finish, w0: number, w1: number, rows: number, sink = 0, reach = 1) => {
     b.use(finish);
-    sheet(b, rows, xs, (i, j) => { const [x, py, pz] = top(station(j) * reach, w0 + ((w1 - w0) * i) / (rows - 1)); return [x, py - sink, pz]; });
+    sheet(b, rows, xs, (i, j) => { const [x, py, pz] = top(station(j) * reach, w0 + ((w1 - w0) * i) / (rows - 1)); return [x, py - sink, pz]; }, true);
   };
   // The black band at the foot of the glass, which hides what is under the bonnet
   b.use({ color: 0x050506, rough: 0.4 });
   sheet(b, 4, 25, (i, j) => { const [x, gy, gz] = room.glass(((j / 24) * 2 - 1) * 1.02, [-0.06, 0.015, 0.05, 0.085][i]); return [x, gy - [0.05, 0.004, 0.002, 0.002][i], gz + 0.004]; });
   pad(hard, 0, 0.07, 2);
   pad({ color: 0x020203, rough: 0.9 }, 0.07, 0.105, 2, 0.006, 0.88);
-  pad(hard, 0.1, 1, 10);
-  b.use({ color: 0x0c0d0e, rough: 0.8 });
-  if (b.fine) for (let i = 0; i < 90; i++) { const x = (i / 89 - 0.5) * 1.74 * half, [, py, pz] = top(x, 0.0875); b.at(x, py - 0.001, pz, () => b.box(0.0042, 0.003, 0.017)); }
+  pad(hard, 0.1, 1, b.fine ? 7 : 4);
   band(hard, [[-0.075, 0.004], [-0.034, 0.003, 0.022], [-0.016, -0.011, 0.012], [-0.021, -0.031]], [[-0.13, -0.004], [-0.108, -0.03, 0.022], [-0.099, -0.05, 0.012], [-0.094, -0.07]], 4);
   if (board.stitched) {
     for (const [dz, dy] of [[-0.062, 0.0042], [-0.0555, 0.0042]]) {

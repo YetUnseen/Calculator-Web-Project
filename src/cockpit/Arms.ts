@@ -3,8 +3,8 @@ import { clamp, smoothstep } from '../core/math';
 import { BONE, type Bone } from './CabinBuilder';
 import type { Rim } from './wheel';
 
-/** From shoulder to elbow, and from elbow to wrist. */
-const UPPER = 0.31, LOWER = 0.275;
+/** From shoulder to elbow, from elbow to wrist, and how far the two reach. */
+const UPPER = 0.31, LOWER = 0.275, REACHES = (UPPER + LOWER) * 0.985;
 /** Where the hands hold the wheel: this far from its top on either side. */
 const GRIP = 1.44;
 /** How far the hands go with the wheel: the more it turns, the more they let it slide through. */
@@ -22,12 +22,12 @@ const X = new Vector3(), Y = new Vector3(), Z = new Vector3(), UP = new Vector3(
 const wrist = new Vector3(), elbow = new Vector3(), shoulder = new Vector3(), way = new Vector3(), side = new Vector3();
 const place = new Matrix4(), from = new Vector3(), to = new Vector3(), turnA = new Quaternion(), turnB = new Quaternion(), size = new Vector3();
 
-/** A space at `at` whose z points to `end`, stretched along it. */
-function aim(out: Matrix4, at: Vector3, end: Vector3, stretch: number) {
+/** A space at `at` whose z points to `end`. */
+function aim(out: Matrix4, at: Vector3, end: Vector3) {
   Z.subVectors(end, at).normalize();
   X.crossVectors(UP, Z).normalize();
   Y.crossVectors(Z, X);
-  return out.makeBasis(X, Y, Z.multiplyScalar(stretch)).setPosition(at);
+  return out.makeBasis(X, Y, Z).setPosition(at);
 }
 
 const HANDS = [
@@ -43,8 +43,15 @@ export class Arms {
   private stay = 0;
   private gear: number | null = null;
 
+  private readonly rim: Rim;
+  private readonly eye: Vector3;
+  private readonly knob: number | null;
+
   /** @param knob how high the knob of the gear lever is over its pivot, or null where there is none to hold */
-  constructor(private readonly rim: Rim, private readonly eye: Vector3, private readonly knob: number | null) {
+  constructor(rim: Rim, eye: Vector3, knob: number | null) {
+    this.rim = rim;
+    this.eye = eye;
+    this.knob = knob;
     X.set(0.3, 0.95, 0.06).normalize();
     Z.set(0.1, 0, 1).addScaledVector(X, -X.dot(Z)).normalize();
     this.onKnob.makeBasis(X, Y.crossVectors(Z, X), Z).setPosition(0, (knob ?? 0) + 0.004, 0);
@@ -99,15 +106,19 @@ export class Arms {
       }
       wrist.copy(WRIST).setX(s * WRIST.x).applyMatrix4(held);
       shoulder.set(eye.x + s * 0.185, eye.y - 0.265, eye.z + 0.07);
-      // The elbow hangs down and out
+      // Who reaches far leans over with the shoulder; the elbow hangs down and out
       way.subVectors(wrist, shoulder);
-      const far = way.length(), stretch = Math.max(1, far / ((UPPER + LOWER) * 0.995)), u = UPPER * stretch, l = LOWER * stretch;
+      let far = way.length();
       way.divideScalar(far);
-      const along = (u * u - l * l + far * far) / (2 * far), high = Math.sqrt(Math.max(0, u * u - along * along));
+      if (far > REACHES) {
+        shoulder.addScaledVector(way, far - REACHES);
+        far = REACHES;
+      }
+      const along = (UPPER * UPPER - LOWER * LOWER + far * far) / (2 * far), high = Math.sqrt(Math.max(0, UPPER * UPPER - along * along));
       side.set(s * 0.5, -1, 0).addScaledVector(way, -side.dot(way)).normalize();
       elbow.copy(shoulder).addScaledVector(way, along).addScaledVector(side, high);
-      aim(bones[arm as Bone], wrist, elbow, stretch);
-      aim(bones[upper as Bone], elbow, shoulder, stretch);
+      aim(bones[arm as Bone], wrist, elbow);
+      aim(bones[upper as Bone], elbow, shoulder);
     }
   }
 }
