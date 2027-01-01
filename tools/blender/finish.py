@@ -1,8 +1,10 @@
 """What the parts are made of, how light falls between them, and how models leave Blender."""
-import json, math
+import ctypes, json, math, os, subprocess
 import bpy, numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 # colour, roughness, metal, kind. Kinds are those of the game's vehicle shader: 0 plain, 1 red lamp, 2 white lamp,
 # 3 indicator, 10 unlit red lens, 22 paint, 23 window, 24 clear cover
@@ -39,34 +41,94 @@ def whole(car):
     return np.vstack(v), np.vstack(n), np.vstack(f), np.concatenate(m)
 
 
-def shade(v, n, f, wheels, rays=40, far=0.45):
-    """How open the sky and road are to each point, 0..1."""
+class Rays:
+    """Follows many rays through a model. With a C compiler this takes seconds, without one Blender does it in minutes."""
+    made = None
+
+    def __init__(self, corners):
+        if Rays.made is None: Rays.made = self.compile()
+        if Rays.made: Rays.made.build(len(corners), self.at(corners.astype(np.float32)))
+        else: self.tree = BVHTree.FromPolygons(corners.reshape(-1, 3).tolist(), np.arange(len(corners) * 3).reshape(-1, 3).tolist())
+
+    @staticmethod
+    def at(a): return a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+    @staticmethod
+    def compile():
+        here = os.path.dirname(os.path.abspath(__file__)); out = os.path.join(here, 'build', 'rays.so'); source = os.path.join(here, 'rays.c')
+        try:
+            if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(source):
+                os.makedirs(os.path.dirname(out), exist_ok=True); part = f'{out}.{os.getpid()}'
+                subprocess.run(['cc', '-O3', '-march=native', '-ffast-math', '-fopenmp', '-shared', '-fPIC', '-o', part, source, '-lm'], check=True, capture_output=True); os.replace(part, out)
+            lib = ctypes.CDLL(out); lib.reach.argtypes = [ctypes.c_int, *[ctypes.POINTER(ctypes.c_float)] * 2, ctypes.c_float, ctypes.POINTER(ctypes.c_float)]
+            return lib
+        except (OSError, subprocess.CalledProcessError): return False
+
+    def reach(self, o, d, far):
+        """How far each ray gets, `far` at most."""
+        if Rays.made:
+            o, d, out = np.ascontiguousarray(o, np.float32), np.ascontiguousarray(d, np.float32), np.empty(len(o), np.float32)
+            Rays.made.reach(len(o), self.at(o), self.at(d), far, self.at(out)); return out
+        return np.array([far if h is None else h for h in (self.tree.ray_cast(Vector(a), Vector(b), far)[3] for a, b in zip(o, d))])
+
+
+def around(n, rays):
+    """Ways out of a surface that faces `n`, most of them straight ahead: an array of points, rays, 3."""
+    k = np.arange(rays) + 0.5; r = np.sqrt(k / rays); a = k * 2.399963; d = np.stack([r * np.cos(a), r * np.sin(a), np.sqrt(1 - r * r)], 1)
+    t = np.cross(n, np.where(np.abs(n[:, 1:2]) < 0.9, [[0, 1, 0]], [[1, 0, 0]])); t /= np.linalg.norm(t, axis=1, keepdims=True); b = np.cross(n, t)
+    return np.einsum('rk,pkc->prc', d, np.stack([t, b, n], 1))
+
+
+def both(corners): return np.vstack([corners, corners[:, ::-1] * [-1, 1, 1]])
+
+
+def outward(car):
+    """Turns round what shows its back. The game only draws the front of a surface, so a part made inside out would be missing.
+    A side shows if many ways lead from it out into the open; the hollow body is closed."""
+    tree = Rays(both(np.vstack([v[f] for v, n, f, name in car.parts if len(f) and material(name)[3] & 31 != 24]))); rng = np.random.default_rng(1); points, facing, pieces = [], [], []; some, rays, far = 24, 16, 9
+    for i, (v, n, f, name) in enumerate(car.parts):
+        if not len(f): continue
+        # What hangs together without a crease is one piece
+        one = np.unique(np.round(np.hstack([v * 1e5, n * 100])).astype(int), axis=0, return_inverse=True)[1].ravel(); t = one[f]
+        label = connected_components(coo_matrix((np.ones(len(f) * 2), (np.concatenate([t[:, 0], t[:, 1]]), np.concatenate([t[:, 1], t[:, 2]]))), (len(v), len(v))), False)[1]; of = label[t[:, 0]]
+        c = v[f]; g = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]); area = np.linalg.norm(g, axis=1); g = g / np.maximum(area, 1e-12)[:, None]; order = np.argsort(of, kind='stable'); ids, starts = np.unique(of[order], return_index=True)
+        for k, mine in zip(ids, np.split(order, starts[1:])):
+            if area[mine].sum() < 1e-9: continue
+            pick = rng.choice(mine, some, p=area[mine] / area[mine].sum()); u = rng.random((some, 2)); u = np.where(u.sum(1, keepdims=True) > 1, 1 - u, u)
+            points.append(c[pick, 0] + u[:, :1] * (c[pick, 1] - c[pick, 0]) + u[:, 1:] * (c[pick, 2] - c[pick, 0])); facing.append(g[pick]); pieces.append((i, k))
+        car.parts[i] = (v, n, f, name, label[one], of)
+    p, g = np.vstack(points), np.vstack(facing); front, back = ((tree.reach(np.repeat(p + g * side * 0.001, rays, 0), around(g * side, rays).reshape(-1, 3), far).reshape(-1, some * rays) >= far).mean(1) for side in (1, -1))
+    wrong, turned = {}, {}
+    for (i, k), a, b in zip(pieces, front, back):
+        if b > a * 1.3 + 0.01: wrong.setdefault(i, []).append(k)
+    for i, (v, n, f, name, *of) in enumerate(car.parts):
+        if i in wrong: n = np.where(np.isin(of[0], wrong[i])[:, None], -n, n); f = np.where(np.isin(of[1], wrong[i])[:, None], f[:, ::-1], f); turned[name] = turned.get(name, 0) + len(wrong[i])
+        car.parts[i] = (v, n, f, name)
+    return turned
+
+
+def shade(v, n, f, wheels, rays=40, far=0.45, clear=None):
+    """How open the sky and road are to each point, 0..1. `clear`: triangles that light passes through."""
     # The other half, wheels and the road also keep light away
-    left = v * [-1, 1, 1]; vs = [v, left]; fs = [f, f[:, ::-1] + len(v)]; base = 2 * len(v)
+    c = [both(v[f if clear is None else f[~clear]])]
     for x, y, z, r, w in wheels:
         a = np.arange(24) / 24 * 2 * math.pi
         for s in (1, -1):
             ring = lambda k: np.stack([np.full(24, s * (x + k * w / 2)), y + np.cos(a) * r, z + np.sin(a) * r], 1)
-            vs.append(np.vstack([ring(-1), ring(1), [[s * (x + w / 2 - 0.05), y, z]]])); i = np.arange(24); j = (i + 1) % 24
-            fs.append(np.vstack([np.stack([i, j, j + 24], 1), np.stack([i, j + 24, i + 24], 1), np.stack([i + 24, j + 24, np.full(24, 48)], 1)]) + base); base += 49
-    vs = np.vstack(vs); fs = np.vstack(fs)
-    tree = BVHTree.FromPolygons(vs.tolist(), fs.tolist())
-    k = np.arange(rays) + 0.5; r = np.sqrt(k / rays); a = k * 2.399963; d = np.stack([r * np.cos(a), r * np.sin(a), np.sqrt(1 - r * r)], 1)
-    out = np.empty(len(v))
-    n = np.where(np.linalg.norm(n, axis=1, keepdims=True) > .5, n, [0, 1, 0])
-    for i, (p, q) in enumerate(zip(v, n)):
-        t = np.cross(q, [0, 1, 0] if abs(q[1]) < 0.9 else [1, 0, 0]); t /= np.linalg.norm(t); b = np.cross(q, t); o = Vector(p + q * 0.003); open_ = 0.0
-        for w in d @ np.array([t, b, q]):
-            hit = tree.ray_cast(o, Vector(w), far)[3]; s = 1.0 if hit is None else (hit / far) ** 0.7 * 0.8
-            if w[1] < 0: reach = p[1] / -w[1]; s = min(s, 0.35 + 0.65 * min(1, reach / 1.2))
-            open_ += s
-        out[i] = open_ / rays
+            q = np.vstack([ring(-1), ring(1), [[s * (x + w / 2 - 0.05), y, z]]]); i = np.arange(24); j = (i + 1) % 24
+            c.append(q[np.vstack([np.stack([i, j, j + 24], 1), np.stack([i, j + 24, i + 24], 1), np.stack([i + 24, j + 24, np.full(24, 48)], 1)])])
+    tree = Rays(np.vstack(c)); out = np.empty(len(v)); n = np.where(np.linalg.norm(n, axis=1, keepdims=True) > .5, n, [0, 1, 0])
+    for at in range(0, len(v), 20000):
+        p, q = v[at:at + 20000], n[at:at + 20000]; d = around(q, rays); hit = tree.reach(np.repeat(p + q * 0.003, rays, 0), d.reshape(-1, 3), far).reshape(-1, rays)
+        open_ = np.where(hit >= far, 1.0, (hit / far) ** 0.7 * 0.8); down = np.minimum(d[:, :, 1], -1e-6)
+        out[at:at + 20000] = np.where(d[:, :, 1] < 0, np.minimum(open_, 0.35 + 0.65 * np.minimum(1, p[:, 1:2] / -down / 1.2)), open_).mean(1)
     return out
 
 
 def save(car, path, wheels, info=None, quick=False):
-    v, n, f, m = whole(car)
-    ao = np.ones(len(v)) if quick else shade(v, n, f, wheels)
+    turned = outward(car); v, n, f, m = whole(car)
+    if turned: print('turned round:', ', '.join(f'{k} {name}' for name, k in turned.items()))
+    ao = np.ones(len(v)) if quick else shade(v, n, f, wheels, clear=np.array([material(k)[3] & 31 == 24 for k in NAMES])[m[f[:, 0]]])
     n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
     head = json.dumps({'points': len(v), 'triangles': len(f), 'materials': [[k, *material(k)] for k in NAMES], **(info or {})}).encode(); head += b' ' * (-len(head) % 4)
     with open(path, 'wb') as out:

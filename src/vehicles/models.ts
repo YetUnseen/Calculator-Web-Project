@@ -13,7 +13,8 @@ const MODELS: Partial<Record<ArchetypeId, string>> = {
   corolla: 'corolla', player_gt: 'm3f80', rally_hatch: 'focusrs', wagon: 'v70r', coupe: 'm3e46',
   jdm_coupe: 'r34', drift_coupe: 's15', sport_pickup: 'raptor', sport_suv: 'trackhawk', muscle: 'gt500', police: 'charger',
   gt_v8: 'amggt', supercar: 'huracan', gt3: 'gt3rs', hypercar: 'agerars', prototype: 'valkyrie', ev_hyper: 'plaid',
-  big_rig: 'truck379'
+  big_rig: 'truck379',
+  sahin: 'sahin'
 };
 /** Which version of a model to draw. */
 export const MODEL = { full: 0, light: 1, far: 2 } as const;
@@ -28,6 +29,8 @@ interface Info {
   plates?: { front?: PlateSpot; rear?: PlateSpot };
   /** How many bytes each version takes. */
   parts: [number, number, number];
+  /** In how many steps the way a surface faces is written. */
+  facing?: number;
 }
 
 interface Scripts { HIGHWAY_CARS?: Record<string, string>; HIGHWAY_CARS_FULL?: Record<string, string> }
@@ -118,7 +121,7 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
     }
     return { r: color.r, g: color.g, b: color.b, rough, metal, k, only };
   });
-  const points = whole(), triangles = whole(), base = b.vertexCount;
+  const points = whole(), triangles = whole(), base = b.vertexCount, facing = info.facing ?? 127;
   const last = [0, 0, 0, 0, 0, 0], only = new Uint8Array(points);
   for (const side of [1, -1]) {
     const from = at;
@@ -127,7 +130,7 @@ export function addModel(b: Builder, id: ArchetypeId, level: ModelLevel, z0: num
       const { r, g, b: blue, rough, metal, k, only: when } = looks[whole()];
       only[i] = when;
       for (let c = 0; c < 6; c++) last[c] += signed();
-      const u = last[3] / 127, v = last[4] / 127, w = 1 - Math.abs(u) - Math.abs(v);
+      const u = last[3] / facing, v = last[4] / facing, w = 1 - Math.abs(u) - Math.abs(v);
       const x = w < 0 ? (1 - Math.abs(v)) * (u < 0 ? -1 : 1) : u, y = w < 0 ? (1 - Math.abs(u)) * (v < 0 ? -1 : 1) : v, s = Math.hypot(x, y, w) || 1;
       const open_ = Math.min(1, last[5] / 63);
       b.positions.push((side * last[0]) / 5000, last[1] / 5000, z0 + last[2] / 5000);

@@ -278,8 +278,8 @@ function buildHandles(b: Builder, lines: Lines) {
 function buildPipes(b: Builder, lines: Lines, sides: number) {
   const { body } = lines;
   const design = body.shape.design!;
-  for (const { x, y, r, shape = 'round', dark, in: inside = 0.05 } of design.exhaust) {
-    for (const side of x === 0 ? [1] : [1, -1]) {
+  for (const { x, y, r, shape = 'round', dark, in: inside = 0.05, side: only } of design.exhaust) {
+    for (const side of only ? [only] : x === 0 ? [1] : [1, -1]) {
       const across = x / (body.width / 2);
       const back = design.bow[1] * across * across + curveAt(design.tail, y) * 0.8 + 0.01 + inside;
       b.at(side * x, y, body.z1 - back, () => {

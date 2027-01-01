@@ -43,7 +43,8 @@ export const VOICES: Record<string, Voice> = {
   track_gt3: voice('flat6', 900, 9000, 1.15, 1.4, { whine: 0.25, whineRatio: 17, crackle: 0.5 }),
   aether_hyper: voice('v8flat', 1000, 8250, 1.15, 1.25, { crackle: 1 }),
   apex_prototype: voice('v12', 1200, 11000, 1.2, 1.45, { whine: 0.5, whineRatio: 19 }),
-  colossus_truck: voice('diesel6', 600, 2100, 1.1, 0.9, { diesel: true })
+  colossus_truck: voice('diesel6', 600, 2100, 1.1, 0.9, { diesel: true }),
+  atmaca_sl: voice('corolla', 780, 6100, 0.95, 1.3, { crackle: 0.35 })
 };
 
 export const voiceOf = (id: CarDef['id']) => VOICES[id] ?? VOICES.starter_hatch;

@@ -13,6 +13,10 @@ const FAR = { error: 0.12, triangles: 650, smallest: 0.16, normals: 0.03, materi
 const LATTICE = 0.005;
 /** What of a kind says what a material is. Above these bits it says when the part is there: see `ONLY` in tools/blender/finish.py. */
 const KIND = 31;
+/** In how many steps the way a surface faces is written. Reflections in paint and glass show every bend: 127 would crumple them. */
+const FACING = 1023;
+/** How much the way they face counts when the full version gets simpler: more for paint and glass, whose reflections are sharp. */
+const SHINY = 0.72, DULL = 0.084;
 const from = 'tools/blender/build';
 mkdirSync('data/cars', { recursive: true });
 
@@ -33,17 +37,18 @@ function simplify(index, P, A, weights, triangles, error, flags) {
 }
 
 /** Every version is a list of corners into the model's own points, three for each triangle. */
-function fullVersion({ p, n, f, m, ao, points }) {
+function fullVersion({ p, n, f, m, ao, points }, materials) {
+  const matters = materials.map(([, , , , kind]) => ([22, 23, 25].includes(kind & KIND) ? SHINY : DULL));
   const at = (i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]].map((x) => Math.round(x * 2e4)).join();
   const { one, kept } = weld(points, (i) => `${at(i)};${[n[i * 3], n[i * 3 + 1], n[i * 3 + 2]].map((x) => Math.round(x * 24)).join()};${m[i]}`);
   const P = new Float32Array(kept.length * 3), A = new Float32Array(kept.length * 4);
   kept.forEach((i, k) => {
-    for (let c = 0; c < 3; c++) { P[k * 3 + c] = Math.round(p[i * 3 + c] * 2e4) / 2e4; A[k * 4 + c] = n[i * 3 + c]; }
+    for (let c = 0; c < 3; c++) { P[k * 3 + c] = Math.round(p[i * 3 + c] * 2e4) / 2e4; A[k * 4 + c] = n[i * 3 + c] * matters[m[i]]; }
     A[k * 4 + 3] = ao[i] / 255;
   });
   const F = [];
   for (let i = 0; i < f.length; i += 3) { const [a, b, c] = [one[f[i]], one[f[i + 1]], one[f[i + 2]]]; if (a !== b && b !== c && a !== c) F.push(a, b, c); }
-  const [index] = simplify(F, P, A, [0.12, 0.12, 0.12, 0.03], Math.round(F.length * 0.14 / 3), 0.0006, []);
+  const [index] = simplify(F, P, A, [1, 1, 1, 0.03], Math.round(F.length * 0.14 / 3), 0.0006, []);
   return Array.from(index, (k) => kept[k]);
 }
 
@@ -168,7 +173,7 @@ function pack({ p, n, ao, m }, version) {
     const { point: s, material } = corners[kept[i]], l = Math.abs(n[s * 3]) + Math.abs(n[s * 3 + 1]) + Math.abs(n[s * 3 + 2]) || 1;
     let u = n[s * 3] / l, v = n[s * 3 + 1] / l;
     if (n[s * 3 + 2] < 0) [u, v] = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)];
-    const now = [p[s * 3] * 5000, p[s * 3 + 1] * 5000, p[s * 3 + 2] * 5000, u * 127, v * 127, ao[s] / 4].map(Math.round);
+    const now = [p[s * 3] * 5000, p[s * 3 + 1] * 5000, p[s * 3 + 2] * 5000, u * FACING, v * FACING, ao[s] / 4].map(Math.round);
     whole(material);
     now.forEach((x, c) => { signed(x - last[c]); last[c] = x; });
   }
@@ -184,8 +189,8 @@ for (const file of readdirSync(from).filter((name) => name.endsWith('.mesh') && 
   let next = 4 + headSize;
   const take = (Type, count) => { const size = count * Type.BYTES_PER_ELEMENT, a = new Type(raw.buffer.slice(raw.byteOffset + next, raw.byteOffset + next + size)); next += size; return a; };
   const mesh = { points, p: take(Float32Array, points * 3), n: take(Float32Array, points * 3), f: take(Uint32Array, triangles * 3), m: take(Uint8Array, points), ao: take(Uint8Array, points) };
-  const versions = [fullVersion(mesh), simpleVersion(mesh, materials, LIGHT), simpleVersion(mesh, materials, FAR)].map((v) => pack(mesh, v));
-  const head = Buffer.from(JSON.stringify({ ...rest, parts: versions.map(({ bytes }) => bytes.length), materials: materials.map(([, ...r]) => r) }));
+  const versions = [fullVersion(mesh, materials), simpleVersion(mesh, materials, LIGHT), simpleVersion(mesh, materials, FAR)].map((v) => pack(mesh, v));
+  const head = Buffer.from(JSON.stringify({ ...rest, facing: FACING, parts: versions.map(({ bytes }) => bytes.length), materials: materials.map(([, ...r]) => r) }));
   const size = Buffer.alloc(4);
   size.writeUInt32LE(head.length);
   writeFileSync(`data/cars/${file.slice(0, -5)}.bin`, Buffer.concat([size, head, ...versions.map(({ bytes }) => bytes)]));

@@ -70,7 +70,7 @@ export class Cockpit {
     const truck = body.z1 - body.z0 < body.length - 1;
     const material = cabinMaterial(this.uniforms);
 
-    const seatZ = truck ? lines.z(brow) + 0.42 : lines.z(brow) + 0.12;
+    const seatZ = truck ? lines.z(brow) + 0.42 : lines.z(brow) + (own.seat ?? 0.12);
     const belt = lines.belt((cowl + brow) / 2);
     const roof = lines.top(Math.min(brow + 0.08, crown)) - 0.045;
     const driverX = -body.width * (truck ? 0.24 : 0.195);
