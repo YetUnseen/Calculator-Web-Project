@@ -313,14 +313,14 @@ class Car:
         if floor: self.mesh(move(p), skin.normals(p), back.reshape(-1, 3), floor)
         if wall:
             e = skin.rim(*names); a, b = skin.v[e[:, 0]], skin.v[e[:, 1]]; c, d = move(b), move(a)
-            n = np.cross(b - a, d - a); n = -n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            n = np.cross(b - a, d - a); n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
             # Neighbouring walls share their light
             acc = np.zeros_like(skin.v); np.add.at(acc, e[:, 0], n); np.add.at(acc, e[:, 1], n)
             sm = acc / np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-9)
             na = np.where((sm[e[:, 0]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 0]], n); nb = np.where((sm[e[:, 1]] * n).sum(1, keepdims=True) > 0.7, sm[e[:, 1]], n)
             m = len(e); i = np.arange(m)
             v = np.vstack([a, b, c, d]); nn = np.vstack([na, nb, nb, na])
-            self.mesh(v, nn, np.vstack([np.stack([i, i + 2 * m, i + m], 1), np.stack([i, i + 3 * m, i + 2 * m], 1)]), wall)
+            self.mesh(v, nn, np.vstack([np.stack([i, i + m, i + 2 * m], 1), np.stack([i, i + 2 * m, i + 3 * m], 1)]), wall)
 
     def bm(self, bm, material, smooth_angle=35, matrix=None, mirror=False):
         """Takes over something made with Blender's tools."""
@@ -456,9 +456,10 @@ class Kit:
         a = np.linspace(-0.35, math.pi + 0.35, 48); p = [(z + math.cos(t) * rx, y + math.sin(t) * ry) for t in a]
         self.s.cut('arch', SIDE, Polygon([(p[0][0], low)] + p + [(p[-1][0], low)]), where=lambda q: q[:, 0] > 0.5, facing=0.0)
 
-    def wells(self, wheels, arches):
+    def wells(self, wheels, arches, turn=0.5):
+        """The housings round the wheels. `turn`: how far they reach below the axle, as an angle."""
         for (x, y, z, r, w), (rx, ry) in zip(wheels, arches):
-            a = np.linspace(-0.5, math.pi + 0.5, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
+            a = np.linspace(-turn, math.pi + turn, 26); out, inn = x + w / 2 - 0.035, x - w / 2 - 0.12; b = bmesh.new()
             rows = [[b.verts.new((q, y + math.sin(t) * (ry + 0.012 + k), z + math.cos(t) * (rx + 0.012 + k))) for t in a] for q, k in ((out, 0.0), (x, .012), (inn, .012))]
             for p, q in zip(rows[:-1], rows[1:]):
                 for i in range(len(a) - 1): b.faces.new((p[i], p[i + 1], q[i + 1], q[i]))

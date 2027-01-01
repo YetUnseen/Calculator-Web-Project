@@ -18,6 +18,7 @@ import { plaid } from './designs/plaid';
 import { r34 } from './designs/r34';
 import { raptor } from './designs/raptor';
 import { s15 } from './designs/s15';
+import { sahin } from './designs/sahin';
 import { trackhawk } from './designs/trackhawk';
 import { truck379 } from './designs/truck379';
 import { v70r } from './designs/v70r';
@@ -125,6 +126,8 @@ export interface Design {
   /** How far back from the nose, and from the tail, their pictures reach over the top. */
   reach?: readonly [number, number];
   wheels: RimDesign;
+  /** Front and rear tyres, where they stand further out than usual or differ. Others have those of their archetype on both axles. */
+  tyres?: readonly [front: Tyre, rear: Tyre];
   /** Side windows as outlines, [metres from the front, height]. */
   glass: readonly (readonly Corner[])[];
   paint(pen: DesignPen): void;
@@ -133,7 +136,8 @@ export interface Design {
   /** Where the number plates go: height, and for the front whether there is room for one. */
   plates: readonly [number | null, number];
   plateText?: string;
-  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number }[];
+  /** Ends of the exhaust, the same on both sides unless `side` says on which one: 1 is the right. */
+  exhaust: readonly { x: number; y: number; r: number; shape?: 'round' | 'oval' | 'square'; dark?: boolean; in?: number; side?: 1 | -1 }[];
   /** Colour and place of the door mirrors. */
   mirror?: { at?: number; up?: number; size?: number; color?: 'paint' | 'black' | 'carbon'; stalk?: boolean; glass?: readonly [x: number, y: number, z: number, w: number, h: number] };
   aerial?: boolean;
@@ -262,8 +266,12 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   bus: coach,
   city_bus: cityBus,
   semi: cabOver,
-  big_rig: truck379
+  big_rig: truck379,
+  sahin
 };
+
+/** A wheel's middle, counted from the middle of the car, its radius and its width. */
+export type Tyre = readonly [number, number, number];
 
 /** Finished sizes in metres; the vehicle's middle is at z = 0 and it faces -z. */
 export interface Body {
@@ -280,7 +288,7 @@ export interface Body {
   wheelRadius: number;
   wheelWidth: number;
   /** Where wheels stand, as z, and whether there are two on each side. */
-  axles: { z: number; twin: boolean; steers: boolean }[];
+  axles: { z: number; twin: boolean; steers: boolean; tyre: Tyre }[];
   /** From the middle of the car to the middle of a wheel. */
   track: number;
 }
@@ -301,11 +309,13 @@ export function bodyOf(id: ArchetypeId): Body {
   const z0 = -size.length / 2 + from;
   const z1 = -size.length / 2 + to;
   const heavy = size.length > 8;
-  const axles = shape.axles.map((t, i) => ({ z: z0 + t * (z1 - z0), twin: heavy && i > 0, steers: i === 0 }));
-  for (const t of TRAILERS[id] ?? []) axles.push({ z: -size.length / 2 + t * size.length, twin: true, steers: false });
+  const track = size.width / 2 - size.wheelWidth / 2 - 0.03;
+  const same: Tyre = [track, size.wheelRadius, size.wheelWidth];
+  const axles = shape.axles.map((t, i) => ({ z: z0 + t * (z1 - z0), twin: heavy && i > 0, steers: i === 0, tyre: shape.design?.tyres?.[i] ?? same }));
+  for (const t of TRAILERS[id] ?? []) axles.push({ z: -size.length / 2 + t * size.length, twin: true, steers: false, tyre: same });
   body = {
     id, shape, length: size.length, width: size.width, height: shape.tall ?? size.height, clearance: size.clearance, z0, z1,
-    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles, track: size.width / 2 - size.wheelWidth / 2 - 0.03
+    wheelRadius: size.wheelRadius, wheelWidth: size.wheelWidth, axles, track: axles[0].tyre[0]
   };
   bodies.set(id, body);
   return body;
