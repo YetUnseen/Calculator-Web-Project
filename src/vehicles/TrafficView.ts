@@ -4,6 +4,8 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { BUS_LINES, busAt, lineOf } from '../data/buses';
 import { Glares, GroundPatches } from '../render/Glow';
+import { LINK_RAMP } from '../sim/d100';
+import { FORK_AFTER_EXIT } from '../sim/route';
 import { PATROL_D, pickPaint, type HighwayTraffic } from '../sim/traffic';
 import type { HazardInfo, Npc, RadarInfo, RoadBounds } from '../sim/types';
 import { shared } from '../render/shared';
@@ -264,7 +266,7 @@ export class TrafficView {
       this.shown.delete(id);
       const { npc } = entry;
       if (npc.exitedExitS === null || npc.d < wide(7)) continue;
-      const ramp = this.world.network.strands.find(({ visit }) => visit && Math.abs(visit.exitS - (npc.exitedExitS as number)) < 5);
+      const ramp = this.world.network.strands.find(({ slot, from }) => slot !== null && Math.abs(from - FORK_AFTER_EXIT - (npc.exitedExitS as number)) < 5);
       if (ramp && ramp !== strand) {
         this.shown.set(id, entry);
         this.toGhost(npc, ramp);
@@ -304,7 +306,7 @@ export class TrafficView {
       let type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
       const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
       this.laneTail[lane] = s;
-      if (type === 'bus' && strand.route.map) type = busAt(s, Math.random);
+      if (type === 'bus' && strand.route.map && !strand.route.map.motorway) type = busAt(s, Math.random);
       oncoming.push({
         strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
         paint: new Color(type === 'taxi' ? 0xf5b400 : lineOf(type)?.paint ?? PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
@@ -317,8 +319,8 @@ export class TrafficView {
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
-      const gone = car.s < playerS + BEHIND || car.d < -75 || !world.network.strands.includes(car.strand);
+      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
+      const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_RAMP + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);
         continue;
@@ -329,7 +331,9 @@ export class TrafficView {
   }
 
   /** Where the other direction leaves a town, by the first street that crosses ours: beyond it there is only the ramp. */
-  private lastCorner({ visit }: Strand) {
+  private lastCorner({ route, slot }: Strand) {
+    if (slot === null || route.map) return -Infinity;
+    const visit = route.visits[route.visits.length - 1];
     if (!visit) return -Infinity;
     return Math.ceil((visit.rampInEndS + 14) / CHUNK_LENGTH - 0.5) * CHUNK_LENGTH + CHUNK_LENGTH / 2;
   }

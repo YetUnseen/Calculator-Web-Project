@@ -100,6 +100,11 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
   }
 
+  link() {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message('Kurtköy link, on to the O-7 motorway', 3);
+  }
+
   roadEnd() {
     this.parts.onRoadEnd();
   }

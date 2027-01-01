@@ -1,4 +1,5 @@
-import { islandHalf, PLATFORM, PLATFORM_DEPTH, stopNear } from '../sim/busStops';
+import { islandHalf, PLATFORM, PLATFORM_DEPTH } from '../sim/busStops';
+import { LINK_RAMP } from '../sim/d100';
 import { narrow, wide } from '../core/lanes';
 import { smoothstep } from '../core/math';
 import { RoadFeatures } from '../sim/roadFeatures';
@@ -63,7 +64,8 @@ export class Strand {
     readonly parent: Strand | null,
     /** Where it starts to be a road of its own. */
     readonly from: number,
-    readonly visit: Visit | null,
+    /** Number of the exit that leads here, for a road that splits off. */
+    readonly slot: number | null,
     /** Nothing of it is shown beyond this distance. */
     public to: number
   ) {
@@ -98,12 +100,11 @@ export class Strand {
     out.bridge = !!route.map?.bridgeAt(s);
     out.openRight = (!out.bridge && !out.tunnel && route.map?.opening(s, 1)) || 0;
     out.openLeft = (!out.bridge && !out.tunnel && route.map?.opening(s, -1)) || 0;
-    const stop = route.map && stopNear(s), ds = stop ? s - stop.s : 0;
+    const stop = route.stopNear(s), ds = stop ? s - stop.s : 0;
     out.platform = stop && Math.abs(ds) <= PLATFORM ? PLATFORM_DEPTH : 0;
     out.island = stop ? Math.max(0, islandHalf(ds)) : 0;
     if (stop && Math.abs(ds) < PLATFORM + 8) out.openRight = 0;
-    const { visit } = this;
-    const city = zone.city ? route.visits[route.visits.length - 1] : null;
+    const city = zone.city && !route.map ? route.visits[route.visits.length - 1] : null;
     if (city && zone.zone !== 'ramp_in') {
       out.urban = smoothstep(city.rampInEndS - 30, city.rampInEndS + 10, s) * (1 - smoothstep(city.cityEndS, city.cityEndS + 60, s));
     }
@@ -113,7 +114,7 @@ export class Strand {
     out.railRight = out.urban < 0.5;
 
     // Where a ramp still runs beside the highway, the highway's own surface takes over
-    if (this.parent && visit && s < this.from + 170 && zone.zone === 'ramp_in') {
+    if (this.parent && s < this.from + (route.map ? LINK_RAMP : 170) && zone.zone === 'ramp_in') {
       const edge = this.clearOf(this.parent, s);
       if (edge > out.left - 1.6) {
         out.left = Math.max(out.left, edge);
@@ -141,7 +142,7 @@ export class Strand {
 
   private isBesideRamp(s: number) {
     const exit = this.route.findNextExit(s - 160);
-    return s > exit.exitS + 36 && s < exit.exitS + 148;
+    return s > exit.exitS + 36 && s < exit.exitS + (this.route.map ? 190 : 148);
   }
 }
 
@@ -167,12 +168,10 @@ export class RoadNetwork {
   update(playerS: number) {
     const { route, ramps } = this;
     const { activeVisit } = route;
+    if (route.map !== this.current.route.map) this.follow(ramps.get(0) ?? this.addRamp(this.current.route.findNextExit(0)), 0);
     if (activeVisit && activeVisit !== this.seenVisit) {
       this.seenVisit = activeVisit;
-      const taken = ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city });
-      ramps.delete(activeVisit.slot);
-      this.current.to = Math.min(this.current.to, taken.from + LEFTOVER_LENGTH);
-      this.current = taken;
+      this.follow(ramps.get(activeVisit.slot) ?? this.addRamp({ slot: activeVisit.slot, exitS: activeVisit.exitS, city: activeVisit.city }), activeVisit.slot);
     }
     this.current.to = Math.max(this.current.to, playerS + this.viewDistance);
 
@@ -188,14 +187,22 @@ export class RoadNetwork {
       if (strand === this.current) return true;
       if (strand === this.current.parent) return playerS < this.current.from + LEFTOVER_LENGTH;
       const keep = playerS < strand.from + 700;
-      if (!keep && strand.visit) ramps.delete(strand.visit.slot);
+      if (!keep && strand.slot !== null) ramps.delete(strand.slot);
       return keep;
     });
   }
 
+  /** The car is on one of the ramps now. */
+  private follow(ramp: Strand, slot: number) {
+    this.ramps.delete(slot);
+    this.current.to = Math.min(this.current.to, ramp.from + LEFTOVER_LENGTH);
+    this.current = ramp;
+  }
+
   private addRamp(exit: ExitSlot) {
-    const visit = planVisit(exit);
-    const strand = new Strand(this.current.route.fork(visit), this.current, visit.forkS, visit, visit.forkS + RAMP_PREVIEW);
+    const { route } = this.current;
+    const branch = route.map?.branch, visit = branch ? null : planVisit(exit), from = branch?.s ?? visit!.forkS;
+    const strand = new Strand(route.fork(visit, branch?.map), this.current, from, exit.slot, from + RAMP_PREVIEW);
     this.ramps.set(exit.slot, strand);
     this.strands.push(strand);
     return strand;

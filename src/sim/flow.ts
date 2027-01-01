@@ -39,6 +39,12 @@ const D100_LOAD: readonly (readonly [s: number, load: number])[] = [
   [54000, 1.2], [61000, 1.3], [68500, 1.25], [76000, 0.95], [84000, 0.7], [95000, 0.55], [116000, 0.5]
 ];
 
+/** The same for the way to the motorway and on it. */
+const NMA_LOAD: typeof D100_LOAD = [
+  [6000, 0.8], [11000, 0.85], [17000, 0.9], [23000, 0.7], [36000, 0.6], [50000, 0.45], [72000, 0.45], [86000, 0.6], [100000, 0.45],
+  [117000, 0.55], [130000, 0.4], [146000, 0.45]
+];
+
 /** Waves of traffic along the road, between about 0.7 and 1.3. */
 function wave(s: number, seed: number) {
   return 1 + 0.18 * Math.sin(s / 610 + seed * 6.28) + 0.14 * Math.sin(s / 1730 + seed * 17.1);
@@ -85,10 +91,10 @@ export function flowOf(busy: number, out: Flow): Flow {
 export function flowAt(s: number, level: number, seed: number, map: D100Map | null, out: Flow, now = 39): Flow {
   let place = 1;
   if (map) {
-    const next = D100_LOAD.findIndex(([at]) => at > s);
-    if (next <= 0) place = D100_LOAD[next < 0 ? D100_LOAD.length - 1 : 0][1];
+    const loads = map.motorway ? NMA_LOAD : D100_LOAD, next = loads.findIndex(([at]) => at > s);
+    if (next <= 0) place = loads[next < 0 ? loads.length - 1 : 0][1];
     else {
-      const [a, from] = D100_LOAD[next - 1], [b, to] = D100_LOAD[next];
+      const [a, from] = loads[next - 1], [b, to] = loads[next];
       place = lerp(from, to, (s - a) / (b - a));
     }
   }

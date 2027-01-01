@@ -55,6 +55,8 @@ export interface DriveEvents {
   cityComplete: { city: City; bonus: number };
   /** A place on the real road. */
   placeReached: { name: string; bonus: number };
+  /** The player took the exit to the other real road. */
+  link: void;
   /** The end of the real road. */
   roadEnd: void;
   radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
@@ -479,11 +481,13 @@ export class Drive {
         this._atEnd = true;
         this._emit('roadEnd');
       }
-      return;
     }
     this.route.checkExitCommit(player.s, player.d);
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
-      if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
+      if (type === 'link') {
+        this._nextPlace = this.route.map!.nextPlace(player.s);
+        this._emit('link');
+      } else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
       else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete() });
     }
   }

@@ -151,12 +151,13 @@ export class Grounds {
     for (let i = 0; i <= steps; i++) {
       const s = from + ((to - from) * i) / steps, row = strand.row(s);
       const d = way > 0 ? row.right : OPPOSING_OUTER;
-      const shut = (way > 0 ? row.openRight || row.platform : row.openLeft) > 0 || row.bridge || !!row.tunnel
+      const other = map.besideOther(s);
+      const shut = (way < 0 && !row.opposing) || (way > 0 ? row.openRight || row.platform : row.openLeft) > 0 || row.bridge || !!row.tunnel
         || map.meta.over.some(([at, , wide]) => Math.abs(at - s) < wide / 2 + 9) || map.places.some((place) => Math.abs(place.s - 30 - s) < 13 || Math.abs(place.s + 260 - s) < 13 || Math.abs(place.s - 1000 - s) < 8);
       let free = 0;
       for (let out = 2.2; out < 44 && !shut; out += 1.5) {
         const p = strand.point(s, d + way * out, 0, { x: 0, y: 0, z: 0 });
-        if (plan.at(p.x, p.z)) break;
+        if (plan.at(p.x, p.z) || (other && map.inOther(p.x, p.z, 1.5))) break;
         free = out;
       }
       edges.push({ s, d, free, way });

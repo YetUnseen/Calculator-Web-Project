@@ -226,7 +226,7 @@ kbd {
 .map[hidden] { display: none; }
 .map canvas { display: block; width: 100%; aspect-ratio: 1.42; }
 .map-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 9px 3px; background: #15181a; font: 600 14px/1.25 var(--road); }
-.map-line strong { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.map-line strong { margin-top: -5px; padding-top: 5px; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .map-line span { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .map-line.exit { background: var(--amber); color: #15130c; }
 .map-line.exit span { color: inherit; }

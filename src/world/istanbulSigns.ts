@@ -7,14 +7,18 @@ const COLUMNS = 8;
 const CELL_W = 320;
 const CELL_H = 160;
 const BLUE = '#0b4a9e';
+/** Motorways have green signs. */
+const GREEN = '#00693e';
+/** Where the way to the motorway becomes that. */
+const MOTORWAY_FROM = 21500;
 
-/** The road signs of the real D-100: blue boards with the places ahead. */
+/** The road signs of a real road: boards with the places ahead, blue on the D-100 and green on the motorway. */
 export class IstanbulSigns {
   readonly material;
   private readonly rows: number;
 
   constructor(private readonly map: D100Map) {
-    this.rows = Math.ceil((map.places.length * 3 + BUS_STOPS.length) / COLUMNS);
+    this.rows = Math.ceil((map.places.length * 3 + (map.motorway ? 0 : BUS_STOPS.length + 3)) / COLUMNS);
     this.material = signSurface(this.paint());
   }
 
@@ -43,8 +47,13 @@ export class IstanbulSigns {
     return this.cell(this.map.places.length * 3 + index);
   }
 
+  /** The exit to the motorway: 0 a kilometre ahead of it, 2 right before it, 1 what the motorway leads to. */
+  link(index: 0 | 1 | 2) {
+    return this.cell(this.map.places.length * 3 + BUS_STOPS.length + index);
+  }
+
   private paint() {
-    const { places } = this.map;
+    const { places, motorway } = this.map;
     const sheet = document.createElement('canvas');
     sheet.width = COLUMNS * CELL_W;
     sheet.height = this.rows * CELL_H;
@@ -82,13 +91,14 @@ export class IstanbulSigns {
       g.restore();
     };
     places.forEach(({ name, s }, i) => {
-      board(i * 3, BLUE, '#ffffff', () => {
+      const fast = motorway && s > MOTORWAY_FROM, back = fast ? GREEN : BLUE, number = fast ? 'O - 7' : motorway ? '34-28' : 'D 100';
+      board(i * 3, back, '#ffffff', () => {
         g.textAlign = 'left';
         text(name, 24, 62, 52, 210);
         text('1000 m', 24, 118, 36, 150, 600);
         arrow(266, 84, 0.75, 74);
       });
-      board(i * 3 + 1, BLUE, '#ffffff', () => {
+      board(i * 3 + 1, back, '#ffffff', () => {
         const ahead = places.slice(i + 1, i + 3);
         const last = places[places.length - 1];
         if (!ahead.includes(last)) ahead.push(last);
@@ -103,13 +113,34 @@ export class IstanbulSigns {
       board(i * 3 + 2, '#f4f5f1', '#15181b', () => {
         g.textAlign = 'center';
         text(name.toLocaleUpperCase('tr'), CELL_W / 2, 66, 50, CELL_W - 44, 800);
-        g.fillStyle = BLUE;
+        g.fillStyle = back;
         g.fillRect(CELL_W / 2 - 62, 100, 124, 40);
         g.fillStyle = '#ffffff';
-        text('D 100', CELL_W / 2, 120, 32, 110, 800);
+        text(number, CELL_W / 2, 120, 32, 110, 800);
       });
     });
-    BUS_STOPS.forEach(({ name, lines }, i) => {
+    if (!motorway) {
+      const first = places.length * 3 + BUS_STOPS.length;
+      for (const [index, way] of [[0, '1000 m'], [2, '']] as const) {
+        board(first + index, BLUE, '#ffffff', () => {
+          g.textAlign = 'left';
+          text('Kurtköy', 24, way ? 42 : 54, 46, 210);
+          text('Sabiha Gökçen', 24, way ? 86 : 108, 32, 200, 600);
+          text(way, 24, 128, 30, 150, 600);
+          arrow(266, 84, 0.75, 74);
+        });
+      }
+      board(first + 1, GREEN, '#ffffff', () => {
+        g.textAlign = 'left';
+        g.fillRect(22, 20, 92, 42);
+        g.fillStyle = GREEN;
+        text('O - 7', 31, 42, 32, 76, 800);
+        g.fillStyle = '#ffffff';
+        text('Kuzey Marmara', 24, 88, 34, 272);
+        text('İzmit  Akyazı', 24, 128, 30, 272, 600);
+      });
+    }
+    if (!motorway) BUS_STOPS.forEach(({ name, lines }, i) => {
       board(places.length * 3 + i, '#f4f5f1', '#15181b', () => {
         g.fillStyle = BLUE;
         g.fillRect(0, 0, CELL_W, 92);

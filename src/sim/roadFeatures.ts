@@ -1,4 +1,3 @@
-import { stopNear } from './busStops';
 import { wide } from '../core/lanes';
 import { hash01 } from '../core/math';
 import type { CityRouteController } from './route';
@@ -61,7 +60,7 @@ export class RoadFeatures {
       this.route.isInsideAnyVisit(s, 140, 140) ||
       this.route.getHighwayTunnelAt(s) ||
       this.route.map?.bridgeAt(s) ||
-      (this.route.map && stopNear(s, 90))
+      this.route.stopNear(s, 90)
     );
   }
 

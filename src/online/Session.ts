@@ -206,7 +206,7 @@ export class Session {
     const { now } = this.line;
     const { others } = traffic;
     others.length = 0;
-    const visit = route.activeVisit?.slot ?? -1;
+    const visit = route.detour;
     for (const other of this.others.values()) {
       const { npc, track } = other;
       npc.prevS = npc.s;
@@ -285,7 +285,7 @@ export class Session {
       k: 's',
       s: [
         round(this.line.now, 1000), round(player.s), round(player.d), round(player.speed * Math.cos(player.yawRel)), round(player.chassis.acrossSpeed(player)),
-        round(player.yawRel, 1000), round(player.view.frontWheelAngle ?? 0), flags, drive.route.activeVisit?.slot ?? -1
+        round(player.yawRel, 1000), round(player.view.frontWheelAngle ?? 0), flags, drive.route.detour
       ]
     });
   }

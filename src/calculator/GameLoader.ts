@@ -10,6 +10,7 @@ export type CreateGame = (onLock: () => void) => LoadableGame;
 
 const SCRIPT_URL = new URL('game.js', (document.currentScript as HTMLScriptElement).src).href;
 const MAP_URL = new URL('d100.js', SCRIPT_URL).href;
+const MOTORWAY_URL = new URL('nma.js', SCRIPT_URL).href;
 const CARS_URL = new URL('cars.js', SCRIPT_URL).href;
 const SCRIPT_SHARE = 0.15;
 /** Milliseconds of work between two moments for the page: to move the bar, or to answer the calculator. */
@@ -108,7 +109,7 @@ export class GameLoader {
   }
 
   async _load() {
-    if (!this._createGame) [this._createGame] = await Promise.all([this._loadScript(), this._loadExtra(MAP_URL), this._loadExtra(CARS_URL)]);
+    if (!this._createGame) [this._createGame] = await Promise.all([this._loadScript(), this._loadExtra(MAP_URL), this._loadExtra(MOTORWAY_URL), this._loadExtra(CARS_URL)]);
     this._built = 0;
     const game = this._game = this._createGame(this.onLock);
     let since = performance.now();

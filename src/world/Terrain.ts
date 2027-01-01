@@ -123,6 +123,9 @@ interface Job {
   minY: number;
   maxY: number;
   geometry: BufferGeometry | null;
+  /** Corners below the road in a tunnel, and above its roof. What joins the two would stand in its way. */
+  below: Set<number>;
+  above: Set<number>;
 }
 
 function sharedIndex() {
@@ -301,7 +304,17 @@ export class Terrain {
   private begin(node: Node): Job {
     // It may be asked for again while it is being made
     node.stale = false;
-    return { node, samples: this.land.near(node.x, node.z, node.size * 0.71), row: 0, minY: Infinity, maxY: -Infinity, geometry: null };
+    return { node, samples: this.land.near(node.x, node.z, node.size * 0.71), row: 0, minY: Infinity, maxY: -Infinity, geometry: null, below: new Set(), above: new Set() };
+  }
+
+  /** The corners of a patch's triangles, but for those across the mouth of a tunnel. */
+  private open({ below, above }: Job) {
+    const all = this.index.array, kept: number[] = [];
+    for (let i = 0; i < all.length; i += 3) {
+      const corners = [all[i], all[i + 1], all[i + 2]];
+      if (!corners.some((v) => below.has(v)) || !corners.some((v) => above.has(v))) kept.push(...corners);
+    }
+    return new BufferAttribute(new Uint16Array(kept), 1);
   }
 
   /** Works on a patch until it is done, or the time is up. Gives whether it is done. */
@@ -341,6 +354,7 @@ export class Terrain {
         heights[j * wide + i] = ground.height;
         if (i === 0 || j === 0 || i === wide - 1 || j === wide - 1) continue;
         const v = (j - 1) * SIDE + i - 1;
+        if (ground.bore) (ground.bore === 1 ? job.below : job.above).add(v);
         const y = ground.height;
         minY = Math.min(minY, y);
         maxY = Math.max(maxY, y);
@@ -388,6 +402,7 @@ export class Terrain {
         for (let c = 0; c < 4; c++) grounds[to * 4 + c] = grounds[from * 4 + c];
       }
     }
+    geometry.setIndex(job.below.size && job.above.size ? this.open(job) : this.index);
     for (const name of ['position', 'normal', 'color', 'aGround']) geometry.getAttribute(name).needsUpdate = true;
     node.minY = minY;
     node.maxY = maxY;

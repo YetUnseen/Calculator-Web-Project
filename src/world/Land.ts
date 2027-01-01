@@ -26,6 +26,8 @@ export interface Ground {
   /** Signed distance right of the nearest road. */
   d: number;
   s: number;
+  /** In a tunnel: the land is kept below the road (1), or lies over it (2). */
+  bore?: 0 | 1 | 2;
 }
 
 interface Sample {
@@ -48,6 +50,8 @@ interface Sample {
   bridge: boolean;
   /** Under a bridge: 0 at its ends to 1 where the land is left alone. */
   free: number;
+  /** Metres to the nearer mouth of the tunnel. */
+  deep: number;
 }
 
 /** How far into a biome a distance is: which two biomes meet there and how they mix. */
@@ -111,17 +115,21 @@ export class Land {
     strand.row(s, row);
     let hill = 0;
     let bored = false;
+    let deep = 0;
     for (const tunnel of strand.route.getNearbyHighwayTunnel(s, 120, 120)) {
       if (tunnel.urban) continue;
       hill = Math.max(hill, smoothstep(tunnel.startS - 70, tunnel.startS + 6, s) * (1 - smoothstep(tunnel.endS - 6, tunnel.endS + 70, s)));
-      if (s >= tunnel.startS && s <= tunnel.endS) bored = true;
+      if (s >= tunnel.startS && s <= tunnel.endS) {
+        bored = true;
+        deep = Math.min(s - tunnel.startS, tunnel.endS - s);
+      }
     }
     const span = row.bridge && strand.route.map?.bridgeAt(s);
     const free = span ? clamp(Math.min(s - span[0], span[1] - s) / 34, 0, 1) : 0;
     return {
       strand, s, x: frame.x, y: frame.y, z: frame.z, cos: Math.cos(frame.heading), sin: Math.sin(frame.heading),
       bank: Math.tan(frame.bank), slope: frame.slope,
-      left: wide(row.opposing ? -26 : row.left), right: wide(row.right), hill, bored, urban: row.urban, cut: 0, bridge: row.bridge, free
+      left: wide(row.opposing ? -26 : row.left), right: wide(row.right), hill, bored, urban: row.urban, cut: 0, bridge: row.bridge, free, deep
     };
   }
 
@@ -146,6 +154,7 @@ export class Land {
 
   /** The ground at a point. `margin` widens the flat strip, for coarse patches whose corners lie far apart. */
   ground(x: number, z: number, samples: Sample[], margin: number, out: Ground): Ground {
+    out.bore = 0;
     // The nearest stretch of each road, and the nearest of all
     let best: Sample | null = null;
     let bestDist = Infinity;
@@ -181,6 +190,7 @@ export class Land {
     let hill = 0;
     let bored = false;
     let free = 0;
+    let deep = 0;
     const reach = 130 * 130;
     if (bestDist < 300 * 300) {
       let last: Strand | null = null;
@@ -207,7 +217,10 @@ export class Land {
         weights += w;
         if (gap < 8 + margin) ceiling = Math.min(ceiling, roadY - 0.55 - (gap < 1 + margin ? 0.6 + margin * 0.06 : 0) + (p.urban > 0.5 ? 0.5 : 0));
         if (p.hill > 0) hill = Math.max(hill, p.hill);
-        if (p.bored) bored = true;
+        if (p.bored) {
+          bored = true;
+          deep = p.deep;
+        }
       };
       for (let i = 0; i < samples.length; i++) {
         const p = samples[i];
@@ -237,7 +250,20 @@ export class Land {
       const wide = Math.min(1, Math.abs(real - base) / 14) * 70;
       // Earth slopes down from the ends of a bridge to the land it crosses
       let height = lerp(base - 1.1, real, Math.max(free, smoothstep(4, 34 + wide, off)));
-      if (ceiling < Infinity && height > ceiling) height = ceiling;
+      if (hill > 0) {
+        // A mountain stands over a tunnel. At its mouth the land is level with the wall there, and rises from that to what it really is
+        const mouth = 8 + margin * 2.1, cover = base + 12.5, side = smoothstep(130, 40, off);
+        const over = Math.max(cover, Math.min(real, cover + Math.max(0, deep - mouth * 1.4) * 0.9 + off * 0.8));
+        height = Math.max(height, lerp(base, bored ? over : Math.min(cover, base + Math.max(0, off - 2.5) * 1.15), hill * side));
+      }
+      if (ceiling < Infinity && height > ceiling && !(bored && off > 3 + margin)) {
+        if (!bored) height = ceiling;
+        else if (deep > 8 + margin * 2.1) out.bore = 2;
+        else {
+          height = ceiling;
+          out.bore = 1;
+        }
+      }
       out.height = height + fbm(x * 0.03, z * 0.03, 3, 3) * 0.9 * smoothstep(12, 60, off) * (1 - out.urban) * (real > SEA_LEVEL + 2 ? 1 : 0);
       return out;
     }

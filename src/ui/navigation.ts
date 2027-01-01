@@ -23,7 +23,12 @@ export function roughDistance(meters: number) {
   return `${m >= 200 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10} m`;
 }
 
-/** What the route display says on the real D-100. */
+/** Where the way to the motorway becomes that. */
+const MOTORWAY_FROM = 21500;
+/** How far ahead the exit to it is announced. */
+const ANNOUNCED = 1600;
+
+/** What the route display says on a real road. */
 export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature: number, jammed: boolean, out: NavInfo) {
   const next = map.places[map.nextPlace(s)];
   const here = map.places[map.nextPlace(s) - 1];
@@ -31,12 +36,18 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   out.cityMult = 1;
   out.exit = '';
   out.state = 'real';
-  const [from, to] = map.meta.bosphorus;
-  out.road = zone.inTunnel ? 'D-100 underpass' : s > from && s < to ? '15 July Martyrs Bridge' : `D-100 ${here?.name ?? ''}`.trim();
+  const [from, to] = map.meta.bosphorus ?? [0, 0];
+  const number = !map.motorway ? 'D-100' : s < MOTORWAY_FROM ? 'Kurtköy link' : 'O-7';
+  out.road = zone.inTunnel ? `${number} ${map.motorway ? 'tunnel' : 'underpass'}` : s > from && s < to ? '15 July Martyrs Bridge' : `${number} ${here?.name ?? ''}`.trim();
   const left = next.s - s;
   out.next = left > 0 ? next.name : 'End of the road';
   out.distance = roughDistance(left > 0 ? left : map.endS - s);
   out.caution = Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
+  const exit = map.branch ? map.branch.s - 40 - s : -1;
+  if (exit > 0 && exit < ANNOUNCED) {
+    out.next = 'Kurtköy, O-7';
+    out.distance = exit < 280 ? 'keep right' : `exit ${roughDistance(exit)}`;
+  }
 }
 
 /** What the route display says at this point of the road. */

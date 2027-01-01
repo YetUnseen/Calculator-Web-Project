@@ -4,6 +4,7 @@ import type { Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
+import type { D100Map } from '../sim/d100';
 import type { CityRouteController } from '../sim/route';
 import { LOOKS, type Look } from './looks';
 import { CityBlock, type CityMaterials } from './City';
@@ -47,7 +48,7 @@ export class World {
   /** What is still to be put beside new parts of the road, one thing a frame. */
   private readonly waiting: { key: string; make: () => void }[] = [];
   private skyline: IstanbulSkyline | null = null;
-  private boards: IstanbulSigns | null = null;
+  private readonly boards = new Map<D100Map, IstanbulSigns>();
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
   /** How busy the road is. */
@@ -118,20 +119,36 @@ export class World {
     this.network.reset();
     this.origin.set(0, 0, 0);
     this.group.position.set(0, 0, 0);
-    if (!this.route.map) {
-      this.skyline?.dispose();
+    if (this.skyline && this.skyline.map !== this.route.map) {
+      for (const skyline of [this.skyline, ...this.leftSkylines.splice(0)]) skyline.dispose();
       this.skyline = null;
     }
   }
+
+  /** The player took the exit to another real road: its towers join those that are there already. */
+  private changeMap() {
+    const { map } = this.route;
+    this.land.map = map;
+    if (map && this.skyline) {
+      const skyline = new IstanbulSkyline(map, this.network.current, this.materials);
+      this.group.add(skyline.group);
+      this.leftSkylines.push(this.skyline);
+      this.skyline = skyline;
+    }
+  }
+
+  private readonly leftSkylines: IstanbulSkyline[] = [];
 
   /** Makes everything near the start at once. Yields between parts, so the page stays alive. */
   * prepare(playerS: number) {
     const { map } = this.route;
     this.land.map = map;
     if (map && !this.skyline) {
-      this.boards ??= new IstanbulSigns(map);
       this.skyline = new IstanbulSkyline(map, this.network.current, this.materials);
       this.group.add(this.skyline.group);
+      yield;
+      // Painted now, so that the picture does not stutter at the exit
+      for (const each of [map, map.branch?.map]) if (each) this.signsOf(each);
       yield;
     }
     this.network.update(playerS);
@@ -153,10 +170,16 @@ export class World {
     land.changes = [];
   }
 
+  private signsOf(map: D100Map) {
+    let signs = this.boards.get(map);
+    if (!signs) this.boards.set(map, signs = new IstanbulSigns(map));
+    return signs;
+  }
+
   private build(key: string, strand: Strand, from: number, to: number) {
     const { map } = strand.route;
     if (map) {
-      const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
+      const real = new IstanbulBlock(strand, map, this.land, this.signsOf(map), from, to, this.materials);
       this.blocks.set(key, real);
       this.group.add(real.group);
       this.unfinished.push(real);
@@ -241,6 +264,7 @@ export class World {
   update(dt: number, playerS: number, eye: Vector3) {
     const { network, origin, shift } = this;
     network.update(playerS);
+    if (this.land.map !== this.route.map) this.changeMap();
     this.updateLand(playerS);
 
     const at = network.current.path.point(playerS, 0, 0, new Vector3());

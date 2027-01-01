@@ -23,7 +23,7 @@ export interface SettingsActions {
   setTransmission(mode: TransmissionMode): void;
   setDriveMode(mode: DriveMode): void;
   setWeather(index: number): void;
-  /** The places on the D-100 that a drive can start from. */
+  /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
   setTraffic(level: number): void;
   setFreeLane(lane: number): void;

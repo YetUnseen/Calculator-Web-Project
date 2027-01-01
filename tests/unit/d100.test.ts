@@ -40,7 +40,7 @@ test('the D-100 is a smooth line without jumps', () => {
 });
 
 test('the D-100 crosses the sea on its bridge, and the land beside it is dry', () => {
-  const [from, to] = map.meta.bosphorus;
+  const [from, to] = map.meta.bosphorus!;
   const middle = (from + to) / 2;
   map.position(middle, spot);
   assert.ok(map.ground(spot.x, spot.z) < SEA_Y, 'water below');

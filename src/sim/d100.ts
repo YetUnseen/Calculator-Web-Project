@@ -25,7 +25,8 @@ interface Meta {
   tunnels: Span[];
   speeds: [number, number][];
   over: Overpass[];
-  bosphorus: Span;
+  /** Where the D-100 crosses the sea. The motorway does not. */
+  bosphorus: Span | null;
   places: [string, number][];
 }
 
@@ -89,6 +90,19 @@ export interface Place {
   s: number;
 }
 
+/** A real road that leaves another one. */
+export interface Branch {
+  map: D100Map;
+  /** Where the two part. Up to here both are the same line. */
+  s: number;
+}
+
+/** How long the ramp between the two is: this far there is no road for the other direction beside it. */
+export const LINK_RAMP = 300;
+/** How far along the D-100 the branch is close to it, and what it takes up to both sides of its middle there. */
+const BESIDE_BRANCH = 2600;
+const BRANCH_LEFT = -30.5, BRANCH_RIGHT = 14.5;
+
 /** Length of the stretches that buildings are sorted by. */
 export const BLOCK_LENGTH = 144;
 /** Metres of the real sea level in the game's world. */
@@ -98,8 +112,9 @@ const TOWER_HEIGHT = 62;
 const heading = { x: 0, z: 0, y: 0, dx: 0, dz: 0, dy: 0, ddx: 0, ddz: 0 };
 
 /**
- * The real D-100 through Istanbul, from Tuzla to Silivri: its line, height and bridges, the land and sea
- * around it, and the buildings beside it. Made from open map data by `tools/d100`.
+ * A real road: its line, height, bridges and tunnels, the land and sea around it, and the buildings beside it. Made from open map
+ * data by `tools/d100`. One is the D-100 through Istanbul, from Tuzla to Silivri. The other leaves it after Güzelyalı, goes by way of
+ * Kurtköy onto the Kuzey Marmara motorway (O-7) and ends with that at Akyazı; it counts its metres on from where it left.
  */
 export class D100Map {
   readonly meta: Meta;
@@ -107,6 +122,12 @@ export class D100Map {
   /** Where a drive may start and must end. */
   readonly startS: number;
   readonly endS: number;
+  /** Whether this is the one to the motorway. */
+  readonly motorway: boolean;
+  /** Where it left the D-100; nowhere, for the D-100 itself. */
+  readonly forkS: number;
+  /** The road that leaves this one, if that was loaded. */
+  branch: Branch | null = null;
   private readonly xs: Float64Array;
   private readonly zs: Float64Array;
   private readonly ys: Float64Array;
@@ -191,8 +212,69 @@ export class D100Map {
     meta.over = kept.sort((a, b) => a[0] - b[0]);
 
     this.places = meta.places.map(([name, s]) => ({ name, s }));
-    this.startS = 0;
+    this.motorway = !meta.bosphorus;
+    this.forkS = this.motorway ? meta.s0 + 1000 : NaN;
+    this.startS = this.motorway ? this.forkS + 800 : 0;
     this.endS = meta.s0 + (n - 1) * meta.knot - 3200;
+  }
+
+  /** Lets another road leave this one. What stands where that will run has to go. */
+  join(map: D100Map) {
+    const { forkS: s } = map;
+    this.branch = { map, s };
+    // For a while there is only a ramp, and right beside it the D-100
+    this.inOther = map.corridor(s + 20, s + BESIDE_BRANCH, s + LINK_RAMP);
+    map.inOther = this.corridor(s, s + BESIDE_BRANCH, 0);
+    this.blocks.clear();
+    this.streetBlocks.clear();
+    if (this.streets) this.streets.mouths = this.streets.mouths.filter((mouth) => mouth.side < 0 || mouth.s < s - 380 || mouth.s > s + 200);
+  }
+
+  /** What a stretch of this road takes up; up to `rampTo` without its other direction. */
+  private corridor(from: number, to: number, rampTo: number) {
+    const line: { x: number; z: number; cos: number; sin: number; left: number }[] = [];
+    for (let s = from; s < to; s += 12) {
+      const { x, z } = this.curve(s), h = this.heading(s);
+      line.push({ x, z, cos: Math.cos(h), sin: Math.sin(h), left: s < rampTo ? -11 : BRANCH_LEFT });
+    }
+    return (x: number, z: number, size: number) => line.some((p) => {
+      const dx = x - p.x, dz = z - p.z;
+      if (Math.abs(dx * p.sin - dz * p.cos) > 7 + size) return false;
+      const d = dx * p.cos + dz * p.sin;
+      return d < BRANCH_RIGHT + size && d > p.left - size;
+    });
+  }
+
+  /** Whether the real road that this one parts from, or that leaves this one, runs here or closer than `size`. */
+  inOther: (x: number, z: number, size: number) => boolean = () => false;
+
+  /** Whether a stretch may lie beside the other real road. */
+  besideOther(s: number) {
+    return Math.abs(s - (this.branch?.s ?? this.forkS)) < BESIDE_BRANCH;
+  }
+
+  /** Cuts out of some streets what lies in the road that leaves this one. */
+  private clearOfBranch(list: Street[]): Street[] {
+    const out: Street[] = [];
+    for (const street of list) {
+      const { points, width } = street;
+      let run: number[] = [];
+      const end = () => {
+        if (run.length > 4) out.push({ ...street, points: Float64Array.from(run) });
+        run = [];
+      };
+      for (let i = 0; i < points.length; i += 2) {
+        const ax = i ? points[i - 2] : points[0], az = i ? points[i - 1] : points[1], dx = points[i] - ax, dz = points[i + 1] - az;
+        const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 9));
+        for (let p = i ? 1 : parts; p <= parts; p++) {
+          const x = ax + (dx * p) / parts, z = az + (dz * p) / parts;
+          if (this.inOther(x, z, width / 2)) end();
+          else run.push(x, z);
+        }
+      }
+      end();
+    }
+    return out;
   }
 
   /** Position and its changes, on a smooth curve through the surveyed points. */
@@ -263,7 +345,7 @@ export class D100Map {
   /** Where a drive begins that starts from a place: just before its first signs. */
   startFrom(place: number) {
     const chosen = this.places[place];
-    return chosen && place > 0 ? chosen.s - 1200 : this.startS;
+    return chosen && (place > 0 || this.motorway) ? chosen.s - 1200 : this.startS;
   }
 
   /** Index of the first place at or beyond `s`. */
@@ -317,7 +399,9 @@ export class D100Map {
     let list = this.blocks.get(k);
     if (!list) {
       if (this.blocks.size > 90) this.blocks.clear();
-      this.blocks.set(k, list = this.read(k).filter(({ h }) => h < TOWER_HEIGHT));
+      list = this.read(k).filter(({ h }) => h < TOWER_HEIGHT);
+      if (this.branch && this.besideOther(k * BLOCK_LENGTH)) list = list.filter(({ x, z, w, d }) => !this.inOther(x, z, Math.max(w, d) * 0.5));
+      this.blocks.set(k, list);
     }
     return list;
   }
@@ -360,6 +444,7 @@ export class D100Map {
       }
       list.push({ width: streets.width[n] / 4, main: (streets.kind[n] & 3) > 0, bridge: (streets.kind[n] & 4) > 0, points });
     }
+    if (this.branch && this.besideOther(k * BLOCK_LENGTH)) this.streetBlocks.set(k, list = this.clearOfBranch(list));
     return list;
   }
 
@@ -468,16 +553,22 @@ function unpackStreets(packed: Uint8Array): Streets {
   return { firsts, width, kind, steps: starts, x, z, dx, dz, mouths };
 }
 
-/** Unpacks the map from the script it travels in, if there is one. */
+/** Unpacks the real roads from the scripts they travel in, if there are any: the D-100, with the other one joined to it. */
 export function readD100(): D100Map | null {
-  const scope = globalThis as { HIGHWAY_D100?: [string, string] };
-  if (!scope.HIGHWAY_D100) return null;
-  const [map, streets] = scope.HIGHWAY_D100.map((text) => {
-    const raw = atob(text);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    return bytes;
-  });
-  delete scope.HIGHWAY_D100;
-  return new D100Map(map, streets);
+  const scope = globalThis as { HIGHWAY_D100?: [string, string]; HIGHWAY_NMA?: [string, string] };
+  const read = (name: 'HIGHWAY_D100' | 'HIGHWAY_NMA') => {
+    const packed = scope[name];
+    delete scope[name];
+    if (!packed) return null;
+    const [map, streets] = packed.map((text) => {
+      const raw = atob(text);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      return bytes;
+    });
+    return new D100Map(map, streets);
+  };
+  const d100 = read('HIGHWAY_D100'), nma = read('HIGHWAY_NMA');
+  if (d100 && nma) d100.join(nma);
+  return d100;
 }

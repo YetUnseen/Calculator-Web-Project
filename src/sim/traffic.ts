@@ -3,7 +3,7 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import type { Weather } from '../data/weather';
 import { ARCHETYPES, type ArchetypeId, EVERYDAY_PALETTE, VAN_PALETTE, BUS_PALETTE } from '../data/archetypes';
 import { BUS_LINES, busAt, isBus, lineOf } from '../data/buses';
-import { BAY, BAY_D, bayWidth, besideIsland, BUS_STOPS, NOSE, nextStop, PLATFORM, STOP_LINE, stopNear } from './busStops';
+import { BAY, BAY_D, bayWidth, besideIsland, BUS_STOPS, NOSE, nextStop, PLATFORM, STOP_LINE } from './busStops';
 import { newFlow, Wave, type Flow } from './flow';
 import type { HighwayPlayer } from './player';
 import type { RoadFeatures } from './roadFeatures';
@@ -299,7 +299,7 @@ export class HighwayTraffic {
     const zoneInfo = this.route.getZoneInfo(s);
     const isCity = zoneInfo.zone === 'city';
     let typeKey = forcedTypeKey || this.pickType(safeLane, isCity, 110);
-    if (typeKey === 'bus' && this.route.map) typeKey = busAt(s, rng);
+    if (typeKey === 'bus' && this.route.map && !this.route.map.motorway) typeKey = busAt(s, rng);
     const spec = ARCHETYPES[typeKey];
     const temper = this.pickTemper(typeKey), traits = TEMPERS[temper];
     const isHeavy = temper === 'heavy';
@@ -374,7 +374,7 @@ export class HighwayTraffic {
       shoulderOpen: true,
       mergeEndS: null,
       clearS: -Infinity,
-      stop: this.route.map ? nextStop(typeKey, s + 30) : null,
+      stop: this.route.map && !this.route.map.motorway ? nextStop(typeKey, s + 30) : null,
       wait: 0,
 
       wantsExit: !isCity && !code3Active && safeLane < SHOULDER && rng() < lerp(0.22, 0.07, this.flow.packed),
@@ -503,7 +503,7 @@ export class HighwayTraffic {
     for (const other of this.others) if (Math.abs(other.s - s) < 12 + this.flow.density * 1e3 && Math.abs(other.d - this.centre(lane)) < 2.6) return null;
     if (lane === SHOULDER) {
       for (const car of this.parked) if (s > car.s - 45 && s < car.s + 9) return null;
-      if (this.route.map && stopNear(s, 130)) return null;
+      if (this.route.stopNear(s, 130)) return null;
     }
     const { zone } = this.route.getZoneInfo(s);
     const npc = this.createNPC(s, lane, v, this.pickType(lane, zone === 'city', room));
@@ -738,7 +738,7 @@ export class HighwayTraffic {
   /** Puts a bus at some of the stops that come into reach, as if it had been there for a while. */
   private fillStops() {
     const from = this.stopsTo, to = this.stopsTo = Math.max(from, this.front + 15);
-    if (!this.route.map || this.led || to === from) return;
+    if (!this.route.map || this.route.map.motorway || this.led || to === from) return;
     for (const stop of BUS_STOPS) {
       if (stop.s < from || stop.s >= to || this.rng() > BUS_WAITS || this.vehicles.length >= MAX_VEHICLES) continue;
       const here = BUS_LINES.filter(({ line }) => stop.lines.includes(line));
@@ -889,7 +889,7 @@ export class HighwayTraffic {
     // In a jam people use all of the room beside an exit, and not just its lane
     const extra = bounds.hasExitLane || bounds.hasMergeLane;
     npc.shoulderD = Math.min(extra ? EXIT_LANE_D + (npc.mergeEndS === null ? this.flow.jam * ((npc.id % 3) * 1.15 - 0.5) : 0) : SHOULDER_D, npc.maxD - 0.16);
-    const stop = route.map && stopNear(s, 160);
+    const stop = route.stopNear(s, 160);
     if (stop) {
       if (npc.laneState !== 'CALLING') besideIsland(npc, stop, s, npc.d, npc.width / 2);
       npc.shoulderD = npc.laneState === 'MERGING' ? Math.min(BAY_D, npc.maxD - 0.1) : lerp(npc.shoulderD, BAY_D, bayWidth(s - stop.s));

@@ -31,6 +31,8 @@ export interface ChunkMaterials {
 
 /** Up to here the real road runs through one town after another and is lit all the way. */
 const CITY_LIGHTS_END = 86000;
+/** The motorway is only lit where it begins, and at its exits. */
+const LINK_LIGHTS_END = 25500;
 
 const CONCRETE = { color: 0x9b978e, rough: 0.9, grain: 1 };
 const STEEL = { color: 0xa9afb4, rough: 0.42, metal: 0.85 };
@@ -43,6 +45,7 @@ export function lampPower(strand: Strand, slot: number): number {
   const { route } = strand;
   if (route.getHighwayTunnelAt(s) || route.getHighwayTunnelAt(s + 14) || route.getHighwayTunnelAt(s - 14)) return 0;
   if (route.getZoneInfo(s).zone !== 'highway') return 1;
+  if (route.map?.motorway) return s < LINK_LIGHTS_END || route.map.places.some((place) => Math.abs(place.s - s) < 1100) ? 1 : 0;
   if (route.map) return s < CITY_LIGHTS_END || hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
   if (route.isNearInterchange(s, 520, 420)) return 1;
   return hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.5 ? 1 : 0;
@@ -536,7 +539,7 @@ class GroundStrip {
         const slope = ((after[1] - before[1]) / (after[0] - before[0])) * side;
         const length = Math.hypot(slope, 1);
         this.normal.push((-slope * right[0]) / length, 1 / length, (-slope * right[1]) / length);
-        const gravel = Math.max(0, 1 - out / (map ? 0.8 : 1.6));
+        const gravel = out < 0 ? 0 : Math.max(0, 1 - out / (map ? 0.8 : 1.6));
         const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome, !!map), out, !!map);
         for (let k = 0; k < 3; k++) this.color.push(colour[k] + ((map ? CITY_GRAVEL : GRAVEL)[k] - colour[k]) * gravel);
         this.ground.push(-0.4 * gravel, 0, map ? -0.25 : 0, 0);

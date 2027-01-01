@@ -8,7 +8,8 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 `steam/` is a separate native edition in C++ and shares no code with this one.
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
-highway with exits into cities. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
+highway with exits into cities. An exit just after Güzelyalı leads from the D-100 by Kurtköy to the Kuzey Marmara motorway
+(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
 a lane that the traffic leaves free.
 
 `Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
@@ -121,6 +122,13 @@ The game's road and its lanes (4.1 m, in `src/core/lanes.ts`) are wider than the
 buildings that reached into a street are cut back. Most buildings have no height in the source data; theirs are estimated from their size and use. Shop
 fronts, colours and rooms are invented.
 
+The way to Akyazı is a second map of the same kind, `data/nma.bin` and `data/nma_streets.bin` (packed into `dist/nma.js`): 141 km
+from the exit, with 10,300 buildings and 850 km of streets. It follows the real roads: the link from Pendik past Sabiha Gökçen airport
+with its tunnel, a short piece of the O-4 at Kurtköy, then the O-7. Tunnels, viaducts and speed limits are where they really are. Both
+maps are the same road up to the exit; who keeps right there changes from one to the other (`CityRouteController.checkExitCommit`).
+There is no way back onto the D-100, and the other exits of the motorway are only signs. Slopes are evened out to at most 5 %,
+and the road has the same lanes all the way, which the link does not really have.
+
 The land walls of the old city (`src/world/landWalls.ts`) follow the strip that the real houses and streets leave free between the
 Golden Horn and Topkapı; the towers and the ruined parts are not copies of the real ones.
 
@@ -129,7 +137,8 @@ where its line runs. The lines are real; the buses are drawn from imagination, a
 
 The scripts that made the data are in `tools/d100/`. They are kept as a record: they need Python with pyarrow, shapely,
 scipy and rasterio, and run from the top folder with a `work/` folder for downloads. `streets.py` runs last, on a fresh
-`d100.bin` from `pack.py`. `check.ts` looks along the whole road for mistakes.
+`d100.bin` from `pack.py`. `check.ts` looks along the whole road for mistakes. With `ROAD=nma` set they make the map of the
+motorway instead, which starts with `path_nma.py` and needs the finished `d100.bin`.
 
 Map data © OpenStreetMap contributors, Overture Maps Foundation, under the Open Database License. Heights come from the
 Terrain Tiles on AWS (SRTM and others), land cover from ESA WorldCover.

@@ -319,8 +319,21 @@ export class Game {
   /** Puts the chosen road under the car. The drive has to start over afterwards. */
   private chooseRoad() {
     const { road, start } = this.conditions;
-    const map = road === 'D100' ? this.map : null;
-    this.view.route.useMap(map, map ? map.startFrom(start) : 0);
+    const from = road === 'D100' ? this.placeOf(start) : null;
+    this.view.route.useMap(from && from.map, from ? from.map.startFrom(from.place) : 0);
+  }
+
+  /** Which of the real roads a place to start from is on, and its number there: first come those on the D-100, then those on the motorway. */
+  private placeOf(start: number): { map: D100Map; place: number } | null {
+    const { map } = this;
+    if (!map) return null;
+    const count = map.places.length, next = map.branch?.map;
+    return start >= count && next ? { map: next, place: Math.min(start - count, next.places.length - 1) } : { map, place: start < count ? start : 0 };
+  }
+
+  private placeNames() {
+    const { map } = this;
+    return [...map?.places.map(({ name }) => name) ?? [], ...map?.branch?.map.places.map(({ name }) => `${name} (O-7)`) ?? []];
   }
 
   /** What a room decides for everyone in it, or the player's own choice. */
@@ -362,24 +375,30 @@ export class Game {
     this.economy.changeSetting('road', road);
     this.economy.changeSetting('start', start);
     this.chooseRoad();
-    const { map } = this.view.route;
-    this.restart(map ? `D-100 from ${map.places[start]?.name ?? 'Tuzla'}` : 'Coast highway');
+    const from = this.view.route.map && this.placeOf(start);
+    this.restart(from ? `${from.map.motorway ? 'O-7' : 'D-100'} from ${from.map.places[from.place].name}` : 'Coast highway');
   }
 
   private restart(message = '') {
     const { map } = this.view.route;
     const { player } = this.drive;
     if (this.session) {
-      const { start } = this.session.room;
+      const { start } = this.session.room, from = map && this.placeOf(start);
+      // A wreck on the other road than the one that everybody starts on stays there
+      if (!player.crashed && from && from.map !== map) this.view.route.useMap(from.map);
       // A wreck is cleared away where it stands: the others would be far ahead otherwise
-      this.view.route.startS = player.crashed ? player.s : (map ? map.startFrom(start) : 0) + (this.session.you % 5) * 13;
+      this.view.route.startS = player.crashed ? player.s : (from ? from.map.startFrom(from.place) : 0) + (this.session.you % 5) * 13;
       message ||= player.crashed ? 'Back on the road' : '';
     } else if (map) {
       // After a crash the drive goes on from the last place, or nobody would ever see the end of this road
-      const { start } = this.economy.settings;
-      const place = player.crashed ? Math.max(start, map.nextPlace(player.s) - 1) : start;
-      this.view.route.startS = map.startFrom(place);
-      message ||= player.crashed ? `Back to ${map.places[place].name}` : '';
+      let to = this.placeOf(this.economy.settings.start)!;
+      if (player.crashed) {
+        const last = map.nextPlace(player.s) - 1;
+        if (map !== to.map || last > to.place) to = { map, place: last };
+        message ||= `Back to ${map.places[to.place]?.name ?? 'the link road'}`;
+      }
+      if (to.map !== map) this.view.route.useMap(to.map);
+      this.view.route.startS = to.map.startFrom(to.place);
     }
     this.restartDrive();
     this.setState('driving');
@@ -498,7 +517,7 @@ export class Game {
     this.line = new Connection({ message: (message) => this.hear(message), link: (link) => this.linked(link) });
     this.roomHud = new RoomHud();
     this.rooms = new Rooms({
-      places: this.map?.places.map(({ name }) => name) ?? [],
+      places: this.placeNames(),
       owns: (car) => this.economy.state.ownedCars.includes(car),
       create: (room, car) => {
         this.entry = { id: '', password: room.password, car };
@@ -721,7 +740,7 @@ export class Game {
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
       setFreeLane: (lane) => this.setFreeLane(lane),
-      places: this.map?.places.map(({ name }) => name) ?? [],
+      places: this.placeNames(),
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
       setAssist: (mode) => this.drive.assist.setMode(mode, this.drive.radar.limitKmh),

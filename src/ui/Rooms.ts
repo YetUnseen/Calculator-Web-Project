@@ -13,7 +13,7 @@ const STORE_NAME = 'highway_drive_name';
 const STORE_ROOM = 'highway_drive_room';
 
 export interface RoomActions {
-  /** The places on the D-100 that a drive can start from. */
+  /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
   create(room: RoomConfig, car: string | null): void;
   join(room: RoomInfo, password: string, car: string | null): void;
@@ -51,7 +51,7 @@ const sections = (places: readonly string[]): { title: string; fields: Field[] }
   {
     title: 'Road', fields: [
       ...(places.length ? [
-        { key: 'road', label: 'Road', kind: 'pick', options: [['D100', 'D-100 Istanbul'], ['COAST', 'Coast highway']] },
+        { key: 'road', label: 'Road', kind: 'pick', options: [['D100', 'Istanbul'], ['COAST', 'Coast highway']] },
         { key: 'start', label: 'Start', kind: 'list', options: places.map((name, i) => [i, name] as const) }
       ] satisfies Field[] : []),
       { key: 'traffic', label: 'Traffic', kind: 'list', options: [[-1, 'None'], ...LEVELS_IN_ORDER.map((level) => [level, TRAFFIC_LEVELS[level]] as const)] },
@@ -184,7 +184,7 @@ class RoomForm {
 function facts(room: RoomInfo, places: readonly string[]): [string, string][] {
   const { road, start, traffic, freeLane, weather, change, grip, damage, contact, gearbox, assist, inside, tuned, cars } = room;
   return [
-    ['Road', road === 'D100' ? `D-100 from ${places[start] ?? places[0] ?? 'Tuzla'}` : 'Coast highway'],
+    ['Road', road === 'D100' ? `Istanbul, from ${places[start] ?? places[0] ?? 'Tuzla'}` : 'Coast highway'],
     ['Weather', `${WEATHER_PRESETS[weather].name}${change ? `, changes every ${change} min` : ''}`],
     ['Traffic', `${TRAFFIC_LEVELS[traffic] ?? 'None'}${traffic >= 0 && freeLane >= 0 ? `, ${LANE_NAMES[freeLane].toLowerCase()} lane free` : ''}`],
     ['Track grip', `${grip}%`],
