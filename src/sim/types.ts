@@ -240,6 +240,8 @@ export interface PlayerInput {
   throttle: number;
   brake: number;
   steer: number;
+  /** How much the car turns for a little of that and how quickly, 1 as usual. Full lock stays the same. */
+  sensitivity?: number;
   clutch: boolean;
   handbrake: boolean;
   cruiseTargetMs: number;

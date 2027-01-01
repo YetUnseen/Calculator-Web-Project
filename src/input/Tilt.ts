@@ -18,14 +18,13 @@ export function wheelAngle(beta: number, gamma: number, screen: number) {
   return Math.asin(clamp(-(x * Math.cos(turn) - y * Math.sin(turn)), -1, 1));
 }
 
-export function tiltSteer(angle: number, sensitivity: number) {
-  const travel = clamp((Math.abs(angle) - DEAD_ZONE) / (FULL_LOCK / sensitivity - DEAD_ZONE), 0, 1);
+export function tiltSteer(angle: number) {
+  const travel = clamp((Math.abs(angle) - DEAD_ZONE) / (FULL_LOCK - DEAD_ZONE), 0, 1);
   return Math.sign(angle) * travel ** 1.3;
 }
 
 /** Steering by turning the whole phone. */
 export class Tilt {
-  sensitivity = 1;
   private on = false;
   private heard = false;
   private timer = 0;
@@ -41,7 +40,7 @@ export class Tilt {
   private readonly read = ({ beta, gamma }: DeviceOrientationEvent) => {
     if (beta === null || gamma === null) return;
     this.heard = true;
-    this.steer(tiltSteer(wheelAngle(beta, gamma, window.screen.orientation?.angle ?? Number(window.orientation ?? 0)), this.sensitivity));
+    this.steer(tiltSteer(wheelAngle(beta, gamma, window.screen.orientation?.angle ?? Number(window.orientation ?? 0))));
   };
 
   /** Call it from a tap, or iOS refuses. Calling it again does nothing. */

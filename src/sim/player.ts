@@ -806,7 +806,7 @@ export class HighwayPlayer {
       this._recentSlipstream = Math.max(0, this._recentSlipstream - (1 / 1.8) * dt);
     }
 
-    const { throttle, brake, clutch, handbrake, cruiseTargetMs, limiterTargetMs } = input;
+    const { throttle, brake, clutch, handbrake, cruiseTargetMs, limiterTargetMs, sensitivity = 1 } = input;
     this.handbrake = clamp(this.handbrake + (handbrake ? dt / HANDBRAKE_PULL_SECONDS : -dt / HANDBRAKE_DROP_SECONDS), 0, 1);
     const steerDir = clamp(input.steer, -1, 1);
 
@@ -861,8 +861,8 @@ export class HighwayPlayer {
     const steerRamp = steerDir === 0
       ? lerp(9.8, 7.8, speedNorm)
       : isReversingSteer
-      ? lerp(12.2, 9.2, speedNorm)
-      : lerp(6.6, 4.2, speedNorm);
+      ? lerp(12.2, 9.2, speedNorm) * sensitivity
+      : lerp(6.6, 4.2, speedNorm) * sensitivity;
     this.steer += (steerDir - this.steer) * Math.min(1, steerRamp * this.steerResponseMult * dt);
     if (steerDir === 0 && Math.abs(this.steer) < 0.005) this.steer = 0;
 
@@ -871,6 +871,7 @@ export class HighwayPlayer {
     const { controls } = chassis;
     controls.steer = this.steer;
     controls.steering = steerDir !== 0;
+    controls.sensitivity = sensitivity;
     controls.grade = -9.81 * this.route.getSlope(this.s);
     controls.gust = this._sideWind(traffic);
     controls.locked = false;

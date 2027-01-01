@@ -22,6 +22,7 @@ export interface SettingsActions {
   setCamera(index: number): void;
   setTransmission(mode: TransmissionMode): void;
   setDriveMode(mode: DriveMode): void;
+  setSteering(sensitivity: number): void;
   setWeather(index: number): void;
   /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
@@ -40,6 +41,7 @@ export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
   driveMode: DriveMode;
+  steering: number;
   weather: number;
   traffic: number;
   /** How busy the real road is, for the level that follows it, or null for the other levels. */
@@ -94,6 +96,7 @@ export class SettingsPanels {
     choose('data-assist-step', (value) => actions.adjustAssist(Number(value)));
     choose('data-toggle', (value) => actions.toggle(value as Toggle));
     choose('data-seat-reset', () => actions.resetSeat());
+    for (const slider of all<HTMLInputElement>('[data-steering]')) slider.addEventListener('input', () => actions.setSteering(Number(slider.value) / 100));
     for (const slider of all<HTMLInputElement>('[data-seat-field]')) {
       const field = slider.dataset.seatField as keyof SeatConfig;
       slider.addEventListener('input', () => actions.setSeat({ [field]: Number(slider.value) / SEAT_FIELDS[field].scale }));
@@ -109,10 +112,12 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, driveMode, weather, traffic, live, freeLane, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, steering, weather, traffic, live, freeLane, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-mode', driveMode);
+    for (const slider of all<HTMLInputElement>('[data-steering]')) slider.value = String(Math.round(steering * 100));
+    for (const output of all('[data-steering-value]')) output.textContent = `${Math.round(steering * 100)}%`;
     this.mark('data-set-weather', weather);
     this.mark('data-set-traffic', traffic);
     this.mark('data-set-free-lane', freeLane);

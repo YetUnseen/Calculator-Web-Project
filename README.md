@@ -38,8 +38,10 @@ The drive modes are Comfort, Normal, Sport, Track and Drift. They change the eng
 grip and how far the car may slide. Normal is the car as the garage describes it.
 
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
-on, size, visibility and sensitivity, which buttons are shown, and Move the controls, which lets you drag every part
-elsewhere.
+on, size and visibility, which buttons are shown, and Move the controls, which lets you drag every part elsewhere.
+
+The car goes where it is steered: let go of the keys and it drives straight on, whatever the road does. Steering sensitivity
+sets how much a short tap or a little of the stick does, for every way to steer. Full lock stays the same.
 
 The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number
 plate with your own text in the style of several countries.

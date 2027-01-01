@@ -35,6 +35,9 @@ export interface SeatConfig {
 export const ROADS = ['D100', 'COAST'] as const;
 export type RoadChoice = (typeof ROADS)[number];
 
+/** What the slider for the steering allows. */
+export const STEERING_RANGE = [0.5, 2] as const;
+
 export interface Settings {
   metric: boolean;
   camera: number;
@@ -56,6 +59,8 @@ export interface Settings {
   freeLane: number;
   motionBlur: boolean;
   muted: boolean;
+  /** How sensitive the steering is, 1 as usual. See `STEERING_RANGE`. */
+  steering: number;
   driveMode: DriveMode;
   touch: TouchSettings;
   bindings: Bindings;
@@ -107,6 +112,7 @@ function makeDefaultSettings(): Settings {
     freeLane: -1,
     motionBlur: true,
     muted: false,
+    steering: 1,
     driveMode: 'NORMAL',
     touch: makeDefaultTouch(),
     bindings: { ...DEFAULT_BINDINGS }
@@ -213,6 +219,8 @@ function sanitizeSettings(raw: unknown): Settings {
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
     driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
+    // This used to be a setting of the touch screen alone
+    steering: clamp(finite(raw.steering, isObject(raw.touch) ? finite(raw.touch.sensitivity, 1) : 1), ...STEERING_RANGE),
     touch: sanitizeTouch(raw.touch),
     bindings
   };

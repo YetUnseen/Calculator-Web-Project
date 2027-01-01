@@ -172,7 +172,7 @@ export class Drive {
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, horn: false };
     this.wiperMode = 'AUTO';
     this.weather = WEATHER_PRESETS[0];
-    this._stepInput = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
+    this._stepInput = { throttle: 0, brake: 0, steer: 0, sensitivity: 1, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
     this._signals = { horn: false, highBeams: false, signal: 0 };
     this._resetState();
   }
@@ -393,6 +393,7 @@ export class Drive {
     stepInput.throttle = input.throttle;
     stepInput.brake = input.brake;
     stepInput.steer = input.steer;
+    stepInput.sensitivity = economy.settings.steering;
     stepInput.clutch = input.clutch;
     stepInput.handbrake = input.handbrake;
     stepInput.cruiseTargetMs = assist.cruiseMs;
