@@ -4,6 +4,7 @@ import {
 } from '../data/cars';
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
+import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
 import type { TransmissionMode } from '../sim/types';
 import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
@@ -47,6 +48,7 @@ export interface Settings {
   traffic: number;
   motionBlur: boolean;
   muted: boolean;
+  driveMode: DriveMode;
   touch: TouchSettings;
   bindings: Bindings;
 }
@@ -92,6 +94,7 @@ function makeDefaultSettings(): Settings {
     traffic: 1,
     motionBlur: true,
     muted: false,
+    driveMode: 'NORMAL',
     touch: makeDefaultTouch(),
     bindings: { ...DEFAULT_BINDINGS }
   };
@@ -174,6 +177,7 @@ function sanitizeSettings(raw: unknown): Settings {
     traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
+    driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
     touch: sanitizeTouch(raw.touch),
     bindings
   };

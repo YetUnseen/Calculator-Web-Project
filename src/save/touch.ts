@@ -7,7 +7,7 @@ export type TouchSteering = (typeof TOUCH_STEERING)[number];
 /** Parts of the controls that can be moved, and the buttons that can be left out. */
 export const TOUCH_GROUPS = ['steer', 'signals', 'clutch', 'pedals', 'gears', 'extras'] as const;
 export type TouchGroup = (typeof TOUCH_GROUPS)[number];
-export const TOUCH_EXTRAS = ['signals', 'handbrake', 'wipers', 'camera', 'horn', 'headlights'] as const;
+export const TOUCH_EXTRAS = ['signals', 'handbrake', 'mode', 'wipers', 'camera', 'horn', 'headlights'] as const;
 export type TouchExtra = (typeof TOUCH_EXTRAS)[number];
 
 /** How far each part was moved from its usual place, in shares of the screen. */
