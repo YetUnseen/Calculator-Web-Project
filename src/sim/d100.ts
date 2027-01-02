@@ -390,8 +390,9 @@ export class D100Map {
     for (const over of [...meta.over].sort((a, b) => b[2] - a[2])) {
       const meets = kept.some((other) => [-72, -38, -10, 22, 56].some((d) => (
         Math.abs(across(over, d) - across(other, d)) < over[2] / 2 / Math.cos(over[1]) + other[2] / 2 / Math.cos(other[1]) + 1.5)));
-      // Nor does one stay that lies in the bridge of an exit
-      const gone = EXITS.some((exit) => exit.from.motorway === !meta.bosphorus && Math.abs(exit.over[0] - over[0]) < (exit.over[2] + over[2]) / 2 + 12);
+      // Nor does one stay that lies in the bridge of an exit, or comes across it further out
+      const gone = EXITS.some((exit) => exit.from.motorway === !meta.bosphorus && (Math.abs(exit.over[0] - over[0]) < (exit.over[2] + over[2]) / 2 + 12
+        || [-50, -38, -24, -10, 6, 22, 34].some((d) => Math.abs(across(exit.over, d) - across(over, d)) < (exit.over[2] + over[2]) / 2 + 3)));
       if (!meets && !gone) kept.push(over);
     }
     const motorway = this.motorway = !meta.bosphorus;
