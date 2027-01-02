@@ -75,12 +75,12 @@ const TEMPERS: Record<Temper, Traits> = {
 const KMH_TO_MS = 1 / 3.6;
 
 /** How angry one flash of the lights makes someone, how likely they stop for it once they have had enough, and how likely they get out when called. */
-const ANGER: Record<Temper, { flash: number; stops: number; comes: number }> = {
-  calm: { flash: 0.16, stops: 0.08, comes: 0.35 },
-  commuter: { flash: 0.2, stops: 0.17, comes: 0.55 },
-  brisk: { flash: 0.25, stops: 0.28, comes: 0.8 },
-  spirited: { flash: 0.3, stops: 0.42, comes: 0.95 },
-  heavy: { flash: 0.18, stops: 0.18, comes: 0.6 }
+const ANGER: Record<Temper, { flash: number; stops: number }> = {
+  calm: { flash: 0.16, stops: 0.08 },
+  commuter: { flash: 0.2, stops: 0.17 },
+  brisk: { flash: 0.25, stops: 0.28 },
+  spirited: { flash: 0.3, stops: 0.42 },
+  heavy: { flash: 0.18, stops: 0.18 }
 };
 const ENOUGH = 0.55;
 /** For how many seconds each puts up with a player who is in their way, and how much longer in the lanes further right, where nobody is in a hurry. */
@@ -104,8 +104,6 @@ const LOOKS_SECONDS = 45, WAITS_SECONDS = 26, WAITS_MOST_SECONDS = 75, SITS_SECO
 const BACKS_TO_METRES = 10;
 /** How fast someone goes in each lane on the way to the shoulder. */
 const PULL_OVER_MS = [32, 30, 26, 19];
-/** How near a car has to stand for its driver to be called out. */
-const CALL_ALONG = 11, CALL_AWAY = 6;
 
 export function createRng(seed: number) {
   let state = (seed >>> 0) || 190311;
@@ -1890,34 +1888,17 @@ export class HighwayTraffic {
     npc.blinkerDir = -1;
   }
 
-  /** Whom the player, who stands, could fight: somebody who waits beside their car, or whose car stands right here too. */
+  /** Whom the player, who stands, could fight: the nearest driver who has got out and waits. */
   rivalNear(car: HighwayPlayer): Npc | null {
     if (this.led || this.shared) return null;
-    let best: Npc | null = null, nearest = Infinity;
+    let best: Npc | null = null, nearest = 40;
     for (const npc of this.vehicles) {
-      const along = Math.abs(npc.s - car.s), away = Math.hypot(Math.max(0, along - (npc.length + car.length) / 2), npc.d - car.d);
-      const waits = npc.feud === 'out';
-      if (waits ? along > 40 : npc.v > 0.25 || away > CALL_AWAY || along > CALL_ALONG || !(this.quarrels(npc) || (npc.feud === 'tails' && !npc.settled))) continue;
-      // Whoever has got out comes first, then whoever is in front
-      const order = waits ? away - 100 : away + (npc.s < car.s ? 3 : 0);
-      if (order < nearest) {
-        nearest = order;
-        best = npc;
-      }
+      const along = Math.abs(npc.s - car.s);
+      if (npc.feud !== 'out' || along > nearest) continue;
+      nearest = along;
+      best = npc;
     }
     return best;
-  }
-
-  /** The player calls a driver out of their car. Not everybody comes, and nobody is asked twice. */
-  callOut(npc: Npc) {
-    npc.settled = true;
-    const comes = npc.feud === 'out' || this.rng() < ANGER[npc.temper].comes + npc.anger * 0.3;
-    if (comes && npc.feud === 'tails') {
-      npc.feud = 'out';
-      npc.feudTime = 0;
-      this.tail = null;
-    }
-    return comes;
   }
 
   /** Whether nobody stands or drives at a place beside the road. */

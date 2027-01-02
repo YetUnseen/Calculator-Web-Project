@@ -82,12 +82,12 @@ moment to give them a jump start.
 
 Flashing the headlights at somebody in front makes them angrier with every flash. Most move over; a few pull onto the shoulder and get
 out. Stop behind them and get out too (`J`, up on the D-pad, or the button on the screen), and it comes to a fight: punch, block and
-dodge, seen from the side, with nothing on the screen but two health bars. A driver whose car stands next to or in front of yours can be
-called out the same way, but not everyone comes. Winning brings a little money and some streak, less right after another fight;
-losing costs a little, and you wake up beside the car. Nobody bleeds, the loser sits down. Sometimes a passer-by calls
-the police. Once they are close there are five seconds left to finish it. After that it costs a fine and the car: the police keep it
-until five kilometres are driven in a plain old one.
-In online rooms there are no fights. `src/sim/traffic.ts` decides who gets angry, `src/sim/fight.ts` holds the rules of a fight.
+dodge, seen from the side, with nothing on the screen but two health bars. Only an angry driver who has got out can be fought, nobody
+can be called out of their car. Winning brings a little money and some streak, less right after another fight; losing costs a little,
+and you wake up beside the car. Nobody bleeds, the loser sits down. Sometimes a passer-by calls the police. Once they are close there
+are five seconds left to finish it. After that it costs a fine and the car: the police keep it until five kilometres are driven in a
+plain old one. In online rooms there are no fights. `src/sim/traffic.ts` decides who gets angry, `src/sim/fight.ts` holds the rules of
+a fight.
 
 ## Online rooms
 

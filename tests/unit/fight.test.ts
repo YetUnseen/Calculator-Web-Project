@@ -120,7 +120,7 @@ function shoulder(seed = 3, level = 1) {
   const over: DriveEvents['fightOver'][] = [], called: string[] = [];
   const drive = crowd({
     level, seed, listener: {
-      fightOver: (event) => over.push(event), policeComes: () => called.push('police'), staysInside: () => called.push('inside')
+      fightOver: (event) => over.push(event), policeComes: () => called.push('police')
     }
   });
   const { player, traffic, economy } = drive;
@@ -220,26 +220,22 @@ test('police nearby part the two, fine the player and take the car, unless it is
   assert.equal(quick.economy.state.impound, null);
 });
 
-test('a driver is only called out of a car that stands, and only asked once', () => {
-  const { called, drive, foe, run, traffic } = shoulder();
-  Object.assign(foe, { feud: '', lane: 3, targetLane: 3, d: 6.15, laneState: 'KEEP', s: drive.player.s, prevS: drive.player.s, v: 9 });
-  drive.step(STEP);
-  assert.equal(drive.rival, null, 'not while it drives');
-  foe.v = 0;
-  foe.wreck = 5;
-  run(0.1);
-  foe.wreck = 0;
-  foe.v = 0;
-  foe.s = drive.player.s;
+test('the player cannot start a fight, only go to a driver who has got out and waits', () => {
+  const { drive, foe, run } = shoulder();
+  for (const feud of ['', 'tails', 'follows', 'beaten'] as const) {
+    Object.assign(foe, { feud, feudTime: 0, settled: false, anger: 0.9, lane: 3, targetLane: 3, laneState: 'KEEP', d: 6.15, s: drive.player.s, prevS: drive.player.s, v: 0 });
+    drive.step(STEP);
+    foe.feud = feud;
+    drive.rival = drive.traffic.rivalNear(drive.player);
+    assert.equal(drive.rival, null, `next to somebody who is '${feud}'`);
+    assert.equal(drive.getOut(), false);
+  }
+  Object.assign(foe, { feud: 'out', feudTime: 0, lane: 4, targetLane: 4, laneState: 'CALLING', d: foe.shoulderD, s: drive.player.s + 14, v: 0 });
   drive.step(STEP);
   assert.equal(drive.rival, foe);
-  traffic.rng = () => 0.999;
-  drive.getOut();
-  assert.deepEqual(called, ['inside']);
-  assert.equal(drive.fight, null);
-  foe.v = 0;
-  drive.step(STEP);
-  assert.equal(drive.rival, null, 'whoever said no is left alone');
+  assert.ok(drive.getOut());
+  run(1);
+  assert.ok(drive.fight);
 });
 
 test('there are no fights where other players are', () => {

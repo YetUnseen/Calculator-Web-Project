@@ -196,11 +196,6 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(earned)} let somebody in`);
   }
 
-  staysInside() {
-    this.parts.audio.playAngryHorn(false);
-    this.parts.toasts.message('They stay in the car', 2);
-  }
-
   noRoom() {
     this.parts.toasts.message('There is no room to fight here', 2);
   }
