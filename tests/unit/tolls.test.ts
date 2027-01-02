@@ -90,7 +90,7 @@ test('a driver pays on leaving the toll road, and traffic goes through too', () 
     assert.equal(scrapes.length, 0);
     assert.equal(drive.player.damage, 0);
     if (gate.entry) assert.equal(tolls[0].due, 0);
-    else assert.ok(tolls[0].paid === tolls[0].due && economy.state.bank < before + 400);
+    else assert.ok(tolls[0].paid === tolls[0].due && Math.abs(before + economy.sessionEarned - tolls[0].paid - economy.state.bank) < 0.01);
     // Nobody stands in an island
     for (const npc of drive.traffic.vehicles) if (Math.abs(npc.s - gate.s) < 15) assert.ok(ISLANDS_D.every((d) => Math.abs(npc.d - d) > npc.width / 2 + 0.2), `${npc.typeKey} at ${npc.d}`);
   }
@@ -107,11 +107,32 @@ test('from one gate to the other it is the full price, once', () => {
   assert.deepEqual(tolls.map(({ name, due, paid }) => [name, due, paid]), [['Kurnaköy', 0, 0], ['Akyazı', 600, 600]]);
 });
 
+test('whoever turns round on the toll road pays for both ways', () => {
+  const [a] = nma.tolls, { s, map, split } = nma.branches.find(({ exit }) => exit.id === 'korfez')!, run = start(nma, a.s - 300, 5000, 4), { drive, route, tolls } = run;
+  drive.player.speed = 11;
+  through(run, a.s + 100, 130, 60);
+  drive.player.s = s + split.settled + 2;
+  drive.player.d = wide(9.3) + split.offset(split.settled + 2);
+  drive.player.speed = 16;
+  drive.step(STEP);
+  assert.equal(route.map, map);
+  through(run, map.turnings[0].to + 50, 60, 200);
+  const gate = map.tolls.find((each) => each.s > drive.player.s)!;
+  assert.deepEqual([gate.name, gate.entry], ['Kurnaköy', false]);
+  drive.player.s = gate.s - 300;
+  drive.player.speed = 11;
+  through(run, gate.s + 100, 130, 60);
+  assert.equal(tolls.length, 2);
+  assert.ok(Math.abs(tolls[1].due - 2 * tollBetween(a.s, 62352)) <= 10, `${tolls[1].due} for twice ${tollBetween(a.s, 62352)}`);
+});
+
 test('too fast breaks the barrier, and nobody pays more than they have', () => {
   const gate = nma.tolls[1], run = start(nma, gate.s - 500, 300, 4), { drive, tolls, economy } = run;
   let { player } = drive;
   drive._tollFrom = TOLL_GATES[0].s;
   drive.input.throttle = 0.6;
+  // The goal for it would pay
+  economy.state.goals.barrier.paid = 3;
   for (let i = 0; i < 60 * 30 && player.s < gate.s + BARRIER + 20; i++) {
     player.speed = 30;
     player.d = wide(1.85);
@@ -121,6 +142,8 @@ test('too fast breaks the barrier, and nobody pays more than they have', () => {
   }
   assert.equal(tolls.length, 1);
   assert.equal(tolls[0].broken, BARRIER_COST);
+  // How high it flew counts for a goal
+  assert.ok(economy.state.goals.barrier.have >= 7, `${economy.state.goals.barrier.have} m`);
   assert.equal(tolls[0].due, 600);
   assert.ok(tolls[0].paid < 200 && economy.state.bank >= 0 && economy.state.bank < 60, `${tolls[0].paid} paid, ${economy.state.bank} left`);
 });

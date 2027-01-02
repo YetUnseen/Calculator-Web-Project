@@ -44,6 +44,7 @@ export interface UpgradeDef {
 
 export const SECRET_TRUCK_ID = 'colossus_truck';
 
+/** All of them shift by themselves, unless the driver wants to do it: see `TransmissionMode`. */
 export const PLAYER_CARS: readonly CarDef[] = [
   {
     id: 'starter_hatch',
@@ -491,6 +492,15 @@ export const PLAYER_CARS: readonly CarDef[] = [
   }
 ];
 
+/** For a while five cars were also sold as a manual, as cars of their own. Whoever bought one has the car itself now. */
+export const MANUAL_VERSIONS: Readonly<Record<string, { car: string; price: number }>> = {
+  jdm_coupe_manual: { car: 'jdm_coupe', price: 9800 },
+  m_coupe_manual: { car: 'm_coupe', price: 13000 },
+  drift_s15_manual: { car: 'drift_s15', price: 14100 },
+  celestia_turbo_manual: { car: 'celestia_turbo', price: 19500 },
+  m5_v8_manual: { car: 'm5_v8', price: 22800 }
+};
+
 export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
   engine: {
     key: 'engine',
@@ -518,7 +528,7 @@ export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
     label: 'Drivetrain & Gearbox',
     category: 'Powertrain',
     costs: [0, 600, 1500, 3100, 6200],
-    effectText: 'Faster shifts & 7/8-speed close ratios'
+    effectText: 'Faster shifts, and up to 8 gears (6 with the manual gearbox)'
   },
   brakes: {
     key: 'brakes',

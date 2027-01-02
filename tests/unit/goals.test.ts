@@ -54,9 +54,8 @@ test('driving counts: how far, at night, in the rain, by hand and without a scra
   const { goals } = economy.state;
   let before = 0;
   for (let i = 0; i < 60 * 400 && goals.distance.have < 6; i++) {
-    const { player, input } = drive;
-    player.speed = 40;
-    input.steer = Math.max(-1, Math.min(1, (2 - player.d) * 0.16 - player.yawRel * 2.4 + route.getCurvature(player.s + 12) * 30));
+    const { player } = drive;
+    Object.assign(player, { speed: 40, d: 2, yawRel: 0 });
     drive.step(STEP);
     before = player.distanceMeters / 1000;
   }

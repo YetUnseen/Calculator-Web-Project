@@ -1,6 +1,7 @@
 # Highway Drive, web edition
 
-A working calculator that hides a 3D highway driving game. Enter `190311` and press `=`.
+A 3D highway driving game in the browser, on the real roads of Istanbul. It used to hide behind a calculator; now the page opens
+straight into the game. Saves are kept in the browser under the address of the page, as before.
 
 Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing needs installing: the built files in
 `dist/` are committed, so the folder also deploys to a static host such as Vercel as it is.
@@ -9,8 +10,8 @@ Open `index.html` in a browser, or on a Mac double-click `play.command`. Nothing
 
 There are two roads, chosen in Settings: the real D-100 through Istanbul, from Tuzla to Silivri, and an invented coast
 highway with exits into cities. An exit just after Güzelyalı leads from the D-100 by Kurtköy to the Kuzey Marmara motorway
-(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to rush hour, and
-a lane that the traffic leaves free.
+(O-7), which can be driven to its end at Akyazı. Settings also has the place to start from, the traffic, from an empty road to
+rush hour.
 
 The weather changes by itself unless one is picked: a day goes by with afternoon, sunset, night and sunrise, now and then rain, and
 seldom snow (`WeatherCycle` in `src/data/weather.ts`). One goes over into the other within 45 seconds: light, clouds, wetness, grip and
@@ -23,9 +24,14 @@ The garage has a list of goals (`src/data/goals.ts`): distance, clean and close 
 Bosphorus, toll gates and more, each in steps that pay at once. Progress is kept in the save; older saves start with the distance they
 already have.
 
+The first kilometre of each day pays a bonus that grows with every day in a row (`src/data/daily.ts`).
+
 `Live` traffic is as busy as Istanbul is at the moment. `api/traffic.js`, deployed with the page, asks the city for its
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
+
+The engine has to be started: one press of `Enter` (`Y` on a gamepad, Start on a touch screen), with either gearbox. The same key
+switches it off again in a car that stands. Getting into another car stops it too; after a crash it runs again as soon as one starts over.
 
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
 the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with
@@ -35,12 +41,29 @@ double click brings the camera back. The map in the corner shows more of the roa
 The drive modes are Comfort, Normal, Sport, Track and Drift. They change the engine's pull, the gearbox, steering, springs,
 grip and how far the car may slide. Normal is the car as the garage describes it.
 
+Every car shifts by itself. Whoever wants to do it changes to Paddles or Manual in the settings, or with `M`, in any car and at any
+time. Only the manual gearbox brings a clutch and a stick, in the car as well as on the screen: hold the clutch (`Left Shift`, or the
+third pedal on the left of a touch screen) and shift with `E` and `Q`, or move the stick on the screen straight into a gear (`GearStick`).
+Saves with one of the manual versions that used to be for sale have the car itself instead, with its upgrades and paint; whoever owned
+both has got the money for one of them back (`withoutManualVersions` in `src/save/saveData.ts`).
+
+The other cars can be heard too (`src/audio/TrafficSound.ts`): the noise of their tyres as they go by, louder the faster they pass, and
+the engine of whoever drives flat out. Each comes from its side, and the six loudest are heard at once.
+
+Whoever comes to a toll gate at more than 70 km/h breaks the barrier, which flies the higher the faster the car is (`src/sim/fling.ts`).
+
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
-on, size, visibility and sensitivity, which buttons are shown, and Move the controls, which lets you drag every part
-elsewhere.
+on, size and visibility, which buttons are shown, and Move the controls, which lets you drag every part elsewhere.
+
+The car goes where it is steered: let go of the keys and it drives straight on, whatever the road does. Steering sensitivity
+sets how much a short tap or a little of the stick does, for every way to steer. Full lock stays the same.
 
 The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, stripes, windows, ride height, and a number
 plate with your own text in the style of several countries.
+
+Speed cameras stand in other places on every drive, and on some drives there are none: about one in five on the D-100, nearly half on
+the motorway (`RoadFeatures` in `src/sim/roadFeatures.ts`). In an online room they are the same for everyone. Nothing in the car or
+on the map tells of one ahead; only the signs beside the road do.
 
 Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
@@ -73,7 +96,7 @@ Needs Node 22 or newer.
 | `npm install` | Fetches TypeScript, esbuild, three.js and the fonts |
 | `npm run build` | Checks the types and writes `dist/`. Commit the result |
 | `npm run dev` | Rebuilds `dist/` on every change |
-| `npm test` | Unit tests: physics, traffic, money, saves, input, rooms, calculator |
+| `npm test` | Unit tests: physics, traffic, money, saves, input, rooms |
 | `npm run rooms` | Starts the room server on this computer |
 | `npm run test:smoke` | Plays the game in Chromium. Needs Playwright |
 
@@ -85,7 +108,7 @@ minutes.
 
 | Folder in `src/` | Holds |
 |---|---|
-| `calculator/` | The calculator, and the loader that builds the game behind it |
+| `start/` | The loading screen: fetches the game, builds it piece by piece and opens it |
 | `game/` | The game's states (driving, paused, garage, crashed) and what ties the rest together |
 | `sim/` | Driving, tyres, collisions, traffic, route, money. Knows nothing about drawing |
 | `data/` | Cars, upgrades, weather and vehicle types |
@@ -95,7 +118,7 @@ minutes.
 | `vehicles/`, `cockpit/` | Car bodies, wheels, paint, interiors and instruments |
 | `ui/` | Gauges, garage menu, settings, messages |
 | `online/` | The connection to the room server, and where the others in a room are |
-| `audio/`, `radio/`, `input/` | Engine recordings and the rest of the sound, YouTube radio, keyboard, touch and gamepad |
+| `audio/`, `input/` | Engine recordings and the rest of the sound, keyboard, touch and gamepad |
 
 ### The cars
 
@@ -103,7 +126,9 @@ Each car you can drive is drawn after a real one, named in the garage and in `sr
 car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
 into a body. Those with a file in `data/cars/` are modelled in Blender instead, measured from photographs: see below.
 `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
-with this game, and their badges are left out.
+with this game, and their badges are left out. What the instruments and the screen in the middle show is drawn in
+`src/cockpit/screens.ts`: turn signals, speed limit and lamps where the rim of the wheel does not hide them, and beside the map
+the streak, the money and the distance.
 
 `src/cockpit/Arms.ts` moves the driver's hands: on the rim, and in cars with a stick to it and back for every gear. The gloves
 and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a hand without a glove instead, called `hand`), and
@@ -112,7 +137,8 @@ and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a han
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
-into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
+into `dist/sounds.js`. Without that file the game makes its engine sounds itself. From the driver's seat all engines are about
+8 dB quieter than from outside (`CABIN_LEVEL` in `src/audio/audio.ts`).
 
 The scripts in `tools/blender/` build those with Blender's Python module: `python tools/blender/build.py` writes the
 models, and `node tools/cars.mjs` packs them into `data/cars/`, in full, light for traffic, and very simple for
@@ -147,8 +173,19 @@ has been carried on goes on counting its metres, and is made of stretches of the
 them. The four bends are made up, they are not real junctions. On the way from Silivri to Tuzla there are no bus stops
 and there is no exit to the motorway; that is only on the way from Tuzla.
 
-On the way back from Akyazı, an exit at Kurtköy leads over the motorway on a bridge and towards Akyazı again, so the motorway can be
-driven as a loop. Straight on is still the way to the D-100. The loop road and its bridge are made up (`LOOP` in `src/sim/d100.ts`).
+One does not have to go to the end of a road to turn round. Some exits lead over the road by a bridge and onto its other side
+(`src/sim/exits.ts`). The junctions lie where the land leaves room for them; their ramps and bridges are made up.
+
+| Driving | Exit | Where it comes out |
+| --- | --- | --- |
+| to the motorway | Sabiha Gökçen, after the airport tunnel | the way back, and with that the D-100 towards İstanbul |
+| to Akyazı | Körfez, Akmeşe | the motorway back to İstanbul |
+| back from Akyazı | Akmeşe, Dilovası, Kurtköy | the motorway towards Akyazı again, so that it can be driven as a loop |
+| to Silivri | Pendik, Maltepe, Küçükçekmece, Kumburgaz | the D-100 back to Tuzla |
+| to Tuzla | Mimarsinan, Merter, Pendik | the D-100 towards Silivri again |
+
+Coming from the motorway one joins the D-100 towards İstanbul; for Tuzla one turns round at Pendik, four kilometres on. Whoever turns
+round on the toll road pays for both ways at the gate.
 
 Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
 the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı

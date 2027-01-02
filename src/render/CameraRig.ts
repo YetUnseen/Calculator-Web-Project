@@ -4,6 +4,7 @@ import type { Turnable } from '../input/LookControls';
 import type { HighwayPlayer } from '../sim/player';
 import type { Signal } from '../sim/types';
 import type { PlayerCar } from '../vehicles/PlayerCar';
+import type { Strand } from '../world/RoadNetwork';
 import type { World } from '../world/World';
 
 export const CAMERA_NAMES = ['Chase', 'Far Chase', 'Interior', 'Hood'];
@@ -60,6 +61,11 @@ export class CameraRig implements Turnable {
   /** Where the right stick of a gamepad points, or null. */
   private stick: number | null = null;
 
+  /** The road that the camera followed last, and by how much its view still differs from that of the one it follows now. */
+  private along: Strand | null = null;
+  private readonly fromBefore = new Vector3();
+  private readonly toBefore = new Vector3();
+
   constructor(readonly camera: PerspectiveCamera, private readonly world: World) {}
 
   addShake(amount: number) {
@@ -109,6 +115,11 @@ export class CameraRig implements Turnable {
     this.yaw = wrap(this.yaw + wrap(wanted - this.yaw) * k);
     this.tilt += (look.pitch - this.tilt) * k;
     this.distance += (look.zoom - this.distance) * k;
+  }
+
+  /** How far the player looks to the right of the road, in radians. */
+  get turned() {
+    return this.yaw;
   }
 
   /** @param lift how far to move the picture up, as a share of the height, to leave room for controls at the bottom */
@@ -214,6 +225,19 @@ export class CameraRig implements Turnable {
     this.world.toScene(strand, view.s - back, view.d * 0.985 - swing * back * 0.42, up, this.from);
     this.world.toScene(strand, view.s + 14, view.d * 0.985 + swing * 5, 0.95 + high * 0.5, this.to);
     this.from.y += view.heaveY * 0.4;
+    // Another road leads another way from here: the view swings over to it without haste
+    if (snap || !this.along || (this.along !== strand && this.base.distanceTo(this.from) > 15)) {
+      this.fromBefore.set(0, 0, 0);
+      this.toBefore.set(0, 0, 0);
+    } else if (this.along !== strand) {
+      // From where it would have gone on to by now
+      this.fromBefore.subVectors(this.base, this.from).addScaledVector(this.velocity, dt);
+      this.toBefore.subVectors(this.baseTarget, this.to).addScaledVector(this.velocity, dt);
+    }
+    this.along = strand;
+    const fades = Math.exp(-2.2 * dt);
+    this.from.add(this.fromBefore.multiplyScalar(fades));
+    this.to.add(this.toBefore.multiplyScalar(fades));
     if (snap) {
       this.base.copy(this.from);
       this.baseTarget.copy(this.to);

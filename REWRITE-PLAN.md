@@ -2,7 +2,8 @@
 
 > **History.** This describes the earlier rewrite, in JavaScript with three.js r128. Everything that draws was since
 > replaced and the code moved to TypeScript; see `README.md`. Section 7 (physics) still applies. File names ending in
-> `.js`, the measurements in sections 3 and 8, and the look described here do not.
+> `.js`, the measurements in sections 3 and 8, and the look described here do not. The calculator that the page opened
+> with is gone too: it now opens straight into the game. So is the YouTube radio.
 
 Line numbers refer to the original code at commit `456a007`. The `steam/` folder is a separate
 native C++ edition and is not touched by this work.

@@ -1,8 +1,9 @@
 import { clamp } from '../core/math';
-import { PLAYER_CARS } from '../data/cars';
+import { MANUAL_VERSIONS, PLAYER_CARS } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import { WEATHER_PRESETS } from '../data/weather';
 import { TRAFFIC_LEVELS } from '../sim/flow';
+import type { GearboxRule } from '../sim/types';
 import { ROADS, sanitizeCustom, type RoadChoice } from '../save/saveData';
 
 /** What the game and the room server say to each other. Both check everything they are told. */
@@ -14,7 +15,7 @@ export const ABOUT_LENGTH = 140;
 export const PASSWORD_LENGTH = 24;
 export const DEFAULT_PORT = 8190;
 
-export const GEARBOXES = ['ANY', 'SHIFT', 'MANUAL'] as const;
+export const GEARBOXES: readonly GearboxRule[] = ['ANY', 'SHIFT', 'MANUAL'];
 export const DAMAGES = [0, 50, 100, 150] as const;
 export const CHANGES = [0, 3, 5, 10, 20, 30] as const;
 
@@ -33,15 +34,13 @@ export interface RoomConfig {
   change: number;
   /** See `TRAFFIC_LEVELS`; -1 for an empty road. */
   traffic: number;
-  /** The lane that the traffic leaves free, from the left, or -1 for none. */
-  freeLane: number;
   /** Per cent of ordinary grip. */
   grip: number;
   /** Per cent of ordinary damage. */
   damage: number;
   /** Whether drivers can hit each other. */
   contact: boolean;
-  gearbox: (typeof GEARBOXES)[number];
+  gearbox: GearboxRule;
   /** Whether cruise control and the speed limiter work. */
   assist: boolean;
   /** Only the view from the driver's seat. */
@@ -56,6 +55,8 @@ export interface RoomInfo extends Omit<RoomConfig, 'password'> {
   id: string;
   locked: boolean;
   drivers: number;
+  /** What the speed traps are rolled with. Older servers do not send it. */
+  seed?: number;
   /** The driver who may change the room, 0 if it belongs to nobody. */
   host: number;
 }
@@ -129,14 +130,17 @@ export function cleanText(value: unknown, length: number) {
 }
 
 export const DEFAULT_ROOM: RoomConfig = {
-  name: '', about: '', password: '', slots: MAX_DRIVERS, road: 'D100', start: 0, weather: 0, change: 0, traffic: 1, freeLane: -1, grip: 100, damage: 100,
+  name: '', about: '', password: '', slots: MAX_DRIVERS, road: 'D100', start: 0, weather: 0, change: 0, traffic: 1, grip: 100, damage: 100,
   contact: true, gearbox: 'ANY', assist: true, inside: false, tuned: true, cars: []
 };
+
+/** A car by its id, or by one from before. */
+const carOf = (id: unknown) => PLAYER_CARS.find((car) => car.id === (MANUAL_VERSIONS[String(id)]?.car ?? id));
 
 export function cleanRoom(raw: unknown): RoomConfig {
   const def = DEFAULT_ROOM;
   const from = isObject(raw) ? raw : {};
-  const cars = Array.isArray(from.cars) ? PLAYER_CARS.filter(({ id }) => (from.cars as unknown[]).includes(id)).map(({ id }) => id) : [];
+  const picked = Array.isArray(from.cars) ? from.cars.slice(0, 200).map(carOf) : [], cars = PLAYER_CARS.filter((car) => picked.includes(car)).map(({ id }) => id);
   return {
     name: cleanText(from.name, ROOM_NAME_LENGTH) || 'Open road',
     about: cleanText(from.about, ABOUT_LENGTH),
@@ -147,7 +151,6 @@ export function cleanRoom(raw: unknown): RoomConfig {
     weather: whole(from.weather, 0, WEATHER_PRESETS.length - 1, def.weather),
     change: oneOf(from.change, CHANGES, def.change),
     traffic: whole(from.traffic, -1, TRAFFIC_LEVELS.length - 1, def.traffic),
-    freeLane: whole(from.freeLane, -1, 3, def.freeLane),
     grip: whole(from.grip, 80, 110, def.grip),
     damage: oneOf(from.damage, DAMAGES, def.damage),
     contact: yes(from.contact, def.contact),
@@ -161,7 +164,7 @@ export function cleanRoom(raw: unknown): RoomConfig {
 
 export function cleanDriver(raw: unknown): DriverInfo {
   const from = isObject(raw) ? raw : {};
-  const car = PLAYER_CARS.find(({ id }) => id === from.car) ?? PLAYER_CARS[0];
+  const car = carOf(from.car) ?? PLAYER_CARS[0];
   return {
     name: cleanText(from.name, NAME_LENGTH) || 'Driver',
     car: car.id,

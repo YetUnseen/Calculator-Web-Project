@@ -16,6 +16,7 @@ export const repairCost = (damage: number) => Math.max(20, Math.round(Math.round
 /** Which wheels the engine turns, as car makers write it. */
 const driveName = (rearDrive: number) => (rearDrive === 0 ? 'Front' : rearDrive === 1 ? 'Rear' : 'All four');
 
+
 /** What the choices do to the game. */
 export interface GarageActions {
   /** 0 if there is nothing to repair. */

@@ -1,11 +1,12 @@
 import { Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Texture } from 'three';
-import { clamp, damp, smoothstep } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
 import type { Weather } from '../data/weather';
 import { isLite } from '../render/lite';
 import { ORDER, shared } from '../render/shared';
 import type { Drive } from '../sim/Drive';
+import type { TransmissionMode } from '../sim/types';
 import type { Dashboard } from '../ui/Dashboard';
 import type { Lines } from '../vehicles/bodyGeometry';
 import { mirrorPlace } from '../vehicles/bodyParts';
@@ -15,7 +16,7 @@ import { cabinMaterial, cabinUniforms, LAMPS_INSIDE, STUFF } from './cabinMateri
 import { cabinOf, type CabinDesign } from './cabins';
 import { buildDash } from './dash';
 import { glassOf } from './glass';
-import { buildHandbrake, buildLever, STICK_PIVOT } from './levers';
+import { buildHandbrake, buildSelector, buildStick, STICK_PIVOT } from './levers';
 import { buildRear } from './rear';
 import { Room } from './Room';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
@@ -32,6 +33,8 @@ const MAP_SECONDS = 0.2;
 const LAMP = new Vector4();
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
 const turn = new Matrix4();
+/** Parts that are not wanted are as small as a point, far below the car. */
+const THERE = new Matrix4(), GONE = new Matrix4().makeScale(0, 0, 0).setPosition(0, -1, 0);
 /** Seconds a wiper takes there and back, and how long it then rests. */
 const WIPERS = { slow: [1.5, 1.6], snow: [1.5, 1], rain: [1.25, 0.35], fast: [0.95, 0.05] } as const;
 
@@ -61,6 +64,8 @@ export class Cockpit {
   /** Where the steering wheel, the gear lever, the handbrake and the wipers are fixed. */
   private readonly mount: Matrix4;
   private readonly stick = new Vector3();
+  private gearbox: TransmissionMode | null = null;
+  private readonly hasPaddles: boolean;
   private readonly brake = new Vector3();
   private readonly wiperFeet: Matrix4[] = [];
   private readonly arms: Arms;
@@ -70,12 +75,12 @@ export class Cockpit {
   private readonly sideMirrors: Mesh[] = [];
   private sinceCluster = 1;
   private sinceMap = 1;
-  private wipeTime = 0;
-  private wiping = false;
   private wiperAngle = 0;
+  /** How far the clutch is down. */
+  private clutch = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
-    this.map = new MapScreen(carName);
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
+    this.map = new MapScreen();
     const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype);
     const design: CabinDesign = seats === null ? own : { ...own, leather: seats, insert: seats };
     this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;
@@ -85,17 +90,20 @@ export class Cockpit {
     const rim = new Rim(design, truck);
 
     const [, footY, footZ] = room.glass(0, 0), [, topY, topZ] = room.glass(0, 1), [width] = room.glass(1, 0.4);
-    const length = Math.min(0.62, Math.hypot(topY - footY, topZ - footZ) * 0.84);
-    // At rest they lie along the foot of the glass and end just short of its edge
-    const first = length - width + 0.07;
-    this.plan = { pivots: [first, Math.min(width * 0.86, first + length * 0.96)], length, swing: 1.75 };
+    const length = Math.min(0.9, Math.hypot(topY - footY, topZ - footZ) * 0.88), swing = 1.72;
+    // The driver's blade swings up to the left edge of the glass, and at rest the other one ends just short of the right one
+    const first = 0.03 + length * Math.sin(swing - Math.PI / 2) - room.glass(1, 0.86)[0], end = width - 0.07;
+    const second = Math.max(first + 0.4, end - length * 0.85);
+    this.plan = { pivots: [first, second], lengths: [length, end - second], swing };
 
     const b = new CabinBuilder(!isLite());
     const places = buildDash(b, room, design);
     buildDoors(b, room, design);
     buildFloor(b, room, design);
     buildWheel(b, rim, design, wheel, truck);
-    const knob = buildLever(b, design, places.lever, truck);
+    const knob = buildStick(b, design, places.lever, truck);
+    b.on(BONE.automatic, () => buildSelector(b, design, places.lever, truck));
+    this.hasPaddles = own.lever !== 'stick';
     if (design.handbrake) buildHandbrake(b, places.handbrake, truck);
     buildSeat(b, -driverX, room.seatZ, room.hip, this.eye.y - 0.02, design);
     this.buildMirror(b);
@@ -117,7 +125,7 @@ export class Cockpit {
     this.stick.set(places.lever.x, places.lever.y - STICK_PIVOT, places.lever.z);
     this.brake.set(places.handbrake.x, places.handbrake.y, places.handbrake.z);
     this.arms = new Arms(rim, this.eye, knob);
-    this.arms.shift(0, 1, false, this.uniforms.uBones.value[BONE.lever], this.stick);
+    this.uniforms.uBones.value[BONE.lever].setPosition(this.stick);
     this.steer(0);
     this.uniforms.uBones.value[BONE.handbrake].setPosition(this.brake);
 
@@ -149,7 +157,20 @@ export class Cockpit {
     this.windscreen = new Windscreen(room.glass, this.plan);
     this.own.add(this.windscreen.mesh);
     this.group.add(this.cabin, this.own);
+    this.setGearbox('AUTO');
     this.look(false, false);
+  }
+
+  /** A stick and a third pedal are only there for a driver who shifts with them, and paddles for one who wants those. */
+  setGearbox(mode: TransmissionMode) {
+    if (mode === this.gearbox) return;
+    this.gearbox = mode;
+    const bones = this.uniforms.uBones.value, manual = mode === 'MANUAL';
+    for (const bone of [BONE.manual, BONE.clutch]) bones[bone].copy(manual ? THERE : GONE);
+    bones[BONE.automatic].copy(manual ? GONE : THERE);
+    bones[BONE.lever].copy(manual ? THERE.clone().setPosition(this.stick) : GONE);
+    this.arms.setStick(manual);
+    this.steer(0);
   }
 
   /** Tells the material where the car stands, and which street lamps shine in, just before it is drawn. */
@@ -186,8 +207,11 @@ export class Cockpit {
   private steer(angle: number, pulled = 0) {
     const bones = this.uniforms.uBones.value, wheel = bones[BONE.wheel];
     wheel.copy(this.mount).multiply(turn.makeRotationZ(angle));
+    const paddles = this.gearbox === 'SEMI' || (this.gearbox !== 'MANUAL' && this.hasPaddles);
     for (const side of [-1, 1]) {
-      bones[side < 0 ? BONE.leftPaddle : BONE.rightPaddle].makeRotationAxis(Y, pulled === side ? side * -0.13 : 0).setPosition(side * PADDLE.x, PADDLE.y, PADDLE.z + (pulled === side ? 0.008 : 0)).premultiply(wheel);
+      const paddle = bones[side < 0 ? BONE.leftPaddle : BONE.rightPaddle];
+      if (!paddles && this.gearbox) paddle.copy(GONE);
+      else paddle.makeRotationAxis(Y, pulled === side ? side * -0.13 : 0).setPosition(side * PADDLE.x, PADDLE.y, PADDLE.z + (pulled === side ? 0.008 : 0)).premultiply(wheel);
     }
     this.arms.pose(bones, angle);
   }
@@ -238,13 +262,13 @@ export class Cockpit {
     const { plan, room } = this, [edge] = room.glass(1, 0);
     plan.pivots.forEach((x, i) => {
       // Each turns in the plane through its foot, its tip at rest, and the glass above
-      const foot = new Vector3(...room.glass(x / edge, 0.01)), tip = new Vector3(...room.glass((x - plan.length) / edge, 0.01)), high = new Vector3(...room.glass(x / edge, 0.8));
+      const foot = new Vector3(...room.glass(x / edge, 0.01)), length = plan.lengths[i], tip = new Vector3(...room.glass((x + length) / edge, 0.01)), high = new Vector3(...room.glass(x / edge, 0.8));
       const across = tip.subVectors(foot, tip).normalize(), up = high.sub(foot);
       up.addScaledVector(across, -up.dot(across)).normalize();
       this.wiperFeet.push(new Matrix4().makeBasis(across, up, new Vector3().crossVectors(across, up)).setPosition(foot));
       b.on(i ? BONE.rightWiper : BONE.leftWiper, () => {
-        b.use({ color: 0x0b0c0d, rough: 0.55 }).bar([0, -0.012, -0.022], [-plan.length * 0.52, 0.004, -0.026], 0.006, 8);
-        b.at(-plan.length * 0.54, 0, -0.016, () => b.box(plan.length * 0.92, 0.009, 0.012, 0.003));
+        b.use({ color: 0x0b0c0d, rough: 0.55 }).bar([0, -0.012, 0.022], [-length * 0.52, 0.004, 0.026], 0.006, 8);
+        b.at(-length * 0.54, 0, 0.016, () => b.box(length * 0.92, 0.009, 0.012, 0.003));
       });
     });
     this.wipe();
@@ -266,15 +290,18 @@ export class Cockpit {
     const { player, weather, zone } = drive, bones = this.uniforms.uBones.value;
     this.uniforms.uSunIn.value.copy(toSun);
     const { speedKmh } = player;
-    const follow = clamp(drive.route.getCurvature(player.view.s) * Math.min(speedKmh, 180) * 2.2, -0.14, 0.14);
-    // In a car with a stick somebody has to move it, also when the game chooses the gears
+    this.setGearbox(player.transmissionMode);
+    if (player.transmissionMode === 'MANUAL') {
+      this.clutch += clamp((drive.input.clutch ? 1 : 0) - this.clutch, -dt * 7, dt * 9);
+      bones[BONE.clutch].makeTranslation(0, -0.05 * this.clutch, -0.075 * this.clutch);
+    }
     this.arms.shift(dt, player.gear, true, bones[BONE.lever], this.stick);
-    this.steer(clamp(-player.view.steer * 1.5 - follow, -1.7, 1.7), player.paddleAnimTimer > 0 ? Math.sign(player.paddleAnimDir) : 0);
+    this.steer(clamp(-player.view.steer * 1.5, -1.7, 1.7), player.paddleAnimTimer > 0 ? Math.sign(player.paddleAnimDir) : 0);
     bones[BONE.handbrake].makeRotationAxis(X, player.handbrake * 0.42).setPosition(this.brake);
     this.uniforms.uAccent.value.setHex(this.ambient ?? (zone.inTunnel ? 0xff7a2a : zone.zone === 'city' ? 0x9a4dff : 0x2a9dff));
 
     this.sweep(dt, wiperSpeed(drive.wiperMode, weather.precip));
-    this.windscreen.rush.value = clamp(speedKmh / 130, 0, 1.6);
+    this.windscreen.update(dt, clamp(speedKmh / 130, 0, 1.6), zone.inTunnel);
 
     const { blindSpot, signal } = drive;
     [blindSpot.left, blindSpot.right].forEach((there, i) => {
@@ -296,22 +323,14 @@ export class Cockpit {
     }
   }
 
+  /** Moves the blades on. Once they have set off they always go there and back. */
   private sweep(dt: number, speed: readonly [number, number] | null) {
-    const { wipe } = this.windscreen;
-    if (speed) {
-      const [sweep, rest] = speed;
-      if (!this.wiping) this.wipeTime = 0;
-      this.wiping = true;
-      this.wipeTime += dt;
-      const cycle = sweep + rest, now = this.wipeTime % cycle;
-      const u = Math.min(1, now / sweep);
-      this.wiperAngle = (u < 0.5 ? u * 2 : 2 - u * 2) * this.plan.swing;
-      wipe.value.set(now, sweep, cycle, this.wipeTime > sweep ? 1 : 0);
-    } else {
-      this.wiping = false;
-      this.wiperAngle *= 1 - damp(5, dt);
-      wipe.value.w = 0;
-    }
+    const { value } = this.windscreen.wipe;
+    value.x += dt;
+    value.z += dt;
+    if (speed && value.x >= value.y + speed[1]) value.set(0, speed[0], value.x, value.y);
+    const u = Math.min(1, value.x / value.y);
+    this.wiperAngle = (u < 0.5 ? u * 2 : 2 - u * 2) * this.plan.swing;
     this.wipe();
   }
 

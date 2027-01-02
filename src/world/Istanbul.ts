@@ -208,18 +208,21 @@ export class IstanbulBlock {
       this.when(end - 330, (s) => this.gantry(s, signs.turning(1), signs.turning(1)));
       if (!joins) this.when(end - 36, (s) => this.nameBoard(s, signs.turning(1)));
     }
-    if (map.branch) {
-      const exitS = map.branch.s - 40;
-      this.when(exitS - 1000, (s) => this.gantry(s, signs.link(0), signs.link(1)));
-      this.when(exitS - 375, (s) => this.gantry(s, signs.link(2), signs.link(1)));
-      this.when(exitS - 45, (s) => this.gantry(s, signs.link(2), map.motorway ? signs.link(1) : signs.distances(1)));
-      this.when(exitS + 132, (s) => this.nameBoard(s, signs.link(2)));
+    for (const branch of map.branches) {
+      const { s: fork, exit: { id } } = branch;
+      const exitS = fork - 40;
+      if (exitS < from - 200 || exitS > to + 1100) continue;
+      this.when(exitS - 1000, (s) => this.gantry(s, signs.link(id, 0), signs.link(id, 1)));
+      this.when(exitS - 375, (s) => this.gantry(s, signs.link(id, 2), signs.link(id, 1)));
+      this.when(exitS - 45, (s) => this.gantry(s, signs.link(id, 2), id === 'kurtkoy' ? signs.distances(1) : signs.link(id, 1)));
+      // On the strip between the two, as soon as there is room for it
+      if (fork < to && fork > from - 300) this.when(fork + branch.split.nose + 16, (s) => this.nameBoard(s, signs.link(id, 2)));
     }
 
     drawRoadside({
       strand, map, from, to, signs, small, props: this.props, boards: this.boards, place: (s, d, up) => this.place(s, d, up),
       isTaken: (s) => [-8, 8].some((k) => map.bridgeAt(s + k) || map.tunnelAt(s + k)) || map.turnAt(s) !== null || strand.route.gateNear(s, 70) !== null || !!strand.route.isNearInterchange(s, 200, 500)
-        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26)
+        || strand.row(s).platform > 0 || strand.row(s).openRight > 0 || map.meta.over.some(([at]) => Math.abs(at - s) < 26) || this.inExit(s)
     });
     yield;
     if (this.props.vertexCount + this.small.vertexCount) {
@@ -230,6 +233,15 @@ export class IstanbulBlock {
     }
     if (!this.pavement.isEmpty) this.addMesh(new Mesh(this.pavement.build(), materials.street), false, ORDER.road);
     if (!this.boards.isEmpty) this.addMesh(new Mesh(this.boards.build(), signs.material), false, ORDER.prop);
+  }
+
+  /** Whether an exit runs right beside the road here. */
+  private inExit(s: number) {
+    const { map, strand } = this;
+    return map.besideOther(s) && [strand.row(s).right + 2.5, OPPOSING_OUTER - 2.5].some((d) => {
+      const { x, z } = strand.point(s, d, 0, { x: 0, y: 0, z: 0 });
+      return map.inOther(x, z, 1);
+    });
   }
 
   private addMesh(mesh: Mesh, casts: boolean, order: number) {
@@ -411,13 +423,14 @@ export class IstanbulBlock {
 
   /** Streets right beside the D-100 lie as high as it does, and come down to the land further out. */
   private beside(y: number, x: number, z: number) {
-    const { ground, strand } = this;
-    const { path } = strand;
-    const place = path.locate(x, z, ground.s, this.spotted);
+    const { path } = this.strand;
+    // The land may have measured from another road, so that it cannot tell where on this one it is
+    const place = path.locate(x, z, (this.from + this.to) / 2, this.spotted);
     const right = place.d > -8;
     const out = right ? place.d - wide(ROAD_RIGHT) : wide(OPPOSING_OUTER) - place.d;
     if (out > 19 || out < 0 || this.map.bridgeAt(place.s)) return y;
-    const level = path.point(place.s, place.d, -0.08, this.edge).y;
+    const { x: px, y: level, z: pz } = path.point(place.s, place.d, -0.08, this.edge);
+    if (Math.abs(px - x) + Math.abs(pz - z) > 1) return y;
     // ... and run on underneath the side road of a bus stop
     if (right && this.stop && this.covers(place.s, place.d, 0)) return level - 0.25;
     return level + (y - level) * smoothstep(9.5, 19, out);

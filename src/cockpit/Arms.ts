@@ -38,6 +38,8 @@ const HANDS = [
 
 /** The driver's arms: the hands on the rim, or the right one on the gear lever, and the elbows where they have to be for that. */
 export class Arms {
+  /** Whether there is a stick to hold. */
+  private stick = false;
   /** How the right hand lies on the gear lever's knob, in the lever's space. */
   private readonly onKnob = new Matrix4();
   private reach = 0;
@@ -46,16 +48,21 @@ export class Arms {
 
   private readonly rim: Rim;
   private readonly eye: Vector3;
-  private readonly knob: number | null;
 
-  /** @param knob how high the knob of the gear lever is over its pivot, or null where there is none to hold */
-  constructor(rim: Rim, eye: Vector3, knob: number | null) {
+  /** @param knob how high the knob of the gear lever is over its pivot */
+  constructor(rim: Rim, eye: Vector3, knob: number) {
     this.rim = rim;
     this.eye = eye;
-    this.knob = knob;
     X.set(0.3, 0.95, 0.06).normalize();
     Z.set(0.1, 0, 1).addScaledVector(X, -X.dot(Z)).normalize();
-    this.onKnob.makeBasis(X, Y.crossVectors(Z, X), Z).setPosition(0, (knob ?? 0) + 0.004, 0);
+    this.onKnob.makeBasis(X, Y.crossVectors(Z, X), Z).setPosition(0, knob + 0.004, 0);
+  }
+
+  /** With a stick the hand has something to do. */
+  setStick(there: boolean) {
+    this.stick = there;
+    this.stay = this.reach = 0;
+    this.gear = null;
   }
 
   /** How far the lever is moved over to a gear: across and along the car, in radians. */
@@ -72,8 +79,9 @@ export class Arms {
    * @param gear -1 for reverse, 0 for none @param byHand whether the lever waits for the hand @param pivot where the lever turns
    */
   shift(dt: number, gear: number, byHand: boolean, lever: Matrix4, pivot: Vector3) {
-    if (this.knob === null) return;
-    if (this.gear !== null && gear !== this.gear && byHand) this.stay = STAY;
+    if (!this.stick) return;
+    if (this.gear === null) [this.lean[0], this.lean[1]] = this.gate(gear);
+    else if (gear !== this.gear && byHand) this.stay = STAY;
     this.gear = gear;
     const wanted = this.stay > 0 ? 1 : 0;
     this.reach = clamp(this.reach + clamp(wanted - this.reach, -dt / (REACH * 1.5), dt / REACH), 0, 1);

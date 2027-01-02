@@ -8,7 +8,7 @@ import { BAY, BAY_D, bayWidth, besideIsland, NOSE, nextStop, PLATFORM, STOP_LINE
 import { newFlow, Wave, type Flow } from './flow';
 import type { HighwayPlayer } from './player';
 import type { RoadFeatures } from './roadFeatures';
-import type { CityRouteController } from './route';
+import { FORK_AFTER_EXIT, splitAt, type CityRouteController, type Parting } from './route';
 import type { BusStop } from './busStops';
 import type {
   BlindSpot, DriverSignals, HazardInfo, LaneItem, Npc, RadarInfo, RoadBounds, Temper, UpcomingExit, ZoneInfo
@@ -20,6 +20,7 @@ export const SHOULDER = 4;
 const LANES = 5;
 const SHOULDER_D = wide(8.42);
 const EXIT_LANE_D = wide(9.25);
+const place = { u: 0, d: 0 };
 /** The patrol car at a speed trap stands as far over as it can. */
 export const PATROL_D = wide(8.72);
 /** Nobody gets out of their lane before this much of the car is over the line. */
@@ -191,8 +192,6 @@ export class HighwayTraffic {
   flow: Flow = newFlow();
   /** Without traffic there is only what was put there. */
   on = true;
-  /** A lane that the others leave to the player, -1 for none. */
-  freeLane = -1;
   /** How many metres ahead a queue is as dense as it gets, and where it ends: fewer for slow computers. */
   queueReach: readonly [dense: number, end: number] = [230, 400];
   /** Whether the player can hit them. */
@@ -223,6 +222,8 @@ export class HighwayTraffic {
   private readonly askers: LaneItem[] = [];
   /** Broken-down and parked cars on the shoulder nearby. */
   private readonly parked: LaneItem[] = [];
+  /** Those who stayed on the road that the player left last. */
+  readonly leftBehind: Npc[] = [];
   /** What stands on the road itself. */
   private readonly wrecks: LaneItem[] = [];
   /** The police car that has just written the player up, and for how long it follows. */
@@ -384,6 +385,8 @@ export class HighwayTraffic {
       exitingState: 'NONE',
       exitedExitS: null,
       exitCountedSlot: -1,
+      aside: 0,
+      turned: 0,
       wreck: 0,
       shaken: 0,
 
@@ -473,8 +476,7 @@ export class HighwayTraffic {
 
   /** Whether cars belong into a lane at all. */
   private isUsed(lane: number) {
-    if (lane === this.freeLane) return false;
-    return lane < SHOULDER || (this.flow.jam > 0.4 && this.freeLane !== 3);
+    return lane < SHOULDER || this.flow.jam > 0.4;
   }
 
   /** How much further apart cars are at a place than in the middle of the queue: where nobody sees it, fewer are enough. */
@@ -625,15 +627,58 @@ export class HighwayTraffic {
   /** One of the few cars of an empty road. */
   private putSparse(s: number, wanted = 0) {
     for (let tries = 0; tries < 6; tries++) {
-      const lane = Math.floor(this.rng() * 4);
-      if (lane === this.freeLane) continue;
-      const npc = this.put(s, lane, undefined, 800);
+      const npc = this.put(s, Math.floor(this.rng() * 4), undefined, 800);
       if (!npc || !wanted || (npc.v - this.player.v) * wanted > 1.5) return npc;
       // It would only leave again
       this.vehicles.pop();
       this.stats.spawned--;
     }
     return null;
+  }
+
+  /** Whether the player is right behind someone who takes an exit, and may be on the way there too. */
+  private follows({ s }: Npc, exitS: number) {
+    const { player } = this, exit = this.route._rampBeside(exitS + FORK_AFTER_EXIT + 1);
+    if (!exit || player.d < wide(7.35) || player.s < exitS - 180) return false;
+    const end = exitS + FORK_AFTER_EXIT + splitAt(exit).nose;
+    return player.s < end && s < end + 15;
+  }
+
+  /** The player has taken an exit, and with them whoever was in the lane for it. The others drive on along the road that was left: nobody meets them any more. */
+  changeRoad({ split, s, exitS }: Parting, car: HighwayPlayer) {
+    const { vehicles, leftBehind } = this;
+    this.player.s = car.s;
+    this.player.d = car.d;
+    leftBehind.length = 0;
+    for (let i = vehicles.length - 1; i >= 0; i--) {
+      const npc = vehicles[i];
+      if (npc.exitedExitS !== exitS || npc.d < wide(6.4)) {
+        leftBehind.push(npc);
+        this.removeNPCAt(i);
+        continue;
+      }
+      if (npc.s <= s) continue;
+      npc.yaw -= split.toRamp(npc.s - s, npc.d, place);
+      npc.s = s + place.u;
+      npc.d = place.d;
+      npc.prevYaw -= split.toRamp(npc.prevS - s, npc.prevD, place);
+      npc.prevS = s + place.u;
+      npc.prevD = place.d;
+      npc.shoulderD -= npc.aside;
+      npc.maxD -= npc.aside;
+      npc.aside = npc.turned = 0;
+    }
+  }
+
+  /** Someone who was only looked at until now joins in, if there is room. */
+  adopt(typeKey: ArchetypeId, s: number, d: number, v: number, paint: number): Npc | null {
+    const lane = this.laneAt(d);
+    if (this.led || [this.player, ...this.vehicles].some((other) => Math.abs(other.s - s) < 12 && Math.abs(other.d - d) < 2.4)) return null;
+    const npc = this.createNPC(s, lane, v, typeKey);
+    npc.d = npc.prevD = d;
+    npc.paint = paint;
+    npc.wantsExit = false;
+    return npc;
   }
 
   /** Takes away who is out of sight, and brings new ones to both ends of every lane. */
@@ -645,8 +690,7 @@ export class HighwayTraffic {
     let first = -Infinity, last = Infinity;
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const npc = vehicles[i];
-      const left = npc.exitedExitS !== null && npc.d > wide(7.5) && npc.s > npc.exitedExitS + 25 && zone === 'highway'
-        && !(player.d >= wide(7.35) && Math.abs(player.s - npc.exitedExitS) < 180);
+      const left = npc.exitedExitS !== null && npc.d > wide(7.5) && npc.s > npc.exitedExitS + 25 && zone === 'highway' && !this.follows(npc, npc.exitedExitS);
       if (left || npc.s < back - MARGIN || npc.s > front + MARGIN) {
         this.removeNPCAt(i);
         continue;
@@ -897,6 +941,10 @@ export class HighwayTraffic {
     // In a jam people use all of the room beside an exit, and not just its lane
     const extra = bounds.hasExitLane || bounds.hasMergeLane;
     npc.shoulderD = Math.min(extra ? EXIT_LANE_D + (npc.mergeEndS === null ? this.flow.jam * ((npc.id % 3) * 1.15 - 0.5) : 0) : SHOULDER_D, npc.maxD - 0.16);
+    if (npc.exitedExitS !== null && npc.laneState === 'EXITING') {
+      npc.maxD = wide(13.25) + npc.aside - npc.width / 2;
+      npc.shoulderD = EXIT_LANE_D + npc.aside;
+    }
     const stop = route.stopNear(s, 160);
     if (stop) {
       if (npc.laneState !== 'CALLING') besideIsland(npc, stop, s, npc.d, npc.width / 2);
@@ -1132,7 +1180,7 @@ export class HighwayTraffic {
   }
 
   private mayUse(npc: Npc, lane: number) {
-    if (lane < 0 || lane > SHOULDER || lane === this.freeLane || npc.gated) return false;
+    if (lane < 0 || lane > SHOULDER || npc.gated) return false;
     if (lane === SHOULDER) return npc.shoulderOpen && npc.lane === 3 && !npc.isHeavy && npc.width < 2 && this.isUsed(SHOULDER) && (npc.temper === 'spirited' || npc.temper === 'brisk' || (npc.temper === 'commuter' && npc.id % 3 === 0));
     if (npc.isHeavy && lane === 0) return false;
     return lane > 1 || (npc.typeKey !== 'semi' && !isBus(npc.typeKey));
@@ -1146,27 +1194,20 @@ export class HighwayTraffic {
   /** The lane someone has to go to, whether they like it or not, or -1. */
   private must(npc: Npc) {
     const { lane } = npc;
-    const { freeLane } = this;
     if (lane === SHOULDER) return npc.shoulderOpen ? -1 : 3;
-    if (lane === freeLane) {
-      if (npc.wantsExit && lane === 3 && npc.exitingState === 'NEAR') return -1;
-      if (lane === 0) return 1;
-      if (lane === 3 || npc.preferredLane < lane) return lane - 1;
-      return lane + 1;
-    }
-    if (npc === this.chaser && this.playerLane !== lane && this.playerLane !== freeLane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
+    if (npc === this.chaser && this.playerLane !== lane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
     // Something stands in the way
     const list = this.lanes[lane];
     for (let i = npc.at + 1; i < list.length && i < npc.at + 5; i++) {
       const other = list[i];
       if (other.s - npc.s > 130) break;
       if (!other.stuck && !(other.wreck && other.v < 1)) continue;
-      const left = lane > 0 ? this.prospect(npc, lane - 1, 30) + (lane - 1 === freeLane ? -1 : 0) : -9;
-      const right = lane < 3 ? this.prospect(npc, lane + 1, 30) + (lane + 1 === freeLane ? -1 : 0) : -9;
+      const left = lane > 0 ? this.prospect(npc, lane - 1, 30) : -9;
+      const right = lane < 3 ? this.prospect(npc, lane + 1, 30) : -9;
       return left > right ? lane - 1 : lane + 1;
     }
     if (npc.wantsExit && npc.exitingState === 'NEAR' && lane < 3) return lane + 1;
-    if (lane < 3 && lane + 1 !== freeLane && this.nearsStop(npc)) return lane + 1;
+    if (lane < 3 && this.nearsStop(npc)) return lane + 1;
     return -1;
   }
 
@@ -1347,7 +1388,8 @@ export class HighwayTraffic {
       // The body settles back instead of jumping
       npc.accel = Math.min(0, npc.accel + 18 * dt);
     }
-    npc.s += npc.v * dt;
+    npc.s += npc.v * Math.cos(npc.turned) * dt;
+    if (npc.exitedExitS !== null && npc.laneState === 'EXITING') this.alongRamp(npc, npc.exitedExitS);
 
     // Most people keep a foot on the brake while they stand
     if (npc.v < 0.3) npc.braking = npc.wreck > 0 ? false : npc.id % 5 !== 0;
@@ -1376,7 +1418,7 @@ export class HighwayTraffic {
       npc.vd += clamp(clamp((aim - npc.d) * 0.9, -most, most) - npc.vd, -1.35 * dt, 1.35 * dt);
       npc.vd = clamp(npc.vd, -v * 0.42, v * 0.42);
       npc.d += npc.vd * dt;
-      if (v > 0.4) npc.yaw += (Math.atan2(npc.vd, v) - npc.yaw) * Math.min(1, 9 * dt);
+      if (v > 0.4) npc.yaw += (Math.atan2(npc.vd, v) + npc.turned - npc.yaw) * Math.min(1, 9 * dt);
     }
     if (npc.spin !== 0) {
       npc.yaw += npc.spin * dt;
@@ -1386,6 +1428,18 @@ export class HighwayTraffic {
     const turning = (npc.yaw - before) / dt;
     npc.steerAngle += (clamp((turning * npc.length * 0.6) / Math.max(v, 2.5), -0.45, 0.45) - npc.steerAngle) * Math.min(1, 7 * dt);
     npc.roll += (clamp(turning * v * 0.007, -0.04, 0.04) - npc.roll) * Math.min(1, 6 * dt);
+  }
+
+  /** Keeps someone on the ramp that they took, as long as that is still told by metres of the road. */
+  private alongRamp(npc: Npc, exitS: number) {
+    const v = npc.s - exitS - FORK_AFTER_EXIT, exit = v > 0 ? this.route._rampBeside(exitS + FORK_AFTER_EXIT + 1) : null;
+    if (!exit) return;
+    const split = splitAt(exit), moved = split.offset(v) - npc.aside;
+    npc.aside += moved;
+    npc.d += moved;
+    npc.shoulderD += moved;
+    npc.maxD += moved;
+    npc.turned = split.turned(v);
   }
 
   private tickTimers(npc: Npc, dt: number, highBeams: boolean, night: boolean) {

@@ -28,6 +28,8 @@ const WHOLE_WAY = 600;
 export const BARRIER_COST = 250;
 /** Faster than this the barrier is not open in time. */
 export const BARRIER_KMH = 70;
+/** How high it hangs over the road. */
+export const BARRIER_UP = 1.08;
 export const GATE_LIMIT_KMH = 40;
 
 /** What is paid at a gate by someone who came onto the toll road at `from`, both in metres of the survey. */

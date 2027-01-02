@@ -1,5 +1,6 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
 import { BUS_STOPS } from '../sim/busStops';
+import { exitsFrom, LINK, type Exit } from '../sim/exits';
 import { GATE_LIMIT_KMH, TOLL_GATES, tollBetween } from '../sim/tolls';
 import type { D100Map, Place, Way } from '../sim/d100';
 import { MOTORWAY_FROM } from './motorwayDetails';
@@ -21,10 +22,14 @@ export class IstanbulSigns {
   private readonly rows: number;
   /** In the order in which one comes to them. */
   private readonly places: Place[];
+  /** The exits on this way. */
+  private readonly exits: readonly (Pick<Exit, 'id' | 'sign'> & Partial<Pick<Exit, 'ahead' | 'from'>>)[];
 
   constructor(private readonly map: D100Map, private readonly way: Way) {
+    const exits = exitsFrom(map.motorway, way);
+    this.exits = this.hasStops ? [LINK, ...exits] : exits;
     this.places = way > 0 ? map.places : [...map.places].reverse();
-    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0) + 3 + (map.motorway ? 4 + TOLL_GATES.length : 0) + 2) / COLUMNS);
+    this.rows = Math.ceil((map.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0) + this.exits.length * 3 + (map.motorway ? 4 + TOLL_GATES.length : 0) + 2) / COLUMNS);
     this.material = signSurface(this.paint());
   }
 
@@ -63,23 +68,27 @@ export class IstanbulSigns {
     return this.cell(this.places.length * EACH + 2 + index);
   }
 
-  /** The exit to the motorway: 0 a kilometre ahead of it, 2 right before it, 1 what the motorway leads to. On the motorway's way back the exit to turn round, and 1 is what lies straight ahead. */
-  link(index: 0 | 1 | 2) {
-    return this.cell(this.links + index);
+  /** An exit: 0 a kilometre ahead of it, 2 right before it, 1 what lies straight ahead, or what the motorway leads to. */
+  link(id: string, index: 0 | 1 | 2) {
+    return this.cell(this.links + this.exits.findIndex((exit) => exit.id === id) * 3 + index);
   }
 
   /** At a toll plaza: 0 a kilometre ahead of it, 1 right before it, 2 what the way costs, 3 over a lane, and from 4 on the plazas' names, in the upper half. */
   toll(index: number) {
-    return this.cell(this.links + 3 + index);
+    return this.cell(this.afterLinks + index);
   }
 
   /** What stands beside the road: 0 the digits from 0 to 9 side by side, in the upper half, 1 the sign of an emergency phone, in the left half. */
   detail(index: 0 | 1) {
-    return this.cell(this.links + 3 + (this.map.motorway ? 4 + TOLL_GATES.length : 0) + index);
+    return this.cell(this.afterLinks + (this.map.motorway ? 4 + TOLL_GATES.length : 0) + index);
   }
 
   private get links() {
     return this.places.length * EACH + 2 + (this.hasStops ? BUS_STOPS.length : 0);
+  }
+
+  private get afterLinks() {
+    return this.links + this.exits.length * 3;
   }
 
   /** Where the road leads on at its end: 0 a kilometre ahead of that, 1 right before it. */
@@ -184,7 +193,7 @@ export class IstanbulSigns {
       });
     }
     if (motorway) {
-      const first = this.links + 3, [from, to] = TOLL_GATES;
+      const first = this.afterLinks, [from, to] = TOLL_GATES;
       for (const [index, far] of [[0, '1000 m'], [1, '300 m']] as const) board(first + index, GREEN, '#ffffff', () => {
         g.textAlign = 'left';
         text('Gişeler', 24, 52, 52, 190);
@@ -225,7 +234,7 @@ export class IstanbulSigns {
         g.restore();
       });
     }
-    const details = this.links + 3 + (motorway ? 4 + TOLL_GATES.length : 0);
+    const details = this.afterLinks + (motorway ? 4 + TOLL_GATES.length : 0);
     g.save();
     g.translate((details % COLUMNS) * CELL_W, Math.floor(details / COLUMNS) * CELL_H);
     g.fillStyle = motorway ? GREEN : BLUE;
@@ -242,31 +251,26 @@ export class IstanbulSigns {
     g.textAlign = 'center';
     text('SOS', 80, 82, 78, 140, 800);
     g.restore();
-    if (motorway && way < 0) {
-      for (const [index, far] of [[0, '1000 m'], [2, '']] as const) board(this.links + index, GREEN, '#ffffff', () => {
+    this.exits.forEach(({ sign, ahead, from }, i) => {
+      const first = this.links + i * 3, turns = !!ahead;
+      // Signs are green on the motorway, and where they lead to it
+      const colour = (words: string) => ((motorway && from && from.s > MOTORWAY_FROM) || /Akyazı|O - 7/.test(words) ? GREEN : BLUE);
+      for (const [index, far] of [[0, '1000 m'], [2, '']] as const) board(first + index, colour(sign.join()), '#ffffff', () => {
         g.textAlign = 'left';
-        text('Akyazı', 24, far ? 42 : 54, 46, 190);
-        text('U dönüşü', 24, far ? 86 : 108, 32, 180, 600);
+        text(sign[0], 24, far ? 42 : 54, 46, turns ? 180 : 210);
+        text(sign[1], 24, far ? 86 : 108, 32, turns ? 180 : 200, 600);
         text(far, 24, 128, 30, 150, 600);
-        roundAgain();
+        if (turns) roundAgain();
+        else arrow(266, 84, 0.75, 74);
       });
-      board(this.links + 1, BLUE, '#ffffff', () => {
-        g.textAlign = 'left';
-        text('İstanbul', 24, 54, 46, 210);
-        text('Sabiha Gökçen', 24, 108, 32, 210, 600);
-        arrow(272, 84, 0, 74);
-      });
-    }
-    if (hasStops) {
-      const first = this.links;
-      for (const [index, way] of [[0, '1000 m'], [2, '']] as const) {
-        board(first + index, BLUE, '#ffffff', () => {
+      if (ahead) {
+        board(first + 1, colour(ahead.join()), '#ffffff', () => {
           g.textAlign = 'left';
-          text('Kurtköy', 24, way ? 42 : 54, 46, 210);
-          text('Sabiha Gökçen', 24, way ? 86 : 108, 32, 200, 600);
-          text(way, 24, 128, 30, 150, 600);
-          arrow(266, 84, 0.75, 74);
+          text(ahead[0], 24, 54, 46, 210);
+          text(ahead[1], 24, 108, 32, 210, 600);
+          arrow(272, 84, 0, 74);
         });
+        return;
       }
       board(first + 1, GREEN, '#ffffff', () => {
         g.textAlign = 'left';
@@ -277,7 +281,7 @@ export class IstanbulSigns {
         text('Kuzey Marmara', 24, 88, 34, 272);
         text('İzmit  Akyazı', 24, 128, 30, 272, 600);
       });
-    }
+    });
     if (hasStops) BUS_STOPS.forEach(({ name, lines }, i) => {
       board(places.length * EACH + 2 + i, '#f4f5f1', '#15181b', () => {
         g.fillStyle = BLUE;

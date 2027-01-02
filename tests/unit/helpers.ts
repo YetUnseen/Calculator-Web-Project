@@ -9,7 +9,7 @@ import { SaveFile } from '../../src/save/saveData';
 
 export type TestCar = HighwayPlayer & { specs: CarSpecs };
 /** Stand-ins have only what the car uses. */
-export type Road = Pick<CityRouteController, 'getSlope' | 'getCurvature' | 'getRoadBounds' | 'stopNear' | 'gateNear'>;
+export type Road = Pick<CityRouteController, 'getSlope' | 'getCurvature' | 'getRoadBounds' | 'openSides' | 'stopNear' | 'gateNear'>;
 
 export const STEP = 1 / 60;
 export const NO_TRAFFIC = { vehicles: [], around: [], onPlayerCollision() {} } as unknown as HighwayTraffic;
@@ -21,6 +21,7 @@ export const OPEN_ROAD: Road = {
   getCurvature: () => 0,
   stopNear: () => null,
   gateNear: () => null,
+  openSides: (bounds) => bounds,
   getRoadBounds: (_s, out) =>
     Object.assign(out as RoadBounds, { minD: -200, maxD: 200, shoulderLeftD: -190, shoulderRightD: 190, bankAngle: 0 })
 };

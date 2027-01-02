@@ -23,6 +23,10 @@ test('every stop has room beside the real road, and every line has stops of its 
       assert.ok(!map.occupied(p.x + Math.cos(turn) * out, p.z + Math.sin(turn) * out, at, 0), `a house stands in ${name}`);
     }
     for (const [at, , width] of map.meta.over) assert.ok(Math.abs(at - s) > PLATFORM + width / 2, `a bridge crosses ${name}`);
+    for (let seed = 1; seed < 20; seed++) {
+      route.radars = { seed, shared: false };
+      assert.ok(new RoadFeatures(route).getRadarInfo(s + BAY.from - 40).radarS > s + BAY.to, `a speed trap stands in the side road of ${name}`);
+    }
     const radar = features.getRadarInfo(s + BAY.from - 40).radarS, hazard = features.getShoulderHazardInfo(s + BAY.from - 40).hazardS;
     assert.ok(radar > s + BAY.to && hazard > s + BAY.to, `something stands in the side road of ${name}`);
   });

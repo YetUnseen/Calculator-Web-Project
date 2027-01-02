@@ -1,10 +1,11 @@
 import { CHASSIS } from '../data/chassis';
 import { clamp } from '../core/math';
+import { nextDay } from '../data/daily';
 import { goalOf, type Goal, type GoalId } from '../data/goals';
-import type { CarSpecs, TransmissionMode } from './types';
+import type { CarSpecs, GearboxRule, TransmissionMode } from './types';
 import {
   makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
-  TRANSMISSION_MODES, GAUGE_STYLES,
+  GAUGE_STYLES, TRANSMISSION_MODES,
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
 import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type CarDef, type UpgradeKey } from '../data/cars';
@@ -157,12 +158,22 @@ export class HighwayEconomy {
     this.save();
   }
 
-  getTransmission() {
-    return this.state.transmissionMode;
+  /** What a room wants: everyone as they like, shifting for themselves, or with the clutch. */
+  gearboxRule: GearboxRule = 'ANY';
+
+  /** How the car shifts: as the player wants it, as far as the room allows that. By itself unless they chose otherwise. */
+  getTransmission(): TransmissionMode {
+    const { gearboxRule: rule, state: { transmissionMode: wanted } } = this;
+    return rule === 'MANUAL' ? 'MANUAL' : rule === 'SHIFT' && wanted === 'AUTO' ? 'SEMI' : wanted;
+  }
+
+  /** Whether the room allows that gearbox. Without a room all of them are. */
+  allows(mode: TransmissionMode) {
+    return this.gearboxRule === 'ANY' || mode === 'MANUAL' || (this.gearboxRule === 'SHIFT' && mode === 'SEMI');
   }
 
   setTransmission(mode: TransmissionMode) {
-    if (!TRANSMISSION_MODES.includes(mode)) return false;
+    if (!TRANSMISSION_MODES.includes(mode) || !this.allows(mode)) return false;
     this.state.transmissionMode = mode;
     this.save();
     return true;
@@ -226,7 +237,7 @@ export class HighwayEconomy {
     const brakeWeatherBonus = 1 + upg.brakes * 0.05;
     const gripMult = carDef.baseGrip * (1 + upg.tires * 0.06 + upg.aero * 0.05);
     const weatherGripMult = carDef.weatherGrip * (1 + upg.tires * 0.09);
-    const gearCount = upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
+    const gearCount = this.getTransmission() === 'MANUAL' ? 6 : upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
     const shiftTimeMult = Math.max(0.35, 1 - upg.transmission * 0.15);
     const damageResist = Math.max(0.22, (1 / carDef.durability) * (1 - upg.chassis * 0.11));
     const baseTurbo = carDef.turboLevel;
@@ -304,8 +315,9 @@ export class HighwayEconomy {
 
   /**
    * Award continuous distance earnings while driving (zero earnings on emergency shoulders).
+   * @param extra what the same stretch is worth on top, see `pay.ts`
    */
-  awardDistance(deltaMeters: number, speedKmh: number, onShoulder: boolean, payMult: number) {
+  awardDistance(deltaMeters: number, speedKmh: number, onShoulder: boolean, payMult: number, extra = 0) {
     if (deltaMeters <= 0 || speedKmh < 10) return;
     const km = deltaMeters / 1000;
     this.state.totalDistanceKm += km;
@@ -323,7 +335,8 @@ export class HighwayEconomy {
     }
 
     const speedBonus = clamp(0.95 + Math.max(0, speedKmh - 50) / 150, 1.0, 2.25);
-    this._earn(km * 120 * speedBonus * payMult * this.streakMult * earningsMult);
+    // The streak grows with the distance, so it counts for half where there is little of that
+    this._earn((km * 120 * speedBonus * payMult * this.streakMult + extra * (1 + this.streakMult) / 2) * earningsMult);
   }
 
   /** Wears the streak down gradually, `amount` at a time. */
@@ -370,22 +383,22 @@ export class HighwayEconomy {
     return this._earn(earned);
   }
 
-  awardCityArrival() {
+  awardCityArrival(payMult = 1) {
     this.state.stats.citiesVisited += 1;
     const { earningsMult } = this._getEarningsMultipliers();
-    const earned = Math.round(450 * this.streakMult * earningsMult);
+    const earned = Math.round(450 * payMult * this.streakMult * earningsMult);
     return this._earn(earned);
   }
 
   /** For reaching the next place on the D-100. */
-  awardPlace() {
+  awardPlace(payMult = 1) {
     const { earningsMult } = this._getEarningsMultipliers();
-    return this._earn(Math.round(160 * this.streakMult * earningsMult));
+    return this._earn(Math.round(160 * payMult * this.streakMult * earningsMult));
   }
 
-  awardCityComplete() {
+  awardCityComplete(payMult = 1) {
     const { earningsMult } = this._getEarningsMultipliers();
-    const earned = Math.round(950 * this.streakMult * earningsMult);
+    const earned = Math.round(950 * payMult * this.streakMult * earningsMult);
     return this._earn(earned);
   }
 
@@ -406,16 +419,27 @@ export class HighwayEconomy {
     return paid;
   }
 
-  /** Counts towards a goal: `amount` more, or for a speed as much as that. Returns the step that this completes, which is paid at once. */
+  /** Counts towards a goal: `amount` more, or for a speed or a height as much as that. Returns the step that this completes, which is paid at once. */
   countGoal(id: GoalId, amount = 1): { goal: Goal; target: number; reward: number } | null {
     const goal = goalOf(id), state = this.state.goals[id], step = goal.steps[state.paid];
-    state.have = goal.unit === 'kmh' ? Math.max(state.have, amount) : state.have + amount;
+    state.have = goal.unit === 'kmh' || goal.unit === 'm' ? Math.max(state.have, amount) : state.have + amount;
     this._unsaved = true;
     if (!step || state.have < step[0]) return null;
     state.paid++;
     this._earn(step[1]);
     this.save();
     return { goal, target: step[0], reward: step[1] };
+  }
+
+  /** Pays the bonus of a new day, once. */
+  claimDay(today: string) {
+    const next = nextDay(this.state.daily, today);
+    if (!next) return null;
+    const { day, row, reward } = next;
+    this.state.daily = { day, row };
+    this._earn(reward);
+    this.save();
+    return { row, reward };
   }
 
   applyFine(amount: number) {

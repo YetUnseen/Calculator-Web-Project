@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import {
   cleanDriver, cleanHit, cleanRoom, cleanState, cleanTraffic, FLAG, isNumber,
   type CarState, type RoomConfig, type RoomDriver, type RoomInfo, type ToGame
@@ -54,6 +54,7 @@ export class Room {
   private nextId = 1;
   private ticks = 0;
   private weatherAt: number;
+  private seed = randomInt(2 ** 31);
   private readonly removed = new Set<string>();
 
   constructor(config: RoomConfig, now: number, id = '', lasting = false) {
@@ -65,7 +66,7 @@ export class Room {
 
   get info(): RoomInfo {
     const { password, ...open } = this.config;
-    return { ...open, id: this.id, locked: password !== '', drivers: this.clients.length, host: this.host };
+    return { ...open, id: this.id, locked: password !== '', drivers: this.clients.length, host: this.host, seed: this.seed };
   }
 
   send(message: ToGame, except?: Client) {
@@ -130,6 +131,8 @@ export class Room {
     const at = this.clients.indexOf(client);
     if (at < 0) return;
     this.clients.splice(at, 1);
+    // Whoever comes next finds other speed traps
+    if (!this.clients.length) this.seed = randomInt(2 ** 31);
     client.room = null;
     client.driver = null;
     this.send({ k: 'out', id: client.id });

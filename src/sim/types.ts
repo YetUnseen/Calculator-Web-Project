@@ -5,12 +5,18 @@ import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
 import type { City } from './route';
 
+/** By itself, with paddles at the wheel, or with a stick and a clutch. */
 export type TransmissionMode = 'AUTO' | 'SEMI' | 'MANUAL';
+/** What a room asks for: anything, no automatic, or only the stick. */
+export type GearboxRule = 'ANY' | 'SHIFT' | 'MANUAL';
 export type BeamMode = 'off' | 'short' | 'long';
 /** -1 left, 0 off, 1 right, 2 hazard lights */
 export type Signal = -1 | 0 | 1 | 2;
 
 /** Everything the simulation needs to know about a car, with its upgrades worked in. */
+/** What came of turning the key: the engine starts or stops, or what has to happen first. */
+export type KeyTurn = 'starts' | 'stops' | 'moving' | 'busy';
+
 export interface CarSpecs {
   carId: string;
   name: string;
@@ -72,11 +78,9 @@ export interface UpcomingExit {
 }
 
 export interface RadarInfo {
-  slot: number;
   radarS: number;
   distToRadar: number;
   limitKmh: number;
-  nearby: boolean;
 }
 
 export interface HazardInfo {
@@ -190,6 +194,9 @@ export interface Npc extends RoadUser {
   exitingState: string;
   exitedExitS: number | null;
   exitCountedSlot: number;
+  /** On a ramp that still runs beside the road: how far right of the road's middle that of the ramp is, and how far it has turned away. */
+  aside: number;
+  turned: number;
   /** Seconds a wreck stays where it is; counts only after a hard blow. */
   wreck: number;
   /** Seconds of driving slowly after a knock. */
@@ -240,6 +247,8 @@ export interface PlayerInput {
   throttle: number;
   brake: number;
   steer: number;
+  /** How much the car turns for a little of that and how quickly, 1 as usual. Full lock stays the same. */
+  sensitivity?: number;
   clutch: boolean;
   handbrake: boolean;
   cruiseTargetMs: number;
@@ -255,7 +264,7 @@ export interface ShiftEvent {
   preRpmNorm: number;
 }
 export type ShiftProblem =
-  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' }
+  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' | 'moving' }
   | { type: 'shift_denied'; reason: 'overrev' };
 export interface CollisionEvent {
   type: 'minor' | 'crash';

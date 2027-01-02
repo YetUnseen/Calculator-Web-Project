@@ -154,6 +154,6 @@ export function buildWheel(b: CabinBuilder, rim: Rim, design: CabinDesign, mount
     if (centre) centre();
     else simpleCentre(b, rim, design);
   });
-  if (design.lever !== 'stick') buildPaddles(b, design);
+  buildPaddles(b, design);
   b.at(mount.x, mount.y, mount.z, () => buildColumn(b, truck), mount.tilt);
 }

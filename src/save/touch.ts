@@ -22,7 +22,6 @@ export interface TouchSettings {
   swapped: boolean;
   size: number;
   opacity: number;
-  sensitivity: number;
   vibration: boolean;
   hidden: TouchExtra[];
   /** The screen upright and on its side have a layout each. */
@@ -31,10 +30,10 @@ export interface TouchSettings {
 }
 
 /** What the sliders allow. */
-export const TOUCH_RANGES = { size: [0.8, 1.3], opacity: [0.3, 1], sensitivity: [0.5, 2] } as const;
+export const TOUCH_RANGES = { size: [0.8, 1.3], opacity: [0.3, 1] } as const;
 
 export const makeDefaultTouch = (): TouchSettings => ({
-  steering: 'SLIDER', autoGas: false, swapped: false, size: 1, opacity: 1, sensitivity: 1, vibration: true, hidden: [], portrait: {}, landscape: {}
+  steering: 'SLIDER', autoGas: false, swapped: false, size: 1, opacity: 1, vibration: true, hidden: [], portrait: {}, landscape: {}
 });
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -55,7 +54,7 @@ export function sanitizeTouch(raw: unknown): TouchSettings {
   if (!isObject(raw)) return touch;
   if (TOUCH_STEERING.includes(raw.steering as TouchSteering)) touch.steering = raw.steering as TouchSteering;
   for (const key of ['autoGas', 'swapped', 'vibration'] as const) if (typeof raw[key] === 'boolean') touch[key] = raw[key];
-  for (const key of ['size', 'opacity', 'sensitivity'] as const) {
+  for (const key of ['size', 'opacity'] as const) {
     const value = raw[key], [min, max] = TOUCH_RANGES[key];
     if (typeof value === 'number' && Number.isFinite(value)) touch[key] = clamp(value, min, max);
   }

@@ -46,6 +46,8 @@ export function lampPower(strand: Strand, slot: number): number {
   if (route.getHighwayTunnelAt(s) || route.getHighwayTunnelAt(s + 14) || route.getHighwayTunnelAt(s - 14)) return 0;
   if (route.getZoneInfo(s).zone !== 'highway') return 1;
   if (route.map) {
+    // There is no room for one below a bridge
+    if (route.map.meta.over.some(([at, turn, wide]) => Math.abs(at - s) < wide / 2 / Math.cos(turn) + 1.5)) return 0;
     const { raw, s: at } = route.map.where(s);
     if (route.map.turnings.some(({ from, to }) => s > from - 480 && s < to + 480)) return 1;
     if (route.gateNear(s, 420)) return 1;

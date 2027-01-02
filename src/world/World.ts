@@ -185,7 +185,7 @@ export class World {
       this.addSkyline(map.raw);
       yield;
       // Painted now, so that the picture does not stutter at the exit
-      for (const each of [map, map.branch?.map]) if (each) this.signsOf(each.raw, 1);
+      for (const each of [map.raw, map.raw.partner]) if (each) this.signsOf(each, 1);
       yield;
     }
     this.network.update(playerS);

@@ -211,9 +211,14 @@ export class View {
     return this.fullRatio() * quality.sharpness;
   }
 
+  /** Traffic less than `reach` metres along the road from a place. */
+  * carsAround(s: number, reach: number) {
+    if (this.traffic) yield* this.traffic.around(s, reach);
+  }
+
   /** The barrier of a toll gate was driven through, in the lane at `d`. */
-  breakBarrier(d: number) {
-    this.world.barriers.break(d);
+  breakBarrier(d: number, speed: number) {
+    return this.world.barriers.break(d, speed);
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
@@ -425,8 +430,7 @@ export class View {
   }
 
   /** The flash of a speed camera beside the road. */
-  triggerRadarFlash(slot: number) {
-    const { radarS } = this.features.getRadarBySlot(slot);
+  triggerRadarFlash(radarS: number) {
     const strand = this.world.network.current;
     this.world.toScene(strand, radarS, wide(strand.row(radarS).right + 1.5), 4.2, this.flash.at);
     this.flash.time = RADAR_FLASH_SECONDS;
@@ -583,7 +587,10 @@ export class View {
     this.snap = false;
     const toSun = P.copy(shared.uSunDir.value).transformDirection(TO_CAR.copy(car.body).invert());
     if (inside) car.cockpit.update(dt, drive, dashboard, toSun, this.map);
-    else car.cockpit.glance(toSun, player.view.steer);
+    else {
+      car.cockpit.setGearbox(player.transmissionMode);
+      car.cockpit.glance(toSun, player.view.steer);
+    }
     this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
     this.particles.update(dt, world.shift);
     this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);

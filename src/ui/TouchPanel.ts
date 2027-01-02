@@ -2,7 +2,7 @@ import type { TouchExtra, TouchSettings, TouchSteering } from '../save/touch';
 import { all, byId } from './dom';
 
 type Toggle = 'autoGas' | 'swapped' | 'vibration';
-type Slider = 'size' | 'opacity' | 'sensitivity';
+type Slider = 'size' | 'opacity';
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 interface TouchPanelActions {
@@ -57,8 +57,6 @@ export class TouchPanel {
       slider.value = String(Math.round(touch[key] * 100));
       const label = slider.closest('.slider') as HTMLElement;
       (label.querySelector('output') as HTMLElement).textContent = percent(touch[key]);
-      // The arrows steer like the keys do
-      if (key === 'sensitivity') label.hidden = touch.steering === 'ARROWS';
     }
   }
 }

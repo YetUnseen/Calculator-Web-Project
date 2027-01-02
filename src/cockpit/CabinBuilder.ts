@@ -3,10 +3,12 @@ import { Builder, type Finish } from '../render/Builder';
 
 /** What moves in the cabin. Everything is one mesh, drawn in one go: every point says which of these it hangs on. */
 export const BONE = {
-  still: 0, wheel: 1, leftPaddle: 2, rightPaddle: 3, leftHand: 4, leftArm: 5, leftShoulder: 6, rightHand: 7, rightArm: 8, rightShoulder: 9, lever: 10, handbrake: 11, leftWiper: 12, rightWiper: 13
+  still: 0, wheel: 1, leftPaddle: 2, rightPaddle: 3, leftHand: 4, leftArm: 5, leftShoulder: 6, rightHand: 7, rightArm: 8, rightShoulder: 9, lever: 10, handbrake: 11, leftWiper: 12, rightWiper: 13,
+  /** What is only there with a stick, and only without one. */
+  manual: 14, automatic: 15, clutch: 16
 } as const;
 export type Bone = (typeof BONE)[keyof typeof BONE];
-export const BONES = 14;
+export const BONES = 17;
 
 /**
  * Who sees what. In this order, so that what the driver sees, and what the others see with or without somebody at the

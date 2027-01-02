@@ -4303,6 +4303,13 @@ var PLAYER_CARS = [
     desc: "15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes."
   }
 ];
+var MANUAL_VERSIONS = {
+  jdm_coupe_manual: { car: "jdm_coupe", price: 9800 },
+  m_coupe_manual: { car: "m_coupe", price: 13e3 },
+  drift_s15_manual: { car: "drift_s15", price: 14100 },
+  celestia_turbo_manual: { car: "celestia_turbo", price: 19500 },
+  m5_v8_manual: { car: "m5_v8", price: 22800 }
+};
 
 // src/data/weather.ts
 var WEATHER_PRESETS = [
@@ -4582,11 +4589,12 @@ var ACTIONS = [
   { id: "brake", group: "Driving & Shifting", label: "Brake / Reverse", key: "KeyS", alternates: ["ArrowDown"], held: true },
   { id: "left", group: "Driving & Shifting", label: "Steer Left", key: "KeyA", alternates: ["ArrowLeft"], held: true },
   { id: "right", group: "Driving & Shifting", label: "Steer Right", key: "KeyD", alternates: ["ArrowRight"], held: true },
+  { id: "ignition", group: "Driving & Shifting", label: "Start / Stop the Engine", key: "Enter" },
   { id: "handbrake", group: "Driving & Shifting", label: "Handbrake", key: "Space", held: true },
   { id: "shiftUp", group: "Driving & Shifting", label: "Shift Up", key: "KeyE" },
   { id: "shiftDown", group: "Driving & Shifting", label: "Shift Down", key: "KeyQ" },
   { id: "clutch", group: "Driving & Shifting", label: "Clutch (Manual)", key: "ShiftLeft", held: true },
-  { id: "transmission", group: "Driving & Shifting", label: "Change Transmission", key: "KeyM" },
+  { id: "transmission", group: "Driving & Shifting", label: "Automatic, Paddles or Manual", key: "KeyM" },
   { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
@@ -4604,16 +4612,12 @@ var ACTIONS = [
   { id: "mirror", group: "Cameras & Menus", label: "Rearview Mirror", key: "KeyN" },
   { id: "weather", group: "Cameras & Menus", label: "Change Weather", key: "KeyT" },
   { id: "mute", group: "Cameras & Menus", label: "Mute Sound", key: "KeyK" },
-  { id: "radio", group: "Cameras & Menus", label: "Car Radio", key: "KeyJ" },
-  { id: "radioPrevious", group: "Cameras & Menus", label: "Previous Track", key: "Comma" },
-  { id: "radioNext", group: "Cameras & Menus", label: "Next Track", key: "Period" },
   { id: "setup", group: "Cameras & Menus", label: "Drive Setup", key: "Tab" },
   { id: "garage", group: "Cameras & Menus", label: "Garage", key: "KeyG" },
   { id: "rooms", group: "Cameras & Menus", label: "Online Rooms", key: "KeyI" },
   { id: "restart", group: "Cameras & Menus", label: "Restart Drive", key: "KeyR" },
   { id: "photo", group: "Cameras & Menus", label: "Photo Mode", key: "KeyO" },
-  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" },
-  { id: "calculator", group: "Cameras & Menus", label: "Back to Calculator", key: "Backquote" }
+  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" }
 ];
 var DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));
 
@@ -4694,7 +4698,6 @@ var DEFAULT_ROOM = {
   weather: 0,
   change: 0,
   traffic: 1,
-  freeLane: -1,
   grip: 100,
   damage: 100,
   contact: true,
@@ -4704,10 +4707,11 @@ var DEFAULT_ROOM = {
   tuned: true,
   cars: []
 };
+var carOf = (id) => PLAYER_CARS.find((car) => car.id === (MANUAL_VERSIONS[String(id)]?.car ?? id));
 function cleanRoom(raw) {
   const def = DEFAULT_ROOM;
   const from = isObject2(raw) ? raw : {};
-  const cars = Array.isArray(from.cars) ? PLAYER_CARS.filter(({ id }) => from.cars.includes(id)).map(({ id }) => id) : [];
+  const picked = Array.isArray(from.cars) ? from.cars.slice(0, 200).map(carOf) : [], cars = PLAYER_CARS.filter((car) => picked.includes(car)).map(({ id }) => id);
   return {
     name: cleanText(from.name, ROOM_NAME_LENGTH) || "Open road",
     about: cleanText(from.about, ABOUT_LENGTH),
@@ -4718,7 +4722,6 @@ function cleanRoom(raw) {
     weather: whole(from.weather, 0, WEATHER_PRESETS.length - 1, def.weather),
     change: oneOf(from.change, CHANGES, def.change),
     traffic: whole(from.traffic, -1, TRAFFIC_LEVELS.length - 1, def.traffic),
-    freeLane: whole(from.freeLane, -1, 3, def.freeLane),
     grip: whole(from.grip, 80, 110, def.grip),
     damage: oneOf(from.damage, DAMAGES, def.damage),
     contact: yes(from.contact, def.contact),
@@ -4731,7 +4734,7 @@ function cleanRoom(raw) {
 }
 function cleanDriver(raw) {
   const from = isObject2(raw) ? raw : {};
-  const car = PLAYER_CARS.find(({ id }) => id === from.car) ?? PLAYER_CARS[0];
+  const car = carOf(from.car) ?? PLAYER_CARS[0];
   return {
     name: cleanText(from.name, NAME_LENGTH) || "Driver",
     car: car.id,
@@ -4788,6 +4791,7 @@ var Room = class {
     this.host = 0;
     this.nextId = 1;
     this.ticks = 0;
+    this.seed = (0, import_node_crypto.randomInt)(2 ** 31);
     this.removed = /* @__PURE__ */ new Set();
     this.config = config;
     this.id = id || (0, import_node_crypto.randomBytes)(6).toString("hex");
@@ -4796,7 +4800,7 @@ var Room = class {
   }
   get info() {
     const { password, ...open } = this.config;
-    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host };
+    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host, seed: this.seed };
   }
   send(message, except) {
     for (const client of this.clients) if (client !== except) client.send(message);
@@ -4854,6 +4858,7 @@ var Room = class {
     const at = this.clients.indexOf(client);
     if (at < 0) return;
     this.clients.splice(at, 1);
+    if (!this.clients.length) this.seed = (0, import_node_crypto.randomInt)(2 ** 31);
     client.room = null;
     client.driver = null;
     this.send({ k: "out", id: client.id });

@@ -7,9 +7,6 @@ export const EMPTY = 4, LIVE = 5;
 /** From the emptiest to the busiest, for menus. */
 export const LEVELS_IN_ORDER: readonly number[] = [EMPTY, 0, 1, 2, 3, LIVE];
 
-/** The names of the lanes, from the fast one to the right, for the one that others can be told to leave free. */
-export const LANE_NAMES = ['Left', 'Second', 'Third', 'Right'] as const;
-
 /**
  * How busy a road can be, in per cent, as Istanbul counts it: free below 20, heavy at 60, a jam from 75 on.
  * For each level: its usual value, and how far the places along the road may take it.

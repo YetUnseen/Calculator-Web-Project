@@ -79,7 +79,9 @@ test('the route follows the map and has no invented exits on it', () => {
   assert.equal(route.startS, map.places[5].s - 1200);
   for (let s = 0; s < 119000; s += 730) {
     assert.equal(route.getZoneInfo(s).zone, 'highway');
-    assert.equal(route.getUpcomingExitInfo(s).inExitLaneWindow, false);
+    // The only exits are those that the map has
+    const near = map.branches.some((exit) => s > exit.s - 3000 && s < exit.s + 300);
+    if (!near) assert.equal(route.getUpcomingExitInfo(s).inExitLaneWindow, false);
     const { minD, maxD } = route.getRoadBounds(s);
     assert.ok(maxD - minD > 14 && maxD - minD < 40);
   }

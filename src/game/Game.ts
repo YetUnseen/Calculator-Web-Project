@@ -1,4 +1,5 @@
 import { GameAudio, type AudioScene } from '../audio/audio';
+import { HEARD_WITHIN, type CarAround } from '../audio/TrafficSound';
 import { GameLoop } from '../core/loop';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { CHANGE_SECONDS, WEATHER_PRESETS, WeatherCycle } from '../data/weather';
@@ -16,7 +17,6 @@ import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
 import type { DriverInfo, RoomConfig, ToGame } from '../online/protocol';
 import { Session } from '../online/Session';
-import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
@@ -55,12 +55,12 @@ const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
 const GEARBOX_NAMES: Record<TransmissionMode, string> = { AUTO: 'automatic', SEMI: 'paddles', MANUAL: 'manual' };
 
-type State = 'locked' | 'driving' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
+type State = 'loading' | 'driving' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
 
 /**
  * The game around the drive. It is always in exactly one state:
  *
- *   locked    behind the calculator
+ *   loading   not to be seen yet
  *   driving
  *   paused    pause menu open
  *   garage    garage open; closing it goes back to where it was opened from
@@ -71,9 +71,9 @@ export class Game {
   readonly economy: HighwayEconomy;
   readonly view: View;
   drive: Drive;
-  state: State = 'locked';
-  /** The state to enter after the calculator. */
-  private openTo: State = 'driving';
+  state: State = 'loading';
+  /** Whether the page was tapped or a key pressed. */
+  private touched = false;
   private garageFrom: State = 'driving';
   private roomsFrom: State = 'driving';
   private readonly storage = browserStorage();
@@ -97,7 +97,7 @@ export class Game {
   /** How to get back in after the connection was lost. */
   private entry: { id: string; password: string; car: string | null } | null = null;
   /** What the player had chosen before a room decided. */
-  private before: { camera: number; transmission: TransmissionMode } | null = null;
+  private before: { camera: number } | null = null;
   private drawer: SetupDrawer;
   private settingsPanels: SettingsPanels;
   private garage: Garage;
@@ -115,7 +115,6 @@ export class Game {
   /** Milliseconds spent on the steps since the last frame. */
   private stepMs = 0;
   private keySettings: KeySettings;
-  private radio: Radio;
 
   private alpha = 1;
   private crashedFor = 0;
@@ -124,6 +123,8 @@ export class Game {
   /** The car on the road is not the one the player chose in the garage yet. */
   private carIsOld = false;
   private usesTouch = false;
+  /** Whether the last thing pressed was on a gamepad. */
+  private usesPad = false;
   private editsTouch = false;
   private keySteer = 0;
   private touchSteer = 0;
@@ -139,14 +140,11 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '' };
-  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
+  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '' };
+  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false, turned: 0, around: () => this.carsAround() };
 
-  /**
-   * @param onLock called when the player asks for the calculator
-   * @throws when the browser cannot show 3D graphics
-   */
-  constructor(private readonly onLock: () => void) {
+  /** @throws when the browser cannot show 3D graphics */
+  constructor() {
     this.economy = new HighwayEconomy(new SaveFile(this.storage));
     const { settings } = this.economy;
     this.drawOptions = { cameraMode: settings.camera, seat: this.economy.getSeatConfig(), motionBlur: settings.motionBlur };
@@ -194,7 +192,12 @@ export class Game {
     const { economy, view } = this;
     this.audio = new GameAudio({ muted: economy.settings.muted });
     this.toasts = new Toasts();
-    this.hud = new Hud();
+    this.hud = new Hud((gear) => {
+      if (this.state !== 'driving') return false;
+      const moved = this.drive.player.gear !== gear && this.drive.putInGear(gear);
+      if (moved && this.usesTouch && this.economy.settings.touch.vibration) navigator.vibrate?.(12);
+      return moved;
+    });
     this.feedback = new Feedback({
       audio: this.audio,
       toasts: this.toasts,
@@ -206,8 +209,8 @@ export class Game {
       onAssist: () => this.syncSettings()
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
+    this.drive.player.stall();
     this.drive.trafficLevel = economy.settings.traffic;
-    this.drive.traffic.freeLane = economy.settings.freeLane;
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
     view.setDrive(this.drive);
@@ -220,19 +223,9 @@ export class Game {
 
   // --- States -------------------------------------------------------------------------------
 
-  /** Shows the game, from the calculator. Called from the key press that opened it, if possible. */
+  /** Shows the game, once it is built. */
   open() {
-    this.setState(this.openTo);
-  }
-
-  private lock() {
-    if (this.state === 'locked') return;
-    this.openTo = this.drive.player.crashed ? 'crashed' : 'driving';
-    this.crashedFor = Math.max(this.crashedFor, this.drive.player.crashed ? CRASH_SCREEN_DELAY : 0);
-    this.radio.close();
-    this.setState('locked');
-    this.economy.save();
-    this.onLock();
+    this.setState('driving');
   }
 
   private setState(next: State) {
@@ -241,7 +234,7 @@ export class Game {
     const before = this.state;
     this.state = next;
     document.documentElement.dataset.state = next;
-    byId('game').inert = next === 'locked';
+    byId('game').inert = false;
     this.releaseControls();
     this.keySettings.cancel();
     if (next !== 'driving') this.drawer.toggle(false);
@@ -272,10 +265,21 @@ export class Game {
   private updateRunning() {
     const settling = this.state === 'crashed' && this.crashedFor < CRASH_SCENE_SECONDS;
     const live = this.state === 'driving' || settling;
-    if (live && !document.hidden) this.audio.start();
+    if (live && !document.hidden) this.startAudio();
     else this.audio.stop();
     if ((live || this.state === 'garage' || this.state === 'photo') && !document.hidden) this.loop.start();
     else this.loop.stop();
+  }
+
+  /** Browsers refuse sound until the page was tapped or a key was pressed. Until then there is nothing to start. */
+  private startAudio() {
+    if (navigator.userActivation ? navigator.userActivation.hasBeenActive : this.touched) this.audio.start();
+  }
+
+  private wakeAudio() {
+    this.touched = true;
+    if (this.loop.running) this.startAudio();
+    if (this.usesTouch) this.touch.wake();
   }
 
   /** The road stands still, and the camera goes round the car. */
@@ -363,6 +367,8 @@ export class Game {
 
   private restartDrive() {
     this.followLive();
+    const room = this.session?.room;
+    this.drive.roomRadars = room ? room.seed ?? 0 : null;
     this.drive.restart();
     if (this.session) {
       // Not everyone in the same place
@@ -387,13 +393,13 @@ export class Game {
   private placeOf(start: number): { map: D100Map; place: number } | null {
     const { map } = this;
     if (!map) return null;
-    const count = map.places.length, next = map.branch?.map;
+    const count = map.places.length, next = map.partner;
     return start >= count && next ? { map: next, place: Math.min(start - count, next.places.length - 1) } : { map, place: start < count ? start : 0 };
   }
 
   private placeNames() {
     const { map } = this;
-    return [...map?.places.map(({ name }) => name) ?? [], ...map?.branch?.map.places.map(({ name }) => `${name} (O-7)`) ?? []];
+    return [...map?.places.map(({ name }) => name) ?? [], ...map?.partner?.places.map(({ name }) => `${name} (O-7)`) ?? []];
   }
 
   /** What a room decides for everyone in it, or the player's own choice. */
@@ -420,14 +426,6 @@ export class Game {
     if (this.conditions.traffic !== LIVE) return;
     this.live.refresh();
     this.drive.liveIndex = this.live.now.index;
-  }
-
-  /** A lane that the others leave to the player, or -1. Those who are in it change over. */
-  private setFreeLane(lane: number) {
-    if (this.roomDecides()) return;
-    this.economy.changeSetting('freeLane', lane);
-    this.drive.traffic.freeLane = lane;
-    this.changed(lane < 0 ? 'Traffic in every lane' : `No traffic in the ${['left', 'second', 'third', 'right'][lane]} lane`);
   }
 
   private setRoad(road: RoadChoice, start: number) {
@@ -508,6 +506,7 @@ export class Game {
     scene.inTunnel = drive.zone.inTunnel;
     scene.inCity = drive.zone.zone === 'city';
     scene.inside = economy.settings.camera === CAMERA_INTERIOR;
+    scene.turned = view.rig.turned;
     this.audio.update(dt, drive.player, scene);
     const { overhead } = view.world.planes;
     if (overhead > 0) this.audio.playPlane(overhead * (scene.inTunnel ? 0.12 : scene.inside ? 0.6 : 1));
@@ -523,6 +522,15 @@ export class Game {
     }
   }
 
+  /** The cars that may be heard: traffic, the other direction, and other players. */
+  private* carsAround(): Generator<CarAround> {
+    const { player } = this.drive;
+    for (const { s, d, ...car } of this.view.carsAround(player.s, HEARD_WITHIN)) yield { ...car, ahead: s - player.s, right: d - player.d };
+    for (const { here, npc, type, info } of this.session?.others.values() ?? []) {
+      if (here) yield { key: npc, type, ahead: npc.s - player.s, right: npc.d - player.d, v: npc.v, accel: npc.accel, carId: info.car };
+    }
+  }
+
   private draw(dt: number) {
     const { dashboard, economy, view } = this;
     const inside = economy.settings.camera === CAMERA_INTERIOR;
@@ -533,6 +541,7 @@ export class Game {
     view.draw(dt, this.alpha, dashboard, this.drawOptions);
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
+    this.hudOptions.tip = this.nextStep();
     this.hud.update(dt, dashboard, this.hudOptions);
     this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
     if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
@@ -564,7 +573,7 @@ export class Game {
   private get showsHudMirror() {
     const { camera, mirror } = this.economy.settings;
     // The frame around it belongs to the display, which is away while a menu is open
-    return mirror && camera !== CAMERA_INTERIOR && (this.state === 'driving' || this.state === 'locked');
+    return mirror && camera !== CAMERA_INTERIOR && (this.state === 'driving' || this.state === 'loading');
   }
 
   private placeMirror() {
@@ -700,7 +709,7 @@ export class Game {
 
   private enterRoom() {
     const { economy } = this;
-    this.before ??= { camera: economy.settings.camera, transmission: economy.getTransmission() };
+    this.before ??= { camera: economy.settings.camera };
     const wish = this.entry?.car;
     if (wish && economy.state.ownedCars.includes(wish)) economy.selectCar(wish);
     this.drive.player.crashed = false;
@@ -714,7 +723,6 @@ export class Game {
     if (!session) return;
     const { room } = session;
     drive.trafficLevel = room.traffic;
-    drive.traffic.freeLane = room.freeLane ?? -1;
     this.followLive();
     drive.grip = room.grip / 100;
     drive.player.damageScale = room.damage / 100;
@@ -723,12 +731,12 @@ export class Game {
     economy.asMade = !room.tuned;
     if (anew) this.applyWeather(room.weather);
     else this.view.changeWeather(room.weather, ROOM_WEATHER_SECONDS);
-    if (room.gearbox === 'MANUAL' || (room.gearbox === 'SHIFT' && economy.getTransmission() === 'AUTO')) drive.setTransmission(room.gearbox === 'MANUAL' ? 'MANUAL' : 'SEMI');
+    economy.gearboxRule = room.gearbox;
     if (room.inside && economy.settings.camera !== CAMERA_INTERIOR) economy.changeSetting('camera', CAMERA_INTERIOR);
     const { lent } = economy;
     this.settleCar();
     if (anew || lent !== economy.lent) this.changeCar();
-    else drive.player.applyCarSpecs(economy.getActiveCarSpecs());
+    else drive.fitCar();
     if (anew) {
       this.chooseRoad();
       this.restart(room.name);
@@ -740,9 +748,12 @@ export class Game {
   /** Lends the player a car when the room does not allow theirs. */
   private settleCar() {
     const { economy } = this;
-    const cars = this.session?.room.cars ?? [];
-    if (!cars.length || cars.includes(economy.state.activeCarId)) economy.lent = null;
-    else if (!economy.lent || !cars.includes(economy.lent)) economy.lent = cars.find((car) => car === this.entry?.car) ?? cars[0];
+    const cars = this.session?.room.cars ?? [], { activeCarId, ownedCars } = economy.state;
+    if (!cars.length || cars.includes(activeCarId)) economy.lent = null;
+    else if (!economy.lent || !cars.includes(economy.lent)) {
+      // The one wished for, or else one of the player's own
+      economy.lent = cars.find((car) => car === this.entry?.car) ?? cars.find((car) => ownedCars.includes(car)) ?? cars[0];
+    }
   }
 
   private leaveRoom(why: string) {
@@ -756,15 +767,14 @@ export class Game {
     this.rooms.setSession(null);
     this.rooms.say(why);
     economy.asMade = false;
+    economy.gearboxRule = 'ANY';
     economy.lent = null;
     drive.grip = 1;
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
-    drive.traffic.freeLane = economy.settings.freeLane;
     this.followLive();
     if (this.before) {
-      drive.setTransmission(this.before.transmission);
       economy.changeSetting('camera', this.before.camera);
       this.before = null;
     }
@@ -790,7 +800,7 @@ export class Game {
     const { route } = this.view, { map } = this;
     if (!other || (other.visit >= 0 && !route.map)) return;
     if (route.map && map) {
-      const road = other.visit === 0 || other.visit === 2 ? map.branch?.map ?? map : map;
+      const road = other.visit === 0 || other.visit === 2 ? map.partner ?? map : map;
       route.useMap(other.visit > 0 ? road.carriedOn(Infinity) : road);
     }
     route.startS = Math.max(0, other.track.s + (route.sharedShift(other.visit) || 0) - 45);
@@ -816,9 +826,9 @@ export class Game {
       setCamera: (index) => this.setCamera(index),
       setTransmission: (mode) => this.setTransmission(mode),
       setDriveMode: (mode) => this.setDriveMode(mode),
+      setSteering: (sensitivity) => { economy.changeSetting('steering', sensitivity); this.syncSettings(); },
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
-      setFreeLane: (lane) => this.setFreeLane(lane),
       places: this.placeNames(),
       setRoad: (road) => this.setRoad(road, this.economy.settings.start),
       setStart: (place) => this.setRoad('D100', place),
@@ -861,13 +871,25 @@ export class Game {
       turn: (dx, dy) => view.showroom.turn(dx, dy)
     });
 
-    const handlers = { press: (id: string) => this.press(id), release: (id: string) => this.release(id) };
+    const handlers = {
+      press: (id: string) => {
+        this.usesPad = false;
+        return this.press(id);
+      },
+      release: (id: string) => this.release(id)
+    };
     this.keyboard = new Keyboard(economy.settings.bindings, handlers);
     this.gamepad = new Gamepad({
       inMenu: () => this.state !== 'driving',
       drive: (steer, throttle, brake) => this.readPad(steer, throttle, brake),
       look: (direction) => view.rig.point(direction),
-      press: (id) => this.press(id),
+      press: (id) => {
+        this.usesPad = true;
+        this.wakeAudio();
+        // This button turns the key while the engine is off, and with the handbrake pulled in a car that stands
+        const { player, input } = this.drive, key = player.ignition !== 'ON' || (input.handbrake && player.speedKmh < 4);
+        this.press(id === 'camera' && key ? 'ignition' : id);
+      },
       release: (id) => this.release(id),
       menu: (id) => this.pressMenu(id)
     });
@@ -907,10 +929,6 @@ export class Game {
       economy.changeSetting('bindings', bindings);
       this.keyboard.setBindings(bindings);
     });
-    this.radio = new Radio(this.storage, ({ title, playing }) => {
-      this.dashboard.radioTitle = title ?? '';
-      this.dashboard.radioPlaying = playing;
-    });
 
     this.bindButtons();
     this.audio.setCar(this.economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
@@ -924,11 +942,9 @@ export class Game {
     onClick('btn-touch-done', () => this.editTouch(false));
     onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
-    onClick('btn-radio', () => this.radio.toggle());
     onClick('btn-rooms', () => this.openRooms());
     onClick('btn-pause-rooms', () => this.openRooms());
     onClick('btn-close-rooms', () => this.setState(this.roomsFrom));
-    onClick('btn-lock-calc', () => this.lock());
     onClick('btn-restart', () => this.restart());
     onClick('btn-drive-setup', () => this.drawer.toggle(!this.drawer.isOpen));
     onClick('btn-close-setup', () => this.drawer.toggle(false));
@@ -945,10 +961,8 @@ export class Game {
     onClick('btn-pause-photo', () => this.setState('photo'));
     onClick('btn-pause-garage', () => this.openGarage());
     onClick('btn-pause-restart', () => this.restart());
-    onClick('btn-pause-calc', () => this.lock());
     onClick('btn-crash-restart', () => this.restart());
     onClick('btn-crash-garage', () => this.openGarage());
-    onClick('btn-crash-calc', () => this.lock());
     onClick('btn-crash-drive-truck', () => {
       this.economy.selectCar(SECRET_TRUCK_ID);
       this.changeCar();
@@ -968,7 +982,7 @@ export class Game {
   private bindPage() {
     window.addEventListener('blur', () => {
       this.releaseControls();
-      // Clicking the radio's video also takes focus away from the page, but the player is still here
+      // Only if the page was really left
       setTimeout(() => {
         if (this.state === 'driving' && !document.hasFocus()) this.setState('paused');
       });
@@ -987,13 +1001,8 @@ export class Game {
     }).observe(byId('game-canvas'));
     this.watchPixelRatio();
 
-    // Browsers may refuse sound until the page is tapped, for example if the game took a while to load
-    const wakeAudio = () => {
-      if (this.loop.running) this.audio.start();
-      if (this.usesTouch) this.touch.wake();
-    };
-    window.addEventListener('pointerup', wakeAudio);
-    window.addEventListener('keydown', wakeAudio);
+    window.addEventListener('pointerup', () => this.wakeAudio());
+    window.addEventListener('keydown', () => this.wakeAudio());
 
     if (window.matchMedia('(pointer: coarse)').matches) this.setTouch(true);
     window.addEventListener('pointerdown', ({ pointerType }) => {
@@ -1069,6 +1078,7 @@ export class Game {
     this.padSteer = steer;
     this.padThrottle = throttle;
     this.padBrake = brake;
+    if (throttle || brake) this.usesPad = true;
     this.updateSteer();
     this.updatePedals();
   }
@@ -1093,18 +1103,15 @@ export class Game {
   /** @returns whether the control did something */
   private press(id: string): boolean {
     const { state } = this;
-    if (state === 'locked') return false;
+    if (state === 'loading') return false;
     if (id === 'photo') {
       if (state === 'photo') this.setState('paused');
       else if (state === 'driving' || state === 'paused') this.setState('photo');
       else return false;
       return true;
     }
-    if (state === 'photo' && id !== 'pause' && id !== 'calculator') return false;
+    if (state === 'photo' && id !== 'pause') return false;
     switch (id) {
-      case 'calculator':
-        this.lock();
-        return true;
       case 'garage':
         if (state === 'garage') this.setState(this.garageFrom);
         else this.openGarage();
@@ -1147,8 +1154,9 @@ export class Game {
         this.setCamera((settings.camera + 1) % CAMERA_NAMES.length);
         return true;
       case 'transmission': {
-        const next = TRANSMISSION_MODES.indexOf(this.economy.getTransmission()) + 1;
-        this.setTransmission(TRANSMISSION_MODES[next % TRANSMISSION_MODES.length]);
+        // The next one that the room allows, if there is a room
+        const now = TRANSMISSION_MODES.indexOf(this.economy.getTransmission());
+        this.setTransmission([1, 2].map((k) => TRANSMISSION_MODES[(now + k) % TRANSMISSION_MODES.length]).find((mode) => this.economy.allows(mode)) ?? 'AUTO');
         return true;
       }
       case 'driveMode':
@@ -1186,6 +1194,11 @@ export class Game {
       case 'clutch':
         input.clutch = true;
         break;
+      case 'ignition':
+        // Enter still presses a button that was reached with the keyboard
+        if (document.activeElement?.matches('.drawer :focus-visible')) return false;
+        drive.turnKey();
+        break;
       case 'handbrake':
         input.handbrake = true;
         break;
@@ -1200,7 +1213,7 @@ export class Game {
       case 'shiftDown':
         if (!drive.shift(id === 'shiftUp' ? 1 : -1)) {
           const how = this.usesTouch ? 'open setup' : `press ${keyName(this.economy.settings.bindings.transmission)}`;
-          this.toasts.message(`The gearbox is automatic, ${how} to change that`, 1.6);
+          this.toasts.message(`The car shifts by itself, ${how} to shift yourself`, 1.6);
         }
         break;
       case 'signalLeft':
@@ -1229,15 +1242,6 @@ export class Game {
         break;
       case 'assistUp':
         assist.adjust(5, radar.limitKmh);
-        break;
-      case 'radio':
-        this.radio.toggle();
-        break;
-      case 'radioPrevious':
-        if (this.radio.source) this.radio.skip(-1);
-        break;
-      case 'radioNext':
-        if (this.radio.source) this.radio.skip(1);
         break;
       case 'setup':
         this.drawer.toggle(!this.drawer.isOpen);
@@ -1280,6 +1284,22 @@ export class Game {
     }
   }
 
+  /** Words for what has to be done now: starting the engine, and shifting for those who have not done that much. */
+  private nextStep() {
+    const { economy } = this, { player } = this.drive, { bindings } = economy.settings;
+    const manual = player.transmissionMode === 'MANUAL';
+    const name = (id: string, touch: string, pad: string) => (this.usesTouch ? touch : this.usesPad ? pad : keyName(bindings[id]));
+    const named = (word: string, id: string, pad: string) => (this.usesTouch ? word : `${name(id, '', pad)} (${word.toLowerCase()})`);
+    if (player.crashed) return '';
+    if (player.ignition === 'OFF') {
+      return `Press ${name('ignition', 'Start', 'Y')} to start the engine`;
+    }
+    if (manual && player.ignition === 'ON' && player.shiftPrompt > 0 && economy.state.goals.manual.have < 2) {
+      return `Hold ${named('Clutch', 'clutch', 'A')} and ${this.usesTouch ? `move the stick to ${player.gear + 1}` : `press ${name('shiftUp', '', 'RB')} for the next gear`}`;
+    }
+    return '';
+  }
+
   private steerByKeys() {
     const held = (id: string) => ((this.holds.get(id) ?? 0) > 0 ? 1 : 0);
     this.keySteer = held('right') - held('left');
@@ -1306,13 +1326,8 @@ export class Game {
   }
 
   private setTransmission(mode: TransmissionMode) {
-    const gearbox = this.session?.room.gearbox ?? 'ANY';
-    if ((gearbox === 'MANUAL' && mode !== 'MANUAL') || (gearbox === 'SHIFT' && mode === 'AUTO')) {
-      this.roomDecides();
-      return;
-    }
-    this.drive.setTransmission(mode);
-    this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
+    if (this.drive.setTransmission(mode)) this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
+    else this.roomDecides();
   }
 
   private applyWeather(index: number) {
@@ -1421,10 +1436,10 @@ export class Game {
       camera: settings.camera,
       transmission,
       driveMode: drive.player.driveMode,
+      steering: settings.steering,
       weather: !this.session && settings.weatherChanges ? -1 : this.conditions.weather,
       traffic: this.conditions.traffic,
       live: this.conditions.traffic === LIVE ? this.live.now.text : null,
-      freeLane: this.conditions.freeLane,
       road: this.view.route.map ? 'D100' : 'COAST',
       start: this.conditions.start,
       assist: drive.assist,

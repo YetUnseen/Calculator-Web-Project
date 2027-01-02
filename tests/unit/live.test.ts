@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import traffic, { forget } from '../../server/traffic.ts';
 import { liveNote, readCityIndex, readLiveAnswer, typicalIndex } from '../../src/sim/live.ts';
 import { flowAt, LEVELS_IN_ORDER, LIVE, newFlow, TRAFFIC_LEVELS } from '../../src/sim/flow.ts';
-import { cleanRoom, DEFAULT_ROOM } from '../../src/online/protocol.ts';
+import { cleanRoom } from '../../src/online/protocol.ts';
 import { createDefaultState, migrateSave } from '../../src/save/saveData.ts';
 import { crowd } from './crowd.ts';
 
@@ -102,18 +102,15 @@ test('the busier the city, the busier the road', () => {
 test('old saves and rooms keep their traffic, and nonsense becomes ordinary', () => {
   const settings = (raw: object) => migrateSave({ ...createDefaultState(), settings: raw }).settings;
   for (let level = 0; level < 4; level++) {
-    const { traffic: kept, freeLane } = settings({ traffic: level });
-    assert.deepEqual([kept, freeLane], [level, -1]);
-    const room = cleanRoom({ traffic: level });
-    assert.deepEqual([room.traffic, room.freeLane], [level, -1]);
+    // There used to be a lane that could be kept free
+    assert.equal(settings({ traffic: level, freeLane: 2 }).traffic, level);
+    const room = cleanRoom({ traffic: level, freeLane: 2 });
+    assert.equal(room.traffic, level);
+    assert.ok(!('freeLane' in room) && !('freeLane' in settings({ freeLane: 2 })));
   }
   assert.deepEqual(TRAFFIC_LEVELS.slice(0, 4), ['Light', 'Normal', 'Heavy', 'Rush hour']);
   assert.deepEqual([...LEVELS_IN_ORDER].sort(), [0, 1, 2, 3, 4, 5]);
-  assert.equal(settings({ traffic: 5, freeLane: 2 }).freeLane, 2);
   assert.equal(settings({ traffic: 99 }).traffic, 5);
-  assert.equal(settings({ traffic: 'x', freeLane: 'x' }).traffic, 1);
-  assert.equal(settings({ freeLane: 9 }).freeLane, 3);
-  const odd = cleanRoom({ traffic: 77, freeLane: 'left' });
-  assert.ok(odd.traffic <= 5);
-  assert.equal(odd.freeLane, DEFAULT_ROOM.freeLane);
+  assert.equal(settings({ traffic: 'x' }).traffic, 1);
+  assert.ok(cleanRoom({ traffic: 77 }).traffic <= 5);
 });

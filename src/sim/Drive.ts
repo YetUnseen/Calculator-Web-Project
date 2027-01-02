@@ -1,9 +1,11 @@
 import { LANE } from '../core/lanes';
 import { flowAt, newFlow, type Flow } from './flow';
-import { clamp } from '../core/math';
+import { clamp, hash01 } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
-import { BARRIER, BARRIER_COST, BARRIER_KMH, isTolled, tollBetween } from './tolls';
+import { flightOf } from './fling';
+import { BARRIER, BARRIER_COST, BARRIER_KMH, BARRIER_UP, isTolled, tollBetween } from './tolls';
+import { DAILY_METRES, dayOf } from '../data/daily';
 import type { DriveMode } from '../data/driveModes';
 import type { Goal, GoalId } from '../data/goals';
 import { WEATHER_PRESETS, type Weather } from '../data/weather';
@@ -11,9 +13,10 @@ import type { HighwayEconomy } from './economy';
 import type { RoadFeatures } from './roadFeatures';
 import type { City, CityRouteController } from './route';
 import type {
-  BeamMode, BlindSpot, CollisionEvent, DriverSignals, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
+  BeamMode, BlindSpot, CollisionEvent, DriverSignals, KeyTurn, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
+import { BACK_IN_LANE_SECONDS, OVER_LINE, TrafficPay } from './pay';
 import { HighwayPlayer } from './player';
 import { HighwayTraffic } from './traffic';
 import { SpeedAssist, type AssistReason } from './SpeedAssist';
@@ -44,6 +47,8 @@ export type WiperMode = (typeof WIPER_MODES)[number];
 /** What a drive reports, and what comes with it. */
 export interface DriveEvents {
   assist: { reason: AssistReason; assist: SpeedAssist };
+  /** The driver turned the key. */
+  key: { turn: KeyTurn };
   blinker: { on: boolean };
   headlights: { long: boolean; isNight: boolean };
   pass: { earned: number; slipstream: boolean; isClose: boolean; intensity: number };
@@ -64,15 +69,15 @@ export interface DriveEvents {
   link: { city: City };
   /** The road leads round to the other side here, or on to another road. */
   turning: { towards: string; joins: boolean };
-  radarFine: { slot: number; ticket: number; speedKmh: number; limitKmh: number };
+  radarFine: { s: number; ticket: number; speedKmh: number; limitKmh: number };
   /** Hit something where the police could see it, or hit the police. */
   recklessFine: { ticket: number; hitPolice: boolean };
   radarPass: { speedKmh: number; limitKmh: number };
   /** A step of a goal is done. */
   goal: { goal: Goal; target: number; reward: number };
+  daily: { row: number; reward: number };
   /** Through the gate of a toll plaza: what was due there and what was paid of it, nothing where one comes onto the toll road, and what a broken barrier cost. */
-  toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number };
-  radarBeep: { urgency: number };
+  toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number; speed: number };
   blindSpotWarning: void;
 }
 export type DriveListener = { [K in keyof DriveEvents]?: (data: DriveEvents[K]) => void };
@@ -88,14 +93,22 @@ export class Drive {
   _cleanStart: boolean;
   _fineTime: number;
   lastFine: number;
-  _radarBeepPause: number;
-  _lastRadarSlot: number;
   /** Metres driven that no goal has counted yet, and kilometres since the car last touched something. */
   _driven = 0;
+  readonly pay = new TrafficPay();
   _cleanKm = 0;
+  /** Metres driven in a lane in this drive, and since the last place, beside all metres since then. */
+  _paidMeters = 0;
+  _inLane = 0;
+  _ownWay = 0;
+  /** Seconds since the car was last over the line of the shoulder. */
+  _laneTime = 0;
   _onBridge = false;
   /** Where the player came onto the toll road, in metres of the survey. */
   _tollFrom: number | null = null;
+  /** What the way up to there cost, for those who turned round on the toll road, and which way they go now. */
+  private _tollSoFar = 0;
+  private _tollWay = 1;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
   /** How busy the real road is at the moment, in per cent, for the level that follows it. */
@@ -152,6 +165,7 @@ export class Drive {
     this.features = features;
     this.economy = economy;
     this.listener = listener;
+    this._seed = seed;
     this.player = new HighwayPlayer(route, features, economy.getActiveCarSpecs(), economy.getTransmission());
     this.player.setDriveMode(economy.settings.driveMode);
     this.traffic = new HighwayTraffic(route, features, { seed });
@@ -162,7 +176,7 @@ export class Drive {
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, horn: false };
     this.wiperMode = 'AUTO';
     this.weather = WEATHER_PRESETS[0];
-    this._stepInput = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
+    this._stepInput = { throttle: 0, brake: 0, steer: 0, sensitivity: 1, clutch: false, handbrake: false, cruiseTargetMs: 0, limiterTargetMs: 0 };
     this._signals = { horn: false, highBeams: false, signal: 0 };
     this._resetState();
   }
@@ -189,17 +203,20 @@ export class Drive {
 
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
-    this._lastRadarSlot = -1;
     this._tollFrom = null;
+    this._tollSoFar = 0;
     this._driven = 0;
     this._cleanKm = 0;
+    this._paidMeters = 0;
+    this._laneTime = 0;
+    this._inLane = this._ownWay = 0;
+    this.pay.reset();
     this._onBridge = false;
     this._flowSeed = this.traffic.rng();
     this._ticketPause = 0;
     this._placesOf = null;
     this._nextPlace = 0;
     this._turn = null;
-    this._radarBeepPause = 0;
     this.lastFine = 0;
     this._fineTime = 0;
     this._cleanStart = false;
@@ -215,13 +232,25 @@ export class Drive {
     this._updateBeams();
   }
 
+  /** What the speed traps of the online room are rolled with; null while driving alone, where every drive has its own. */
+  roomRadars: number | null = null;
+  private _drives = 0;
+  private readonly _seed: number | undefined;
+
+  private _rollSeed() {
+    return Math.floor((this._seed === undefined ? Math.random() : hash01(this._seed * 7.13 + ++this._drives)) * 2 ** 31);
+  }
+
   /** Starts over from the beginning of the highway. */
+  /** Starts over, with the engine running if it was a crash that stopped it. */
   restart() {
-    if (!this.player.crashed) this.economy.resetCrashStreak();
+    if (this.player.crashed) this.player.ignition = 'ON';
+    else this.economy.resetCrashStreak();
     this.releaseControls();
+    this.route.radars = { seed: this.roomRadars ?? this._rollSeed(), shared: this.roomRadars !== null };
     this.route.resetRoute();
     this.player.reset();
-    this.player.applyCarSpecs(this.economy.getActiveCarSpecs());
+    this.fitCar();
     this._resetState();
     this._updateBeams();
     this.economy.resetSession();
@@ -231,10 +260,19 @@ export class Drive {
     this.traffic.reset(this.player.s, this.player.getLaneIndex(), this.weather);
   }
 
+  /** Makes the car what the garage says it is, gearbox included. */
+  fitCar() {
+    const { player, economy } = this, mode = economy.getTransmission();
+    player.applyCarSpecs(economy.getActiveCarSpecs());
+    if (player.transmissionMode !== mode) player.setTransmissionMode(mode);
+  }
+
   /** Puts the player in the car that is now active, in good condition. */
   changeCar() {
     this.player.damage = 0;
-    this.player.applyCarSpecs(this.economy.getActiveCarSpecs());
+    // Someone who stands has got out of the other car and into this one
+    if (this.player.speedKmh < 4) this.player.stall();
+    this.fitCar();
     const { player, traffic } = this;
     // The new car may be larger. Take away anything it would now overlap
     for (let i = traffic.vehicles.length - 1; i >= 0; i--) {
@@ -244,9 +282,10 @@ export class Drive {
     }
   }
 
+  /** Changes who shifts: the car, the driver with paddles, or the driver with a stick and a clutch. Refused if the room wants it otherwise. */
   setTransmission(mode: TransmissionMode) {
     if (!this.economy.setTransmission(mode)) return false;
-    this.player.setTransmissionMode(mode);
+    this.fitCar();
     return true;
   }
 
@@ -265,12 +304,22 @@ export class Drive {
     this._flashNoticed = 0;
   }
 
+  /** Starts the engine, or stops it. */
+  turnKey() {
+    this._emit('key', { turn: this.player.turnKey() });
+  }
+
   /** Returns false when the gearbox shifts by itself. */
   shift(dir: number) {
     if (this.player.transmissionMode === 'AUTO') return false;
     if (dir > 0) this.player.shiftUp(this.input.clutch);
     else this.player.shiftDown(this.input.clutch);
     return true;
+  }
+
+  /** Moves the stick of a manual to a gear: -1 for reverse, 0 for neutral. Returns whether it is in that gear now. */
+  putInGear(gear: number) {
+    return this.player.putInGear(gear, this.input.clutch);
   }
 
   /** Turns a signal on, or off if it already is. */
@@ -370,13 +419,16 @@ export class Drive {
     assist.followLimit(this.radar.limitKmh);
 
     const { city } = this.zone;
-    const payMult = weather.weatherMult * (city ? city.cashMult : 1);
     this._updateFlow();
+    const { pay } = this;
+    pay.step(dt, player.s, traffic);
+    const place = weather.weatherMult * (city ? city.cashMult : 1), payMult = place * pay.share;
 
     const stepInput = this._stepInput;
     stepInput.throttle = input.throttle;
     stepInput.brake = input.brake;
     stepInput.steer = input.steer;
+    stepInput.sensitivity = economy.settings.steering;
     stepInput.clutch = input.clutch;
     stepInput.handbrake = input.handbrake;
     stepInput.cruiseTargetMs = assist.cruiseMs;
@@ -395,9 +447,16 @@ export class Drive {
 
     const meters = player.distanceMeters - startMeters;
     if (meters > 0) {
-      economy.awardDistance(meters, player.speedKmh, player.onShoulder, payMult);
-      this._driven += meters;
-      if (this._driven >= GOAL_METRES) this._countDriven();
+      const inLane = player.overLine < OVER_LINE;
+      this._laneTime = inLane ? this._laneTime + dt : 0;
+      economy.awardDistance(meters, player.speedKmh, !inLane, payMult, pay.forTime(meters, player.speedKmh) * place);
+      this._ownWay += meters;
+      if (inLane) {
+        this._inLane += meters;
+        this._driven += meters;
+        this._paidMeters += meters;
+      }
+      if (this._driven >= GOAL_METRES && this.paid) this._countDriven();
     }
 
     if (!player.crashed) this._followRoute();
@@ -416,12 +475,24 @@ export class Drive {
     } else {
       this._checkRadars(startS);
       this._checkTolls(startS);
-      this._warnAboutRadar(dt);
       this._warnAboutBlindSpot(dt);
     }
   }
 
+  /** Nothing pays on the shoulder, and no pass does until the car has been back in a lane for a while. */
+  get paid() {
+    return this._laneTime >= BACK_IN_LANE_SECONDS;
+  }
+
+  /** What a place pays: as much of it as was driven in a lane since the last one. */
+  _shareOfWay() {
+    const share = this._ownWay > 0 ? this._inLane / this._ownWay : 1;
+    this._inLane = this._ownWay = 0;
+    return share * this.pay.share;
+  }
+
   _count(id: GoalId, amount?: number) {
+    if (!this.paid) return;
     const done = this.economy.countGoal(id, amount);
     if (done) this._emit('goal', done);
   }
@@ -431,6 +502,10 @@ export class Drive {
     const { player, weather } = this, km = this._driven / 1000;
     this._driven = 0;
     this._cleanKm += km;
+    if (this._paidMeters >= DAILY_METRES) {
+      const daily = this.economy.claimDay(dayOf(new Date()));
+      if (daily) this._emit('daily', daily);
+    }
     this._count('distance', km);
     if (weather.isNight) this._count('night', km);
     if (weather.precip !== 'none') this._count('weather', km);
@@ -445,6 +520,8 @@ export class Drive {
     const { economy } = this;
     switch (event.type) {
       case 'clean_pass': {
+        if (!this.paid) break;
+        payMult *= this.pay.takePass();
         let earned = economy.awardCleanPass(event.relSpeedKmh, event.isClose, payMult);
         if (event.slipstream) earned += economy.awardSlipstreamBonus(payMult);
         this._count('passes');
@@ -459,7 +536,8 @@ export class Drive {
         break;
       }
       case 'thread_needle':
-        this._emit('threadNeedle', { earned: economy.awardThreadNeedle(payMult) });
+        if (!this.paid) break;
+        this._emit('threadNeedle', { earned: economy.awardThreadNeedle(payMult * this.pay.takePass()) });
         this._count('thread');
         break;
       case 'minor':
@@ -533,7 +611,7 @@ export class Drive {
       const place = map.places[this._nextPlace];
       if (place && player.s >= place.s) {
         this._nextPlace++;
-        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace() });
+        this._emit('placeReached', { name: place.name, bonus: economy.awardPlace(this._shareOfWay()) });
         this._count('places');
       }
       const turn = map.turnAt(player.s);
@@ -546,14 +624,18 @@ export class Drive {
       if (this._onBridge && bridge && player.s >= bridge[1]) this._count('bridge');
       this._onBridge = onBridge;
     }
-    this.route.checkExitCommit(player.s, player.d);
+    const parting = this.route.checkExitCommit(player.s, player.d);
+    if (parting) {
+      player.changeRoad(parting.split, parting.s);
+      this.traffic.changeRoad(parting, player);
+    }
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
       if (type === 'link') {
         this._emit('link', { city });
         if (map?.raw.motorway && city.id === 'akyazi') this._count('loop');
       }
-      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival() });
-      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete() });
+      else if (type === 'city_enter') this._emit('cityEnter', { city, bonus: economy.awardCityArrival(this._shareOfWay()) });
+      else if (type === 'city_complete') this._emit('cityComplete', { city, bonus: economy.awardCityComplete(this._shareOfWay()) });
     }
   }
 
@@ -564,19 +646,15 @@ export class Drive {
   /** Speed traps the car went past since `fromS`. */
   _checkRadars(fromS: number) {
     const { player, economy } = this;
-    for (;;) {
-      const radar = this.features.getRadarBySlot(this._lastRadarSlot + 1);
-      if (player.s < radar.radarS) return;
-      this._lastRadarSlot = radar.slot;
-      if (fromS >= radar.radarS) continue;
+    for (const { s, limitKmh, trap } of this.features.radarSites(fromS, player.s)) {
+      if (!trap) continue;
       const { speedKmh } = player;
-      const { limitKmh, slot } = radar;
       if (speedKmh > limitKmh + RADAR_TOLERANCE_KMH) {
         const over = Math.round(speedKmh - limitKmh);
         const { ticket } = economy.applyFine(Math.min(2500, 120 + Math.round(over / 10) * 65));
         this.lastFine = ticket;
         this._fineTime = FINE_SHOWN_SECONDS;
-        this._emit('radarFine', { slot, ticket, speedKmh, limitKmh });
+        this._emit('radarFine', { s, ticket, speedKmh, limitKmh });
       } else {
         this._emit('radarPass', { speedKmh, limitKmh });
         this._count('cameras');
@@ -590,23 +668,24 @@ export class Drive {
     if (!map?.tolls.length) return;
     const { raw, way, s: at } = map.where(player.s);
     if (this._tollFrom === null && raw.motorway && isTolled(at)) this._tollFrom = at;
+    if (way !== this._tollWay && this._tollFrom !== null && raw.motorway) {
+      this._tollSoFar += tollBetween(this._tollFrom, at);
+      this._tollFrom = at;
+    }
+    this._tollWay = way;
     for (const { name, s, entry } of map.tolls) {
-      if (fromS >= s + BARRIER || player.s < s + BARRIER) continue;
+      // The front of the car is what gets there first
+      const there = s + BARRIER - player.length / 2;
+      if (fromS >= there || player.s < there) continue;
       const broken = player.speedKmh > BARRIER_KMH ? economy.applyFine(BARRIER_COST).ticket : 0;
       const gate = way * (s - map.shift(true, way));
-      const due = entry || this._tollFrom === null ? 0 : tollBetween(this._tollFrom, gate);
+      const due = entry || this._tollFrom === null ? 0 : this._tollSoFar + tollBetween(this._tollFrom, gate);
+      this._tollSoFar = 0;
       this._tollFrom = entry ? gate : null;
-      if (!broken) this._count('tolls');
-      this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d });
+      if (broken) this._count('barrier', Math.round(flightOf(BARRIER_UP, player.speed)));
+      else this._count('tolls');
+      this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d, speed: player.speed });
     }
-  }
-
-  _warnAboutRadar(dt: number) {
-    this._radarBeepPause = Math.max(0, this._radarBeepPause - dt);
-    if (!this.radar.nearby || !this.overLimit || this._radarBeepPause > 0) return;
-    const urgency = 1 - clamp(this.radar.distToRadar / 380, 0, 1);
-    this._radarBeepPause = 0.62 - urgency * 0.42;
-    this._emit('radarBeep', { urgency });
   }
 
   _warnAboutBlindSpot(dt: number) {
