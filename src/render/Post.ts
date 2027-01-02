@@ -303,10 +303,12 @@ export class Post {
     composer.passes[composer.passes.length - 2].renderToScreen = !on;
   }
 
-  /** Prepares the passes that are off at first, and the two ways to end: with and without sharpening. */
+  /** Prepares the passes that are off at first, and the two ways to end: with and without sharpening. The size has to be set again after this. */
   warmUp() {
     const { composer, renderer } = this;
     if (!composer) return;
+    // The page may not have a size yet, and nothing can be drawn into a picture without one
+    this.setSize(64, 64);
     for (const sharpness of [0.9, 1]) {
       this.setSharpening(sharpness);
       for (const pass of composer.passes) if (pass instanceof EffectPass) pass.render(renderer, composer.inputBuffer, composer.outputBuffer, 1 / 60, false);
