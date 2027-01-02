@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
 /** The bones of a person, in the order that data/person.bin counts them. Same joints as in tools/person/person.py. */
-export const BONES = ['hips', 'chest', 'head', 'armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL'] as const;
+export const BONES = ['hips', 'chest', 'head', 'armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL', 'halfR', 'swingR', 'halfL', 'swingL'] as const;
 
 /**
  * How somebody stands, in metres and radians. Seen from the person: `x` to their right, `y` up from the ground, `f` ahead.
@@ -94,9 +94,23 @@ function reach(upper: Matrix4, lower: Matrix4, made: (typeof ARMS)['R'], parent:
   point(lower, elbow, along.subVectors(target, elbow).normalize(), made.lowerFrame, made.joint);
 }
 
+const held = new Quaternion(), swung = new Quaternion(), way = V(0, 0, 0);
+
+/** The two steps between the chest and an upper arm that `reach` has just placed: half as far round as the arm, and all the way but without its turn about itself. */
+function shoulder(half: Matrix4, swing: Matrix4, upper: Matrix4, chest: Matrix4, made: (typeof ARMS)['R']) {
+  held.setFromRotationMatrix(chest);
+  way.subVectors(made.joint, made.from).normalize();
+  along.copy(way).transformDirection(upper);
+  swung.setFromUnitVectors(way.applyQuaternion(held), along).multiply(held);
+  start.copy(made.from).applyMatrix4(upper);
+  for (const [bone, turn] of [[swing, swung], [half, held.slerp(swung, 0.5)]] as const) {
+    bone.makeRotationFromQuaternion(turn).setPosition(start).multiply(turned.makeTranslation(-made.from.x, -made.from.y, -made.from.z));
+  }
+}
+
 /** Works out where every bone is, in the person's own space: x to the right, y up, ahead is -z. `flip` swaps left and right. */
 export function solve(row: PoseRow, flip: boolean, bones: Matrix4[]) {
-  const s = flip ? -1 : 1, [hips, chest, head, armR, foreR, armL, foreL, thighR, shinR, footR, thighL, shinL, footL] = bones;
+  const s = flip ? -1 : 1, [hips, chest, head, armR, foreR, armL, foreL, thighR, shinR, footR, thighL, shinL, footL, halfR, swingR, halfL, swingL] = bones;
   turned.makeRotationFromQuaternion(angles(-row[3] * s, row[4], row[5] * s, q)).setPosition(row[0] * s, row[1], -row[2]);
   hips.copy(turned).multiply(turned.makeTranslation(-HIPS.x, -HIPS.y, -HIPS.z));
   hang(chest, hips, CHEST, angles(-row[6] * s, row[7], row[8] * s, q));
@@ -107,6 +121,7 @@ export function solve(row: PoseRow, flip: boolean, bones: Matrix4[]) {
     target.set(row[k] * s, row[k + 1], -row[k + 2]);
     pole.set(row[k + 3] * s, row[k + 4], -row[k + 5]);
     reach(right ? armR : armL, right ? foreR : foreL, arm, chest, 0.03);
+    shoulder(right ? halfR : halfL, right ? swingR : swingL, right ? armR : armL, chest, arm);
     const toe = -row[k + 9] * s, foot = right ? footR : footL, ankle = right ? FEET.R : FEET.L;
     target.set(row[k + 6] * s, row[k + 7], -row[k + 8]);
     pole.set(Math.sin(-toe) * 1.1, 0, -Math.cos(toe));

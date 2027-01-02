@@ -16,7 +16,9 @@ from skimage.measure import marching_cubes
 HIP_Y, CHEST_Y, NECK_Y = 0.95, 1.12, 1.50
 SHOULDER, ELBOW, WRIST = (0.190, 1.430, 0.015), (0.388, 1.232, 0.015), (0.568, 1.052, 0.000)
 THIGH, KNEE, ANKLE = (0.092, 0.900, 0.000), (0.108, 0.490, -0.008), (0.116, 0.085, 0.020)
-BONES = ['hips', 'chest', 'head', 'armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL']
+BONES = ['hips', 'chest', 'head', 'armR', 'foreR', 'armL', 'foreL', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL',
+         # A shoulder follows its arm in steps, and only turns about itself further down
+         'halfR', 'swingR', 'halfL', 'swingL']
 B = {name: i for i, name in enumerate(BONES)}
 PART = dict(skin=0, top=1, trousers=2, shoes=3, hair=4, cap=5, long=6)
 
@@ -231,11 +233,17 @@ def weigh_top(p):
     first, second = np.full(len(p), B['chest']), np.full(len(p), B['hips'])
     share = smooth(.93, 1.16, p[:, 1])
     reach = along(q, SHOULDER, ELBOW)
-    out = smooth(-.055, .075, reach) * smooth(1.20, 1.29, q[:, 1] + .9 * np.maximum(0, q[:, 0] - .20))
-    upper = (out > 0) & (q[:, 0] > .10)
-    first[upper], second[upper], share[upper] = arm[upper], B['chest'], out[upper]
+    way = (np.array(ELBOW) - SHOULDER) / np.linalg.norm(np.array(ELBOW) - SHOULDER)
+    aside = np.linalg.norm(q - SHOULDER - reach[:, None] * way, axis=1)
+    # From the chest over the two steps to the arm, as a number from 0 to 3
+    out = (smooth(-.075, -.015, reach) + smooth(-.015, .045, reach) + smooth(.05, .20, reach)) * smooth(.135, .085, aside)
+    upper = (out > 0) & (q[:, 0] > .06)
+    chain = np.stack([np.full(len(p), B['chest']), np.where(right, B['halfR'], B['halfL']), np.where(right, B['swingR'], B['swingL']), arm], 1)
+    step = np.clip(np.floor(out), 0, 2).astype(int)
+    each = np.arange(len(p))
+    first[upper], second[upper], share[upper] = chain[each, step + 1][upper], chain[each, step][upper], (out - step)[upper]
     bend = smooth(-.045, .045, along(q, ELBOW, WRIST) + along(q, SHOULDER, ELBOW) * .5 - .14)
-    lower = upper & (out > .999) & (bend > 0)
+    lower = upper & (out > 2.999) & (bend > 0)
     first[lower], second[lower], share[lower] = fore[lower], arm[lower], bend[lower]
     return first, second, share
 
