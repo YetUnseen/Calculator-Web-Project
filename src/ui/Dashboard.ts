@@ -12,15 +12,11 @@ const WORDS_SECONDS = 0.1;
 
 /** The readings shown by both the HUD and the instruments inside the car. */
 export class Dashboard {
-  weatherName: string;
   wiperMode: WiperMode;
   assistText: string;
   assistMode: AssistMode;
   onShoulder: boolean;
   fineText: string;
-  radarDistance: number;
-  radarSpeeding: boolean;
-  radarNearby: boolean;
   speeding: boolean;
   limit: number;
   condition: number;
@@ -54,8 +50,6 @@ export class Dashboard {
   metric: boolean;
   _sinceWords: number;
   _exit = {} as UpcomingExit;
-  radioPlaying: boolean;
-  radioTitle: string;
   nav = {} as NavInfo;
   economy: HighwayEconomy;
   drive: Drive;
@@ -63,8 +57,6 @@ export class Dashboard {
   constructor(drive: Drive, economy: HighwayEconomy) {
     this.drive = drive;
     this.economy = economy;
-    this.radioTitle = '';
-    this.radioPlaying = false;
     this._sinceWords = 0;
     this.refresh();
   }
@@ -123,9 +115,6 @@ export class Dashboard {
 
     this.limit = toDisplaySpeed(radar.limitKmh, metric);
     this.speeding = drive.overLimit;
-    this.radarNearby = radar.nearby;
-    this.radarSpeeding = radar.nearby && this.speeding;
-    this.radarDistance = Math.max(0, Math.round(radar.distToRadar));
     this.fineText = drive.lastFine > 0 ? `-${formatMoney(drive.lastFine)}` : '';
     this.onShoulder = player.overLine >= OVER_LINE && !player.crashed;
 
@@ -133,7 +122,6 @@ export class Dashboard {
     this.assistText = this.assistMode === 'off' ? ''
       : `${this.assistMode === 'limit' ? 'Limit' : 'Cruise'} ${toDisplaySpeed(assist.targetKmh, metric)}`;
     this.wiperMode = drive.wiperMode;
-    this.weatherName = drive.weather.name;
     if (route.map) describeD100(route.map, drive.zone, player.s, route.getCurvature(player.s), drive.flow.pace < 0.85, this.nav);
     else describeRoute(drive.zone, route.getUpcomingExitInfo(player.s, this._exit), route.getCurvature(player.s), metric, this.nav);
   }

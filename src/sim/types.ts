@@ -79,7 +79,6 @@ export interface RadarInfo {
   radarS: number;
   distToRadar: number;
   limitKmh: number;
-  nearby: boolean;
 }
 
 export interface HazardInfo {

@@ -127,7 +127,7 @@ export class Minimap {
       c.arc(px, py, size * sharp, 0, Math.PI * 2);
       c.fill();
     };
-    const { traffic, radar } = drive;
+    const { traffic } = drive;
     if (!this.wide) {
       for (const car of traffic.vehicles) if (car.typeKey !== 'police') dot(car.s, car.d, car.isHeavy ? 2.3 : 1.7, COLOURS.car);
     }
@@ -139,12 +139,6 @@ export class Minimap {
     for (const friend of traffic.others) {
       dot(friend.s, friend.d, 5, COLOURS.edge);
       dot(friend.s, friend.d, 3.9, COLOURS.friend);
-    }
-    if (radar.distToRadar > -20 && radar.distToRadar < all) {
-      const s = view.s + radar.distToRadar;
-      dot(s, 11, 6, '#c62a22');
-      dot(s, 11, 4, '#f4f4f2');
-      dot(s, 11, 1.7, '#15181a');
     }
     const next = map?.places[map.nextPlace(view.s)];
     if (next && next.s > view.s && next.s < view.s + all) {

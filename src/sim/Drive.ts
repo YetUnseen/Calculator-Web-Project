@@ -77,7 +77,6 @@ export interface DriveEvents {
   daily: { row: number; reward: number };
   /** Through the gate of a toll plaza: what was due there and what was paid of it, nothing where one comes onto the toll road, and what a broken barrier cost. */
   toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number };
-  radarBeep: { urgency: number };
   blindSpotWarning: void;
 }
 export type DriveListener = { [K in keyof DriveEvents]?: (data: DriveEvents[K]) => void };
@@ -93,7 +92,6 @@ export class Drive {
   _cleanStart: boolean;
   _fineTime: number;
   lastFine: number;
-  _radarBeepPause: number;
   /** Metres driven that no goal has counted yet, and kilometres since the car last touched something. */
   _driven = 0;
   readonly pay = new TrafficPay();
@@ -218,7 +216,6 @@ export class Drive {
     this._placesOf = null;
     this._nextPlace = 0;
     this._turn = null;
-    this._radarBeepPause = 0;
     this.lastFine = 0;
     this._fineTime = 0;
     this._cleanStart = false;
@@ -470,7 +467,6 @@ export class Drive {
     } else {
       this._checkRadars(startS);
       this._checkTolls(startS);
-      this._warnAboutRadar(dt);
       this._warnAboutBlindSpot(dt);
     }
   }
@@ -675,14 +671,6 @@ export class Drive {
       if (!broken) this._count('tolls');
       this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d });
     }
-  }
-
-  _warnAboutRadar(dt: number) {
-    this._radarBeepPause = Math.max(0, this._radarBeepPause - dt);
-    if (!this.radar.nearby || !this.overLimit || this._radarBeepPause > 0) return;
-    const urgency = 1 - clamp(this.radar.distToRadar / 380, 0, 1);
-    this._radarBeepPause = 0.62 - urgency * 0.42;
-    this._emit('radarBeep', { urgency });
   }
 
   _warnAboutBlindSpot(dt: number) {

@@ -36,7 +36,6 @@ const RADAR_JITTER = 0.64, RADAR_MOVE = 460, RADAR_MOVES = 3, RADAR_APART = 600;
 const COAST_PLACES = 12;
 /** Places are worked out for so many metres at once. */
 const RADAR_BLOCK = 6000;
-const RADAR_WARN_DIST = 380;
 export const RADAR_LIMITS_KMH = [110, 130, 100, 120, 90, 140, 80, 70];
 const INVENTED_LIMITS = 6;
 const RAMP_LIMIT_KMH = 80;
@@ -149,10 +148,8 @@ export class RoadFeatures {
     out.distToRadar = out.radarS - currS;
     if (zoneInfo.zone === 'highway') {
       out.limitKmh = this.route.map?.limitAt(currS) ?? this.nextSite(currS, false)?.limitKmh ?? RADAR_LIMITS_KMH[0];
-      out.nearby = out.distToRadar <= RADAR_WARN_DIST;
     } else {
       out.limitKmh = zoneInfo.zone === 'city' ? zoneInfo.city.speedLimitKmh : this.route.map?.turnAt(currS) ? this.route.map.limitAt(currS) : RAMP_LIMIT_KMH;
-      out.nearby = false;
     }
     return out;
   }

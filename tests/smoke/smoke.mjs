@@ -100,8 +100,10 @@ check('opens into the game with what an older version saved', async (page) => {
   await page.goto(`${HOME}package.json`);
   await page.evaluate(() => localStorage.setItem('highway_drive_save_v1', JSON.stringify({
     bank: 41250, activeCarId: 'g20_sport', ownedCars: ['starter_hatch', 'g20_sport'], carUpgrades: { g20_sport: { engine: 2 } },
-    settings: { muted: true, metric: false, bindings: { horn: 'KeyO', calculator: 'Backquote' } }
+    settings: { muted: true, metric: false, bindings: { horn: 'KeyO', calculator: 'Backquote', radio: 'KeyJ' } }
   })));
+  const stations = '{"volume":40,"presets":[{"title":"Night","raw":"dQw4w9WgXcQ"}]}';
+  await page.evaluate((stored) => localStorage.setItem('highway_radio_v1', stored), stations);
   await page.goto(`${HOME}?debug`);
   await inState(page, 'driving');
   assert.match(await text(page, '#hud-bank'), /41,250/);
@@ -111,9 +113,11 @@ check('opens into the game with what an older version saved', async (page) => {
     return [bank, activeCarId, ownedCars, carUpgrades.g20_sport.engine, settings.metric, settings.bindings.horn];
   }`);
   assert.deepEqual(saved, [41250, 'g20_sport', ['starter_hatch', 'g20_sport'], 2, false, 'KeyO']);
-  // The old key of the calculator does nothing any more
-  await page.keyboard.press('Backquote');
+  // The old keys of the calculator and the radio do nothing any more, and what the radio stored is left alone
+  for (const key of ['Backquote', 'j', ',', '.']) await page.keyboard.press(key);
   await inState(page, 'driving');
+  assert.equal(await page.evaluate(() => localStorage.getItem('highway_radio_v1')), stations);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerHTML), /radio|youtube/i);
 });
 
 check('opens straight from disk', async (page) => {
@@ -185,6 +189,64 @@ check('shows every camera in every weather', async (page) => {
   for (const quality of ['HIGH', 'MEDIUM', 'LOW', 'VERY_LOW']) await game(page, '(g, q) => { g.view.quality.setMode(q); g._redraw(); }', quality);
   for (const key of 'mbnlzxcfuy') await page.keyboard.press(key);
 });
+
+check('shows signals, streak and money from the seat, where the engine is quieter', async (page) => {
+  const asked = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const engine = (test) => page.waitForFunction(`((level) => ${test})(window.__HIGHWAY_GAME__.audio._engineOut.gain.value)`);
+  await engine('level > 0.95');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('v');
+  await engine('level < 0.4');
+  await game(page, "g => { g.loop.stop(); g.loop.start = () => {}; g.view.quality.setMode('MEDIUM'); }");
+  /** What the driver sees: green pixels among the instruments, and amber ones on the screen in the middle. Then the arrows as drawn. */
+  const look = () => game(page, `(g) => {
+    for (let i = 0; i < 4; i++) g.draw(1 / 15);
+    const read = (canvas) => {
+      const { width, height } = canvas, c = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
+      c.drawImage(canvas, 0, 0);
+      const { data } = c.getImageData(0, 0, width, height);
+      return (x0, x1, y0, y1, wanted) => {
+        let n = 0;
+        for (let y = Math.floor(height * y0); y < height * y1; y++) for (let x = Math.floor(width * x0); x < width * x1; x++) {
+          const i = (y * width + x) * 4;
+          if (wanted(data[i], data[i + 1], data[i + 2])) n++;
+        }
+        return Math.round(n / (width * height / 1e6));
+      };
+    };
+    const green = (r, g, b) => g > 130 && g > r * 1.6 && g > b * 1.3, amber = (r, g, b) => r > 170 && g > r * 0.5 && g < r * 0.85 && b < r * 0.45;
+    const seen = read(g.view.canvas), drawn = read(g.view.car.cockpit.cluster.canvas);
+    return { green: seen(0.35, 0.68, 0.5, 0.78, green), amber: seen(0.6, 0.82, 0.48, 0.78, amber), left: drawn(0, 0.5, 0, 1, green) > 1000, right: drawn(0.5, 1, 0, 1, green) > 1000 };
+  }`);
+  // Digital instruments, two dials, three dials, and a lorry. In none of them may the wheel hide the arrows
+  for (const car of ['starter_hatch', 'atmaca_sl', 'jdm_coupe', 'colossus_truck']) {
+    await game(page, `(g, car) => {
+      if (!g.economy.isOwned(car)) g.economy.state.ownedCars.push(car);
+      g.economy.selectCar(car);
+      g.changeCar();
+      g.restartDrive();
+      for (let i = 0; i < 12; i++) g.draw(1 / 15);
+    }`, car);
+    const before = (await look()).green;
+    const press = async (key) => {
+      await page.keyboard.press(key);
+      const { green, left, right } = await look();
+      return { left, right, more: green - before };
+    };
+    const both = await press('x'), left = await press('z'), right = await press('c'), none = await press('c');
+    assert.deepEqual([both, left, right, none].map((seen) => [seen.left, seen.right]), [[true, true], [true, false], [false, true], [false, false]]);
+    const counts = `${car}: hazard lights ${both.more}, left ${left.more}, right ${right.more}, none ${none.more}`;
+    assert.ok(both.more > 200 && Math.min(left.more, right.more) > 100 && Math.abs(none.more) < 30, counts);
+  }
+  await game(page, "g => { g.economy.selectCar('starter_hatch'); g.changeCar(); g.restartDrive(); g.economy.streakMult = 1; g.dashboard.refresh(); }");
+  const plain = (await look()).amber;
+  await game(page, 'g => { g.economy.streakMult = 2.4; g.dashboard.refresh(); }');
+  const streak = (await look()).amber;
+  assert.ok(streak > plain + 60, `the streak on the middle screen: ${plain}, then ${streak}`);
+  assert.deepEqual(asked.filter((url) => /youtu|ytimg/.test(url)), []);
+}, { viewport: { width: 960, height: 540 }, allow: /readback/ });
 
 check('drives through a city and back', async (page) => {
   await page.goto(`${HOME}?debug`);

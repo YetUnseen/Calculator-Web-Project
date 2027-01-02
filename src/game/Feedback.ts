@@ -166,10 +166,6 @@ export class Feedback implements DriveListener {
     return `${toDisplaySpeed(speedKmh, metric)} in a ${toDisplaySpeed(limitKmh, metric)} ${speedUnit(metric)} zone`;
   }
 
-  radarBeep({ urgency }: DriveEvents['radarBeep']) {
-    this.parts.audio.playRadarBeep(urgency);
-  }
-
   blindSpotWarning() {
     this.parts.audio.playBlindSpotWarning();
   }

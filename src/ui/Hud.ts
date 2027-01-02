@@ -61,7 +61,7 @@ export class Hud {
   private readonly unit = live('hud-unit');
   private readonly revs = live('hud-revs');
   private readonly revBar = live('hud-rpm-bar');
-  private readonly radar = live('hud-radar-text');
+  private readonly note = live('hud-note');
   private readonly distance = live('hud-distance');
   private readonly streak = live('hud-streak');
   private readonly condition = live('hud-condition');
@@ -154,10 +154,7 @@ export class Hud {
 
     this.limitNumber.text(String(dash.limit));
     this.limit.toggle('over', dash.speeding);
-    const { onShoulder, radarNearby, speeding } = dash;
-    this.radar.text(onShoulder ? 'Shoulder, no pay' : radarNearby ? `Speed camera ${dash.radarDistance} m` : '');
-    this.radar.toggle('warn', onShoulder || radarNearby);
-    this.radar.toggle('alarm', radarNearby && speeding);
+    this.note.text(dash.onShoulder ? 'Shoulder, no pay' : '');
 
     this.speed.text(String(dash.speed));
     this.digital.show(!dash.analog);

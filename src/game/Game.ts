@@ -16,7 +16,6 @@ import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
 import { roomCars, type DriverInfo, type RoomConfig, type ToGame } from '../online/protocol';
 import { Session } from '../online/Session';
-import { Radio } from '../radio/Radio';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
@@ -115,7 +114,6 @@ export class Game {
   /** Milliseconds spent on the steps since the last frame. */
   private stepMs = 0;
   private keySettings: KeySettings;
-  private radio: Radio;
 
   private alpha = 1;
   private crashedFor = 0;
@@ -917,10 +915,6 @@ export class Game {
       economy.changeSetting('bindings', bindings);
       this.keyboard.setBindings(bindings);
     });
-    this.radio = new Radio(this.storage, ({ title, playing }) => {
-      this.dashboard.radioTitle = title ?? '';
-      this.dashboard.radioPlaying = playing;
-    });
 
     this.bindButtons();
     this.audio.setCar(this.economy.getActiveCarSpecs().carId, this.drive.player.engineTone);
@@ -934,7 +928,6 @@ export class Game {
     onClick('btn-touch-done', () => this.editTouch(false));
     onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
-    onClick('btn-radio', () => this.radio.toggle());
     onClick('btn-rooms', () => this.openRooms());
     onClick('btn-pause-rooms', () => this.openRooms());
     onClick('btn-close-rooms', () => this.setState(this.roomsFrom));
@@ -975,7 +968,7 @@ export class Game {
   private bindPage() {
     window.addEventListener('blur', () => {
       this.releaseControls();
-      // Clicking the radio's video also takes focus away from the page, but the player is still here
+      // Only if the page was really left
       setTimeout(() => {
         if (this.state === 'driving' && !document.hasFocus()) this.setState('paused');
       });
@@ -1187,7 +1180,7 @@ export class Game {
         break;
       case 'ignition':
         // Enter still presses a button that was reached with the keyboard
-        if (document.activeElement?.matches('.drawer :focus-visible, .radio :focus-visible')) return false;
+        if (document.activeElement?.matches('.drawer :focus-visible')) return false;
         drive.turnKey();
         break;
       case 'handbrake':
@@ -1233,15 +1226,6 @@ export class Game {
         break;
       case 'assistUp':
         assist.adjust(5, radar.limitKmh);
-        break;
-      case 'radio':
-        this.radio.toggle();
-        break;
-      case 'radioPrevious':
-        if (this.radio.source) this.radio.skip(-1);
-        break;
-      case 'radioNext':
-        if (this.radio.source) this.radio.skip(1);
         break;
       case 'setup':
         this.drawer.toggle(!this.drawer.isOpen);

@@ -35,6 +35,8 @@ const HORNS: Record<string, { low: number; high: number; cutoff: number; gain: n
 };
 
 const MASTER_VOLUME = 0.42;
+/** How much of the engine is heard in the driver's seat. The bass that the cabin adds makes up for some of it. */
+const CABIN_LEVEL = 0.35;
 const FADE_OUT_MS = 140;
 const UPDATE_SECONDS = 1 / 30;
 const QUIET = 0.001;
@@ -137,6 +139,11 @@ export class GameAudio {
   _engineMain: OscillatorNode;
   _engineFilter: BiquadFilterNode;
   _engineGain: GainNode;
+  /** Everything that comes from the engine goes through these two. */
+  _engineOut: GainNode;
+  _engineEcho: GainNode;
+  /** 1 from outside, less from the driver's seat. */
+  _engineLevel: number;
   _effectNoise: AudioBuffer;
   _effects: GainNode | null;
   _master: GainNode;
@@ -165,6 +172,7 @@ export class GameAudio {
   constructor({ muted = false } = {}) {
     this.muted = muted;
     this.engineTone = 'i4';
+    this._engineLevel = 1;
     this._voice = null;
     this._voiceSpec = voiceOf('');
     this._wanted = '';
@@ -255,8 +263,8 @@ export class GameAudio {
   }
 
   /** A looping, filtered noise that starts silent. */
-  _bed(buffer: AudioBuffer, offset: number, type: BiquadFilterType, frequency: number, q: number): Bed {
-    const gain = this._gain(0, this._master);
+  _bed(buffer: AudioBuffer, offset: number, type: BiquadFilterType, frequency: number, q: number, output: AudioNode = this._master): Bed {
+    const gain = this._gain(0, output);
     const filter = this._filter(type, frequency, q, gain);
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
@@ -291,7 +299,9 @@ export class GameAudio {
     const rainNoise = this._noise(4, fillPinkNoise);
     this._effectNoise = this._noise(1.5, fillPinkNoise);
 
-    this._engineGain = this._gain(0.08, this._master);
+    this._engineOut = this._gain(1, this._master);
+    this._engineEcho = this._gain(1, this._echo);
+    this._engineGain = this._gain(0.08, this._engineOut);
     const warmth = this._filter('lowpass', 1400, 0.55, this._engineGain);
     this._engineFilter = this._filter('lowpass', 320, 0.95, warmth);
     this._engineMain = this._oscillator('sawtooth', 48, this._gain(0.24, this._engineFilter));
@@ -299,9 +309,9 @@ export class GameAudio {
     this._engineSubGain = this._gain(0.30, this._engineFilter);
     this._engineSub = this._oscillator('sine', 24, this._engineSubGain);
 
-    this._turboGain = this._gain(0, this._master);
+    this._turboGain = this._gain(0, this._engineOut);
     this._turboWhistle = this._oscillator('sine', 1750, this._turboGain);
-    this._turboAir = this._bed(windNoise, 1.37, 'bandpass', 2200, 3.2);
+    this._turboAir = this._bed(windNoise, 1.37, 'bandpass', 2200, 3.2, this._engineOut);
 
     this._road = this._bed(roadNoise, 0, 'lowpass', 150, 0.6);
     this._wind = this._bed(windNoise, 0, 'lowpass', 280, 0.5);
@@ -392,7 +402,7 @@ export class GameAudio {
     const [loops, takes] = await Promise.all([this._recordings.engine(spec.bank), this._recordings.shots(start)]);
     if (this._wanted !== carId || this._voice) return;
     this._shots[start] = takes;
-    this._voice = new EngineVoice(this.ctx, loops, spec, [this._master, this._echo]);
+    this._voice = new EngineVoice(this.ctx, loops, spec, [this._engineOut, this._engineEcho]);
     if (this._engine === 'ON') this._voice.fade(1, 0.5);
   }
 
@@ -402,7 +412,7 @@ export class GameAudio {
     if (engine === 'STARTING') {
       const { diesel } = this._voiceSpec;
       if (ENGINE_TONES[this.engineTone].isElectric) this.playCityChime(true);
-      else this._shot(diesel ? 'startDiesel' : 'start', diesel ? 0.5 : 0.42);
+      else this._shot(diesel ? 'startDiesel' : 'start', (diesel ? 0.5 : 0.42) * this._engineLevel);
     } else this._voice?.fade(engine === 'ON' ? 1 : 0, engine === 'ON' ? 0.35 : 0.5);
   }
 
@@ -417,7 +427,7 @@ export class GameAudio {
    * Follows the car. Call every frame.
    * @param {object} car speed, rpm, turboBoost, turboLevel, exhaustLevel, onShoulder, lateralSlip,
    *   hitRevLimiter and slipstream
-   * @param {object} scene throttle, raining, inTunnel, inCity
+   * @param {object} scene throttle, raining, inTunnel, inCity, inside
    */
   update(dt: number, car: HighwayPlayer, scene: AudioScene) {
     this._sinceUpdate += dt;
@@ -425,11 +435,14 @@ export class GameAudio {
     this._elapsed = this._sinceUpdate;
     this._sinceUpdate = 0;
 
+    this._engineLevel = scene.inside ? CABIN_LEVEL : 1;
     if (car.ignition !== this._engine) this._hearEngine(car.ignition);
     const now = this.ctx.currentTime;
     const glide = (param: AudioParam, value: number, time: number) => param.setTargetAtTime(value, now, time);
     const tone = ENGINE_TONES[this.engineTone];
     const { throttle, raining, inTunnel, inCity, inside } = scene;
+    glide(this._engineOut.gain, this._engineLevel, 0.08);
+    glide(this._engineEcho.gain, this._engineLevel, 0.08);
     const since = this._elapsed;
     this._elapsed = 0;
     const speed = Math.abs(car.speed);
@@ -459,7 +472,7 @@ export class GameAudio {
       // Unburnt fuel pops in the exhaust when the throttle shuts
       const { crackle = 0 } = this._voiceSpec;
       if (throttle < 0.08 && !cut && revs > 0.45 && Math.random() < crackle * since * 9 * revs) {
-        this._shot('overrun', (0.05 + 0.1 * Math.random()) * (inside ? 0.6 : 1), 0.9);
+        this._shot('overrun', (0.05 + 0.1 * Math.random()) * this._engineLevel, 0.9);
       }
       volume = 0;
     }
@@ -572,8 +585,8 @@ export class GameAudio {
     if (!this._mayPlay('turbo', 0.2)) return;
     const b = clamp(boost, 0.3, 1);
     const length = 0.24 + b * 0.07;
-    if (this._shot('blowoff', 0.1 + b * 0.24, 1.05)) return;
-    const peak = b * 0.095;
+    if (this._shot('blowoff', (0.1 + b * 0.24) * this._engineLevel, 1.05)) return;
+    const peak = b * 0.095 * this._engineLevel;
     this._burst({
       frequency: 2700 + b * 500, slideTo: [850, length], q: 2.4, length,
       volume: [[0, QUIET], [0.015, peak], [0.055, peak * 0.45], [0.09, peak * 0.72], [0.13, peak * 0.25]]
@@ -624,13 +637,13 @@ export class GameAudio {
     if (!this._mayPlay('backfire', 0.1)) return;
     const strength = clamp(intensity, 0.3, 1);
     const pops = strength > 0.72 ? 2 : 1;
-    if (this._shot('backfire', 0.16 + strength * 0.3)) {
-      if (pops > 1) this._shot('overrun', strength * 0.24, 1, 0.09);
+    if (this._shot('backfire', (0.16 + strength * 0.3) * this._engineLevel)) {
+      if (pops > 1) this._shot('overrun', strength * 0.24 * this._engineLevel, 1, 0.09);
       return;
     }
     for (let i = 0; i < pops; i++) {
       const at = i * 0.055;
-      const volume = strength * (i === 0 ? 1 : 0.65);
+      const volume = strength * (i === 0 ? 1 : 0.65) * this._engineLevel;
       this._tone({ at, frequency: 125 - i * 18, slideTo: [36, 0.085], volume: 0.11 * volume, length: 0.09 });
       this._burst({ at, frequency: 520 + i * 110, q: 1.4, volume: 0.085 * volume, length: 0.075 });
     }
@@ -666,11 +679,6 @@ export class GameAudio {
   playSwitch(on: boolean) {
     if (!this._mayPlay('switch', 0.03)) return;
     this._tone({ frequency: on ? 740 : 520, slideTo: [220, 0.024], volume: 0.028, length: 0.026 });
-  }
-
-  playRadarBeep(urgency: number) {
-    if (!this._mayPlay('radarBeep', 0.05)) return;
-    this._tone({ type: 'sine', frequency: 2100 + urgency * 550, volume: 0.045, length: 0.036 });
   }
 
   playRadarFlash() {

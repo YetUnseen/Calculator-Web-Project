@@ -73,8 +73,8 @@ export class Cockpit {
   private sinceMap = 1;
   private wiperAngle = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, carName: string, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>, gearbox?: Gearbox) {
-    this.map = new MapScreen(carName);
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>, gearbox?: Gearbox) {
+    this.map = new MapScreen();
     const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype, gearbox);
     const design: CabinDesign = seats === null ? own : { ...own, leather: seats, insert: seats };
     this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;

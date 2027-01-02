@@ -138,7 +138,7 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
   coupe: {
     ...PLAIN, leather: 0x6a1512, insert: 0x6a1512, lining: 0x2a2b2e, stitch: 0x1c1c1c, accent: 'metal', accentColor: 0x8d9398, screen: { form: 'set', w: 0.19 },
     wheel: { form: 'round', spokes: 3, r: 0.186, thick: 0.0162, centre: 'm46' }, lever: 'stick', handbrake: true, seats: 'sport',
-    board: { lean: 0.16, stack: ['vents', 'screen', 'climate'] }, year: 2003, cluster: { face: '#c9cdd0', ink: '#14171a', needle: '#e2231a', accent: '#ff5a2a', analog: true }
+    board: { lean: 0.16, stack: ['screen', 'vents', 'climate'] }, year: 2003, cluster: { face: '#c9cdd0', ink: '#14171a', needle: '#e2231a', accent: '#ff5a2a', analog: true }
   },
   // Nissan Silvia S15: boost gauge, bucket seats
   drift_coupe: {
@@ -201,7 +201,7 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
   sahin: {
     ...PLAIN, leather: 0x3b322a, insert: 0x6a5642, lining: 0xa39a88, stitch: 0x2c251f, dash: 0x1b1a18, accent: 'gloss', screen: { form: 'set', w: 0.165 },
     wheel: { form: 'round', spokes: 2, r: 0.195, color: 0x151515, metal: 0x2a2b2d, thick: 0.0108, centre: 'old' }, lever: 'stick', handbrake: true, seats: 'comfort',
-    board: { hood: 'box', cover: [0.212, 0.1], lean: 0, stitched: false, stack: ['vents', 'radio', 'screen'] }, year: 1988, cluster: { face: '#141413', ink: '#f1efe4', needle: '#ff7a2a', accent: '#ff9a3a', analog: true }
+    board: { hood: 'box', cover: [0.212, 0.1], lean: 0, stitched: false, stack: ['screen', 'vents', 'radio'] }, year: 1988, cluster: { face: '#141413', ink: '#f1efe4', needle: '#ff7a2a', accent: '#ff9a3a', analog: true }
   },
   // Toyota GR Supra A90: a deep, narrow dash, the rev counter in the middle, red and black seats
   supra: {

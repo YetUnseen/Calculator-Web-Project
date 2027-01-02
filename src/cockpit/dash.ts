@@ -107,9 +107,10 @@ export function buildDash(b: CabinBuilder, room: Room, design: CabinDesign): Das
     b.use(finish);
     sheet(b, rows, xs, (i, j) => { const [x, py, pz] = top(station(j) * reach, w0 + ((w1 - w0) * i) / (rows - 1)); return [x, py - sink, pz]; });
   };
-  // The black band at the foot of the glass, which hides what is under the bonnet
+  // The black band at the foot of the glass, which hides what is under the bonnet. Where the glass starts close to the
+  // driver it stays behind the instruments
   b.use({ color: 0x050506, rough: 0.4 });
-  sheet(b, 4, 25, (i, j) => { const [x, gy, gz] = room.glass(((j / 24) * 2 - 1) * 1.02, [-0.06, 0.015, 0.05, 0.085][i]); return [x, gy - [0.05, 0.004, 0.002, 0.002][i], gz + 0.004]; });
+  sheet(b, 4, 25, (i, j) => { const [x, gy, gz] = room.glass(((j / 24) * 2 - 1) * 1.02, [-0.06, 0.015, 0.05, 0.085][i]); return [x, gy - [0.05, 0.004, 0.002, 0.002][i], hood === 'none' || !near(x) ? gz + 0.004 : Math.min(gz + 0.004, z - 0.11)]; });
   pad(hard, 0, 0.07, 2);
   pad({ color: 0x020203, rough: 0.9 }, 0.07, 0.105, 2, 0.006, 0.88);
   pad(hard, 0.1, 1, 10);

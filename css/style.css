@@ -150,8 +150,6 @@ kbd {
 .tool.active kbd { color: inherit; border-color: currentColor; }
 .bank { font: 600 17px/1 var(--narrow); font-variant-numeric: tabular-nums; }
 #hud-status-summary::first-letter { text-transform: uppercase; }
-.radio-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); }
-.radio-dot.playing { background: var(--green); }
 
 /* Mirror, with the next exit on a road sign under it */
 .hud-top { position: absolute; top: var(--safe-t); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -213,6 +211,10 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 .lamp.on.blue { color: var(--blue); }
 .lamp.on.amber { color: var(--amber); }
 #sig-left { order: -1; }
+/* Turn signals and hazard lights are to be seen out of the corner of the eye */
+#sig-left .icon, #sig-right .icon, #sig-hazard .icon { width: 26px; height: 26px; }
+#sig-left.on, #sig-right.on { color: #2dff7e; filter: drop-shadow(0 0 6px rgba(45, 255, 126, .75)); }
+#sig-hazard.on { filter: drop-shadow(0 0 6px rgba(229, 57, 44, .9)); }
 .clutch { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--dim); }
 .clutch.on { color: var(--amber); }
 .dash-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
@@ -236,8 +238,7 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 .revs.high i { background: var(--amber); }
 .revs.redline i { background: var(--red); }
 .dash-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-height: 18px; font: 500 15px/1.2 var(--narrow); font-variant-numeric: tabular-nums; color: var(--dim); }
-.dash-foot #hud-radar-text { margin-right: auto; font-weight: 600; }
-.dash-foot .warn { color: var(--amber); }
+.dash-foot #hud-note { margin-right: auto; font-weight: 600; color: var(--amber); }
 .dash-foot .alarm { color: #ff7a6e; }
 .streak { color: var(--green); font-weight: 600; }
 .condition { color: var(--amber); }
@@ -246,29 +247,9 @@ html.analog .limit { display: none; }
 
 /* --- Panels beside the road ------------------------------------------------------------- */
 
-.radio, .drawer { position: absolute; background: rgba(18, 21, 23, .95); border-radius: 8px; }
-.radio header, .drawer header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 16px; }
+.drawer { position: absolute; background: rgba(18, 21, 23, .95); border-radius: 8px; }
+.drawer header { display: flex; align-items: center; gap: 4px; padding: 10px 10px 8px 16px; }
 .drawer h2 { flex: 1; font: 600 19px/1.2 var(--text); }
-.radio { left: var(--safe-l); top: calc(var(--safe-t) + 50px); width: 320px; padding-bottom: 12px; }
-.radio-title { flex: 1; min-width: 0; }
-.radio-title strong, .radio-title span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.radio-title strong { font-weight: 600; }
-.radio-title span { font-size: 13px; color: var(--dim); }
-.radio-title span.error { color: #ff8176; }
-.radio-video { position: relative; aspect-ratio: 16 / 9; margin: 0 10px; background: #000; }
-.radio-video iframe { display: block; width: 100%; height: 100%; border: 0; }
-.radio-video.empty { aspect-ratio: auto; background: none; }
-.radio-video.empty #radio-yt-mount { display: none; }
-.radio-video p { padding: 4px 6px 8px; font-size: 14px; color: var(--dim); }
-.radio-controls { display: flex; align-items: center; gap: 2px; padding: 8px 10px; }
-.radio-controls input { flex: 1; min-width: 0; margin: 0 8px; }
-.radio-url { display: flex; gap: 6px; padding: 0 12px 10px; }
-.radio-url input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px; background: #0c0e0f; user-select: text; -webkit-user-select: text; }
-.radio-presets { display: grid; max-height: 132px; overflow-y: auto; padding: 0 12px; }
-.radio-preset-chip { display: flex; border-top: 1px solid var(--line); }
-.radio-preset-play { flex: 1; min-width: 0; padding: 8px 0; text-align: left; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.radio-preset-del { width: 32px; color: var(--dim); font-size: 18px; }
-.radio.compact #radio-setup-body { display: none; }
 
 .drawer { right: var(--safe-r); top: calc(var(--safe-t) + 50px); width: 348px; max-height: calc(100% - var(--safe-t) - var(--safe-b) - 50px); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transform: translateX(14px); transition: opacity .16s, transform .16s, visibility 0s .16s; z-index: 5; }
 .drawer.open { opacity: 1; visibility: visible; transform: none; transition: opacity .16s, transform .16s; }
@@ -534,6 +515,8 @@ html.touch .touch-only { display: block; }
 .touch-btn.on { color: var(--green); }
 #touch-lights.on { color: var(--blue); }
 #touch-hazards.on, #touch-handbrake.on { color: var(--red); }
+#touch-left.on, #touch-right.on { background: #1fae59; color: #fff; }
+#touch-hazards.on { background: var(--red); color: #fff; }
 .touch-steer { position: relative; display: none; align-items: center; justify-content: space-between; width: clamp(172px, 28vw, 230px); height: 86px; padding: 0 16px; border-radius: 12px; background: rgba(18, 21, 23, .62); touch-action: none; }
 .touch-steer-knob { position: absolute; left: 50%; top: 11px; width: 64px; height: 64px; margin-left: -32px; border-radius: 10px; background: rgba(243, 241, 234, .85); }
 [data-steering="SLIDER"] .touch-steer { display: flex; }
@@ -631,7 +614,6 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   html.touch .assist { top: calc(var(--safe-t) + 190px); right: var(--safe-r); }
   .dash { min-width: 250px; }
   .hint { display: none; }
-  .radio { width: min(320px, calc(100vw - 2 * var(--edge))); }
   .drawer { width: min(348px, calc(100vw - 2 * var(--edge))); }
   .menu { flex-direction: column; }
   .menu-side { width: 100%; min-height: 0; padding: 28px 24px 20px; overflow: visible; }

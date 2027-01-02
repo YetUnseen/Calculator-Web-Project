@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { SaveFile } from '../../src/save/saveData';
 import { D100Map } from '../../src/sim/d100';
 import { Drive } from '../../src/sim/Drive';
+import { Dashboard } from '../../src/ui/Dashboard';
 import { HighwayEconomy } from '../../src/sim/economy';
 import { RADAR_CHANCES, RoadFeatures } from '../../src/sim/roadFeatures';
 import { CityRouteController } from '../../src/sim/route';
@@ -60,8 +61,8 @@ test('without any the speed limit is still known, and nobody waits for one', () 
   route.useMap(link, link.startS);
   const features = new RoadFeatures(route);
   for (let s = link.startS; s < link.endS; s += 400) {
-    const { radarS, distToRadar, nearby, limitKmh } = features.getRadarInfo(s);
-    assert.ok(radarS === Infinity && distToRadar === Infinity && !nearby);
+    const { radarS, distToRadar, limitKmh } = features.getRadarInfo(s);
+    assert.ok(radarS === Infinity && distToRadar === Infinity);
     assert.ok(limitKmh >= 40 && limitKmh <= 140, `${limitKmh} at ${s}`);
   }
 });
@@ -116,4 +117,29 @@ test('a speed trap fines once, and only whoever is too fast', () => {
   }
   assert.deepEqual(fines, there.filter((_, i) => i % 2).map(({ s }) => s));
   assert.equal(passed, Math.ceil(there.length / 2));
+});
+
+test('nothing tells of a speed trap before it flashes', () => {
+  const seed = Array.from({ length: 200 }, (_, i) => i + 1).find((n) => traps(d100, n).length > 5)!;
+  const route = new CityRouteController(), heard: string[] = [];
+  route.useMap(d100, 0);
+  const listener = new Proxy({}, { get: (_, name) => () => heard.push(String(name)) });
+  const drive = new Drive(route, new RoadFeatures(route), new HighwayEconomy(new SaveFile(null)), listener);
+  drive.roomRadars = seed;
+  drive.restart();
+  const [trap] = drive.features.radarSites(2000, 40000).filter((site) => site.trap), { player } = drive, dashboard = new Dashboard(drive, drive.economy);
+  player.ignition = 'ON';
+  const readings = (s: number) => {
+    drive.traffic.vehicles.length = 0;
+    player.s = s;
+    player.speed = (trap.limitKmh + 40) / 3.6;
+    drive.step(1 / 60);
+    dashboard.refresh();
+    const { limit, speeding, fineText, nav: { caution } } = dashboard;
+    return { limit, speeding, fineText, caution: /camera|radar/i.test(caution) };
+  };
+  for (let s = trap.s - 600; s < trap.s - 2; s += 1.5) assert.deepEqual(readings(s), { limit: trap.limitKmh, speeding: true, fineText: '', caution: false });
+  assert.deepEqual(heard.filter((name) => /radar|fine/i.test(name)), []);
+  for (let s = trap.s - 1.25; s < trap.s + 2; s += 0.5) readings(s);
+  assert.deepEqual(heard.filter((name) => /radar|fine/i.test(name)), ['radarFine']);
 });

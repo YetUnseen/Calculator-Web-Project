@@ -56,7 +56,8 @@ The garage's Style tab changes how a car looks: paint, wheels, lamps, spoilers, 
 plate with your own text in the style of several countries.
 
 Speed cameras stand in other places on every drive, and on some drives there are none: about one in five on the D-100, nearly half on
-the motorway (`RoadFeatures` in `src/sim/roadFeatures.ts`). In an online room they are the same for everyone.
+the motorway (`RoadFeatures` in `src/sim/roadFeatures.ts`). In an online room they are the same for everyone. Nothing in the car or
+on the map tells of one ahead; only the signs beside the road do.
 
 Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
@@ -111,7 +112,7 @@ minutes.
 | `vehicles/`, `cockpit/` | Car bodies, wheels, paint, interiors and instruments |
 | `ui/` | Gauges, garage menu, settings, messages |
 | `online/` | The connection to the room server, and where the others in a room are |
-| `audio/`, `radio/`, `input/` | Engine recordings and the rest of the sound, YouTube radio, keyboard, touch and gamepad |
+| `audio/`, `input/` | Engine recordings and the rest of the sound, keyboard, touch and gamepad |
 
 ### The cars
 
@@ -119,7 +120,9 @@ Each car you can drive is drawn after a real one, named in the garage and in `sr
 car's measured size, its outlines in metres, and draws its lamps, grilles, seams and windows; `blueprint.ts` turns it
 into a body. Those with a file in `data/cars/` are modelled in Blender instead, measured from photographs: see below.
 `src/cockpit/cabins.ts` describes the cabins: dashboard, screens, steering wheel and seats. The makers have nothing to do
-with this game, and their badges are left out.
+with this game, and their badges are left out. What the instruments and the screen in the middle show is drawn in
+`src/cockpit/screens.ts`: turn signals, speed limit and lamps where the rim of the wheel does not hide them, and beside the map
+the streak, the money and the distance.
 
 `src/cockpit/Arms.ts` moves the driver's hands: on the rim, and in cars with a stick to it and back for every gear. The gloves
 and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a hand without a glove instead, called `hand`), and
@@ -128,7 +131,8 @@ and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a han
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
-into `dist/sounds.js`. Without that file the game makes its engine sounds itself.
+into `dist/sounds.js`. Without that file the game makes its engine sounds itself. From the driver's seat all engines are about
+8 dB quieter than from outside (`CABIN_LEVEL` in `src/audio/audio.ts`).
 
 The scripts in `tools/blender/` build those with Blender's Python module: `python tools/blender/build.py` writes the
 models, and `node tools/cars.mjs` packs them into `data/cars/`, in full, light for traffic, and very simple for
