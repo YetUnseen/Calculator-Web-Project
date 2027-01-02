@@ -306,7 +306,7 @@ export class Drive {
 
   /** Starts the engine, or stops it. */
   turnKey() {
-    this._emit('key', { turn: this.player.turnKey(this.input.brake, this.input.clutch) });
+    this._emit('key', { turn: this.player.turnKey() });
   }
 
   /** Returns false when the gearbox shifts by itself. */

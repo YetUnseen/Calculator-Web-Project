@@ -48,13 +48,11 @@ async function begin(page, frame = page) {
   await startEngine(page, frame);
 }
 
-/** Every car is an automatic until the player wants something else: it starts with the brake held. */
+/** One press of the key, without any pedal. */
 async function startEngine(page, frame = page) {
   await frame.locator('#hud-tip').waitFor();
-  await page.keyboard.down('ArrowDown');
   await page.keyboard.press('Enter');
   await frame.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
-  await page.keyboard.up('ArrowDown');
 }
 
 /** Runs the simulation ahead without waiting for it. */
@@ -605,10 +603,8 @@ check('plays by touch on a phone', async (page) => {
   await inState(page, 'driving');
   const finger = { pointerType: 'touch', isPrimary: true };
   assert.ok(await page.locator('.touch-clutch').isHidden() && await page.locator('#touch-stick').isHidden());
-  await page.locator('[data-touch="brake"]').dispatchEvent('pointerdown', { ...finger, pointerId: 3 });
   await page.locator('.touch-start:visible').dispatchEvent('pointerdown', { ...finger, pointerId: 4 });
   await page.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
-  await page.locator('[data-touch="brake"]').dispatchEvent('pointerup', { ...finger, pointerId: 3 });
   await page.locator('[data-touch="throttle"]').dispatchEvent('pointerdown', { pointerId: 5, pointerType: 'touch', isPrimary: true });
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 10);
   assert.equal(await page.evaluate(() => window.scrollY + document.documentElement.scrollLeft), 0);

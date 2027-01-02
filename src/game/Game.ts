@@ -1281,9 +1281,7 @@ export class Game {
     const named = (word: string, id: string, pad: string) => (this.usesTouch ? word : `${name(id, '', pad)} (${word.toLowerCase()})`);
     if (player.crashed) return '';
     if (player.ignition === 'OFF') {
-      const start = this.usesTouch ? 'Start' : `${name('ignition', '', 'Y')} to start the engine`;
-      if (manual && player.gear === 0) return `Press ${start}`;
-      return `Hold ${manual ? named('Clutch', 'clutch', 'A') : named('Brake', 'brake', 'LT')} and press ${start}`;
+      return `Press ${name('ignition', 'Start', 'Y')} to start the engine`;
     }
     if (manual && player.ignition === 'ON' && player.shiftPrompt > 0 && economy.state.goals.manual.have < 2) {
       return `Hold ${named('Clutch', 'clutch', 'A')} and ${this.usesTouch ? `move the stick to ${player.gear + 1}` : `press ${name('shiftUp', '', 'RB')} for the next gear`}`;
