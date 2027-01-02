@@ -18,8 +18,10 @@ export const BIOMES: readonly BiomeName[] = ['valley', 'coast', 'mesa', 'alpine'
 /** What the ground is like somewhere. */
 export interface Ground {
   height: number;
-  /** Metres to the nearest pavement. */
+  /** Metres to the nearest pavement that lies on the land. */
   offRoad: number;
+  /** Metres to the side of the nearest bridge that carries a road, from underneath or beside it. */
+  offBridge?: number;
   /** Shares of each biome, adding up to 1. */
   biome: [number, number, number, number];
   urban: number;
@@ -155,6 +157,7 @@ export class Land {
   /** The ground at a point. `margin` widens the flat strip, for coarse patches whose corners lie far apart. */
   ground(x: number, z: number, samples: Sample[], margin: number, out: Ground): Ground {
     out.bore = 0;
+    out.offBridge = Infinity;
     // The nearest stretch of each road, and the nearest of all
     let best: Sample | null = null;
     let bestDist = Infinity;
@@ -209,6 +212,7 @@ export class Land {
           // The land under a bridge stays as it is, but never reaches the deck
           ceiling = Math.min(ceiling, roadY - 4.4 * p.free - 0.9 + Math.max(0, gap - 3 - margin) * 0.75);
           free = Math.max(free, p.free);
+          out.offBridge = Math.min(out.offBridge!, gap);
           if (p.free === 1) return;
         }
         off = Math.min(off, gap);
@@ -243,7 +247,8 @@ export class Land {
       level = best.y;
       weights = 1;
     }
-    out.offRoad = free > 0 ? Math.max(60, Math.sqrt(bestDist) - 26) : off;
+    // Another road may run under the bridge or beside it
+    out.offRoad = off;
     const base = level / weights;
     if (map) {
       const real = map.ground(x, z);
@@ -282,6 +287,34 @@ export class Land {
     if (ceiling < Infinity && height > ceiling && !(bored && off > 3 + margin)) height = ceiling;
     out.height = height;
     return out;
+  }
+
+  /** Whether something that stands on the land at a height of `y` would be on a road, on any of them, or closer to one than `margin`. */
+  paved(x: number, y: number, z: number, margin: number) {
+    for (const list of this.samples.values()) {
+      for (const p of list) {
+        const ex = x - p.x, ez = z - p.z;
+        if (Math.abs(ex) > 50 || Math.abs(ez) > 50 || Math.abs(ex * p.sin - ez * p.cos) > SAMPLE_STEP * 0.6) continue;
+        const across = ex * p.cos + ez * p.sin;
+        // Over a tunnel there is land again
+        if (across > p.left - margin && across < p.right + margin && y < p.y - p.bank * across + 6) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The same for a box on the land, `wide` metres one way and `deep` the other, turned like the boxes of a house. */
+  boxPaved(x: number, y: number, z: number, turn: number, wide: number, deep: number, margin: number) {
+    const c = Math.cos(turn), s = Math.sin(turn), across = Math.ceil(wide / 5), along = Math.ceil(deep / 5);
+    for (let i = 0; i <= across; i++) {
+      for (let k = 0; k <= along; k++) {
+        // Only the edges: a road that runs through crosses them
+        if (i % across && k % along) continue;
+        const a = (i / across - 0.5) * wide, b = (k / along - 0.5) * deep;
+        if (this.paved(x + a * c + b * s, y, z - a * s + b * c, margin)) return true;
+      }
+    }
+    return false;
   }
 
   /** The land as it would lie without roads, `off` metres from one. */

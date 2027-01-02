@@ -3,6 +3,8 @@ import { OPPOSING_OUTER, type Strand } from './RoadNetwork';
 
 /** What takes up a place beside the road. */
 export const FREE = 0, STREET = 1, HOUSE = 2, YARD_GROUND = 3, ROAD = 4;
+/** Free, and no other road runs there either. */
+const LOOKED = 5;
 
 const CELL = 1.5;
 /** Metres from the middle of a stretch to the edge of its grid. */
@@ -16,11 +18,15 @@ export const walkOf = ({ main }: { main: boolean }) => (main ? 2.2 : 1.7);
 export class Plan {
   private readonly cells = new Uint8Array(SIZE * SIZE);
 
+  /** Where another road runs here as well, asked only for places that somebody wants to know. */
+  private other: ((x: number, z: number, size: number) => boolean) | null = null;
+
   private constructor(private readonly x: number, private readonly z: number) {}
 
   static around(map: D100Map, strand: Strand, from: number, to: number) {
     const { x, z } = strand.path.frame((from + to) / 2);
     const plan = new Plan(x, z);
+    if (map.besideOther((from + to) / 2)) plan.other = map.inOther;
     const block = Math.floor(from / BLOCK_LENGTH + 1e-6);
     for (let k = block - 1; k <= block + 1; k++) {
       for (const { x: bx, z: bz, turn, w, d } of map.buildings(k)) plan.box(bx, bz, turn, w, d, HOUSE);
@@ -76,7 +82,10 @@ export class Plan {
   /** What is at a place. Beyond the grid everything counts as taken. */
   at(x: number, z: number) {
     const u = Math.floor((x - this.x + HALF) / CELL), v = Math.floor((z - this.z + HALF) / CELL);
-    return u >= 0 && v >= 0 && u < SIZE && v < SIZE ? this.cells[v * SIZE + u] : ROAD;
+    if (u < 0 || v < 0 || u >= SIZE || v >= SIZE) return ROAD;
+    const i = v * SIZE + u;
+    if (this.cells[i] === FREE && this.other) this.cells[i] = this.other(x, z, 1) ? ROAD : LOOKED;
+    return this.cells[i] === LOOKED ? FREE : this.cells[i];
   }
 
   /** Whether nothing stands closer to a place than `reach`. */

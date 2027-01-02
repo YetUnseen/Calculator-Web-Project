@@ -227,7 +227,7 @@ export class World {
     }
     const { city, urban } = strand.row((from + to) / 2);
     if (!city || urban < 0.9) return;
-    const block = new CityBlock(strand, from, city, this.materials);
+    const block = new CityBlock(strand, from, city, this.materials, this.land);
     this.blocks.set(key, block);
     this.group.add(block.group);
     this.forest.plant(block, block.trees);

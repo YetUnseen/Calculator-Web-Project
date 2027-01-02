@@ -3,6 +3,7 @@ import { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import type { City } from '../sim/route';
 import type { FixedPlant } from './Forest';
+import type { Land } from './Land';
 import { OPPOSING_OUTER, type Strand } from './RoadNetwork';
 import { CHUNK_LENGTH } from './RoadChunk';
 import { BANDS, BRICK, GLASS, PLAIN, SHOPS_BELOW, STONE, STUCCO, TIMBER } from './facade';
@@ -89,7 +90,7 @@ export class CityBlock {
   private readonly signs = new SignBuilder();
   private readonly origin = new Vector3();
 
-  constructor(private readonly strand: Strand, from: number, city: City, materials: CityMaterials) {
+  constructor(private readonly strand: Strand, from: number, city: City, materials: CityMaterials, private readonly land: Land) {
     const visit = strand.route.visits[strand.route.visits.length - 1];
     const start = strand.path.frame(from);
     this.origin.set(start.x, 0, start.z);
@@ -150,7 +151,9 @@ export class CityBlock {
     const deep = rank === 0 ? 15 + random() * 11 : 18 + random() * 18;
     const near = edge + [0.4 + random() * 1.4, 36, 78, 128 + random() * 24][rank];
     const d = side * (near + deep / 2);
-    // Keep out of a street that curves towards the building
+    // Keep out of a street that curves towards the building, and of the highway that the town lies beside
+    const middleOf = this.strand.point(s, d, 0, { x: 0, y: 0, z: 0 });
+    if (this.land.boxPaved(middleOf.x, this.strand.path.frame(s).y, middleOf.z, -this.strand.route.getHeading(s), deep, width, 1)) return;
     let r = random();
     const kind = (theme.walls.find(([, share]) => (r -= share) < 0) ?? theme.walls[0])[0];
     const colors = theme.colors[kind];
@@ -267,6 +270,7 @@ export class CityBlock {
       if (Math.abs(s - from - CHUNK_LENGTH / 2) < 12 || this.strand.route.getHighwayTunnelAt(s)) continue;
       for (const d of [9.6 + 2.6, OPPOSING_OUTER - 2.6]) {
         const p = this.strand.point(s, d, 0.1, { x: 0, y: 0, z: 0 });
+        if (this.land.paved(p.x, p.y, p.z, 1)) continue;
         const name = theme.trees[Math.floor(random() * theme.trees.length)];
         this.trees.push({ ...p, name, size: name === 'palm' ? 0.75 + random() * 0.2 : 0.42 + random() * 0.12 });
         const [x, y, z] = this.place(s, d, 0.2);
@@ -277,6 +281,7 @@ export class CityBlock {
     const at = from + CHUNK_LENGTH / 2 + 7.5;
     if (this.strand.route.getHighwayTunnelAt(at)) return;
     const [x, y, z] = this.place(at, 9.6 + 0.9, 0.2);
+    if (this.land.paved(x + this.origin.x, y, z + this.origin.z, 0.1)) return;
     this.props.at(x, y, z, (b) => {
       b.use({ color: 0x30353a, rough: 0.5, metal: 0.6 }).post(0.16, 0.1, 6.6, 8).bar([0, 6.3, 0], [-13.5, 6.7, 0], 0.08, 6);
       for (const across of [-4.5, -8.2, -12]) {
