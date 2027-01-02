@@ -54,13 +54,21 @@ const HANDS_UP: Pose = like(STAND, { lean: -0.03, fistR: [0.37, 1.68, 0.12], elb
 const SHAKE: Pose = like(STAND, { lean: 0.14, nod: 0.05, fistR: [0.22, 1.56, 0.3], elbowR: [0.8, -0.9, -0.1], fistL: [-0.27, 1.02, 0.12], elbowL: [-1, 0, -0.6], footL: [-0.14, A, 0.14] });
 const POINT: Pose = like(STAND, { lean: 0.08, turn: -0.25, look: 0.2, fistR: [0.1, 1.4, 0.55], elbowR: [0.7, -0.9, 0], fistL: [-0.3, 0.98, 0.02], elbowL: [-1, 0, -0.5] });
 
+/** The police: the baton up to wave somebody out, or across to wave them on, and bent down to a window with the papers. */
+const WAVE_IN: Pose = like(STAND, { lean: 0.02, turn: 0.1, fistR: [0.34, 1.86, 0.26], elbowR: [1, -0.2, -0.1], fistL: [-0.66, 1.34, 0.24], elbowL: [-0.5, -1, -0.2], footR: [0.17, A, 0.02], footL: [-0.17, A, 0] });
+const WAVE_ON: Pose = like(STAND, { lean: 0.05, turn: -0.1, fistR: [0.36, 1.22, 0.42], elbowR: [0.8, -0.8, -0.2], fistL: [-0.22, 1.0, 0.1], elbowL: [-1, 0, -0.6], footR: [0.17, A, 0.02], footL: [-0.17, A, 0] });
+const PAPERS: Pose = like(STAND, { hips: [0, 0.9, -0.1], hipLean: 0.2, lean: 0.3, nod: 0.16, fistR: [0.13, 1.16, 0.4], elbowR: [0.9, -0.7, -0.3], fistL: [-0.13, 1.13, 0.42], elbowL: [-0.9, -0.7, -0.3], footR: [0.14, A, -0.05], footL: [-0.14, A, 0.08] });
+/** Beside a car that does not go any more: both arms for somebody to stop, and phoning. */
+const HELP: Pose = like(STAND, { lean: -0.02, nod: -0.05, fistR: [0.36, 1.9, 0.12], elbowR: [1, -0.1, 0], fistL: [-0.36, 1.9, 0.12], elbowL: [-1, -0.1, 0], footR: [0.18, A, 0], footL: [-0.18, A, 0] });
+const PHONE: Pose = like(STAND, { nod: 0.1, tilt: 0.14, fistR: [0.14, 1.6, 0.02], elbowR: [0.9, -0.8, 0.2], fistL: [-0.24, 1.0, 0.06], elbowL: [-1, 0, -0.6] });
+
 const ROWS = Object.fromEntries(Object.entries({
-  STAND, GUARD, LEFT, RIGHT, SWING, DRAW_RIGHT, BLOCK, DUCK, HURT, STAGGER, SIT, KNEEL, CHEER, HANDS_UP, SHAKE, POINT
+  WAVE_IN, WAVE_ON, PAPERS, HELP, PHONE, STAND, GUARD, LEFT, RIGHT, SWING, DRAW_RIGHT, BLOCK, DUCK, HURT, STAGGER, SIT, KNEEL, CHEER, HANDS_UP, SHAKE, POINT
 }).map(([name, pose]) => [name, rowOf(pose)])) as Record<string, PoseRow>;
-type Name = 'STAND' | 'GUARD' | 'LEFT' | 'RIGHT' | 'SWING' | 'DRAW_RIGHT' | 'BLOCK' | 'DUCK' | 'HURT' | 'STAGGER' | 'SIT' | 'KNEEL' | 'CHEER' | 'HANDS_UP' | 'SHAKE' | 'POINT';
+type Name = 'WAVE_IN' | 'WAVE_ON' | 'PAPERS' | 'HELP' | 'PHONE' | 'STAND' | 'GUARD' | 'LEFT' | 'RIGHT' | 'SWING' | 'DRAW_RIGHT' | 'BLOCK' | 'DUCK' | 'HURT' | 'STAGGER' | 'SIT' | 'KNEEL' | 'CHEER' | 'HANDS_UP' | 'SHAKE' | 'POINT';
 
 /** What a person does, for the picture only. `t` is how long already, in seconds. */
-export type Act = Move | 'stand' | 'rise' | 'angry';
+export type Act = Move | 'stand' | 'rise' | 'angry' | 'stroll' | 'wave in' | 'wave on' | 'papers' | 'help' | 'phone';
 
 /** When somebody is in which pose: between them one goes over into the other. */
 const MOVES: Partial<Record<Act, readonly (readonly [at: number, pose: Name])[]>> = {
@@ -73,6 +81,8 @@ const MOVES: Partial<Record<Act, readonly (readonly [at: number, pose: Name])[]>
   hurt: [[0, 'GUARD'], [0.06, 'HURT'], [0.16, 'HURT'], [0.36, 'GUARD']],
   fall: [[0, 'HURT'], [0.2, 'STAGGER'], [0.55, 'KNEEL'], [0.95, 'SIT']],
   sit: [[0, 'SIT']],
+  papers: [[0, 'STAND'], [0.5, 'PAPERS']],
+  phone: [[0, 'STAND'], [0.5, 'PHONE']],
   rise: [[0, 'SIT'], [0.55, 'SIT'], [1.15, 'KNEEL'], [1.8, 'STAND']],
   cheer: [[0, 'GUARD'], [0.4, 'CHEER']],
   'give up': [[0, 'GUARD'], [0.35, 'HANDS_UP']],
@@ -94,6 +104,29 @@ export function act(what: Act, t: number, clock: number, pace: number, out: Pose
     out[14] += shake * 0.035 + points * 0.02;
     out[10] += Math.sin(clock * 5) * 0.05;
     breathe(out, clock, 0.006);
+    return out;
+  }
+  if (what === 'stroll') {
+    // The arms swing against the legs
+    mix(out.fill(0), ROWS.STAND, 1);
+    const swing = Math.sin(clock * 2.3 * Math.PI * 2) * 0.16 * clamp(Math.abs(pace) / 1.5, 0, 1);
+    out[14] += swing + 0.06;
+    out[25] += 0.06 - swing;
+    return step(out, clock, pace * 1.35, 1);
+  }
+  if (what === 'wave in' || what === 'wave on') {
+    const on = what === 'wave on', swing = Math.sin(clock * (on ? 7.5 : 6));
+    mix(out.fill(0), on ? ROWS.WAVE_ON : ROWS.WAVE_IN, 1);
+    out[12] += swing * (on ? 0.3 : 0.24);
+    out[13] -= Math.abs(swing) * 0.05;
+    breathe(out, clock, 0.004);
+    return out;
+  }
+  if (what === 'help') {
+    mix(out.fill(0), ROWS.HELP, 1);
+    const swing = Math.sin(clock * 8) * 0.2;
+    out[12] += swing;
+    out[23] -= swing;
     return out;
   }
   if (what === 'walk') {

@@ -13,6 +13,9 @@ const MILES_PER_KM = 0.621371;
 const FEET_PER_METRE = 3.28084;
 export const formatHeight = (metres: number, metric: boolean) => (metric ? `${Math.round(metres)} m` : `${Math.round(metres * FEET_PER_METRE)} ft`);
 
+/** A short way, with one decimal. Never nothing as long as there is some left. */
+export const formatDistance = (metres: number, metric: boolean) => `${Math.max(0.1, Math.ceil((metres / 1000) * (metric ? 1 : MILES_PER_KM) * 10) / 10).toFixed(1)} ${metric ? 'km' : 'mi'}`;
+
 /** What one has or needs for a goal, with its unit. */
 export function goalAmount({ unit }: Goal, amount: number, metric: boolean) {
   if (unit === 'kmh') return formatSpeed(amount, metric);

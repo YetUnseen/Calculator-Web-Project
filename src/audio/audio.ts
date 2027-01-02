@@ -719,11 +719,29 @@ export class GameAudio {
     for (const at of [0.25, 1.15]) this._tone({ type: 'sawtooth', at, frequency: 620, steps: [[980, 0.2], [1320, 0.45], [980, 0.65]], volume: 0.022, length: 0.9 });
   }
 
+  /** An officer whistles for the player to pull over. */
+  playWhistle() {
+    if (!this._mayPlay('whistle', 2)) return;
+    for (const [at, length] of [[0.05, 0.16], [0.28, 0.5]]) {
+      const steps = Array.from({ length: Math.floor(length / 0.024) }, (_, i): [number, number] => [i % 2 ? 2860 : 2640, i * 0.024]);
+      this._tone({ type: 'sine', at, frequency: 2640, steps, volume: [[0, QUIET], [0.02, 0.05], [length - 0.05, 0.05]], length });
+      this._burst({ at, frequency: 2900, q: 3, volume: [[0, QUIET], [0.02, 0.022], [length - 0.05, 0.022]], length });
+    }
+  }
+
+  /** The car goes through a traffic cone. */
+  playCone(speed: number) {
+    if (!this._mayPlay('cone', 0.05)) return;
+    const k = Math.min(1, 0.35 + speed / 40);
+    this._tone({ type: 'sine', frequency: 210, slideTo: [92, 0.08], volume: 0.16 * k, length: 0.11 });
+    this._burst({ frequency: 900, slideTo: [380, 0.07], q: 0.9, volume: 0.2 * k, length: 0.1 });
+  }
+
   /** Somebody else leans on the horn: short, or long and more than once. */
-  playAngryHorn(angry: boolean) {
+  playAngryHorn(angry: boolean, near = 1) {
     if (!this._mayPlay('angryHorn', 1.2)) return;
     for (const [at, length] of angry ? [[0.1, 0.2], [0.36, 0.2], [0.62, 0.85]] : [[0.12, 0.3]]) {
-      for (const frequency of [372, 468]) this._tone({ type: 'sawtooth', at, frequency, volume: [[0, QUIET], [0.015, 0.03], [length - 0.05, 0.03]], length });
+      for (const frequency of [372, 468]) this._tone({ type: 'sawtooth', at, frequency, volume: [[0, QUIET], [0.015, 0.03 * near], [length - 0.05, 0.03 * near]], length });
     }
   }
 

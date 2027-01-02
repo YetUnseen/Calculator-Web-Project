@@ -1,6 +1,7 @@
 import { GameAudio, type AudioScene } from '../audio/audio';
 import { HEARD_WITHIN, type CarAround } from '../audio/TrafficSound';
 import { GameLoop } from '../core/loop';
+import { smoothstep } from '../core/math';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { CHANGE_SECONDS, WEATHER_PRESETS, WeatherCycle } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
@@ -22,8 +23,9 @@ import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
 import { makeDefaultTouch, type TouchSettings } from '../save/touch';
+import type { CheckPhase } from '../sim/policeStop';
 import { Drive } from '../sim/Drive';
-import { HighwayEconomy } from '../sim/economy';
+import { HighwayEconomy, LOANER_ID } from '../sim/economy';
 import { LANE_CENTERS } from '../sim/traffic';
 import type { TransmissionMode } from '../sim/types';
 import { Dashboard } from '../ui/Dashboard';
@@ -40,7 +42,7 @@ import { Toasts } from '../ui/Toasts';
 import { TouchPanel } from '../ui/TouchPanel';
 import { byId, setUpTabs } from '../ui/dom';
 import { loadFonts } from '../ui/fonts';
-import { formatMoney, formatSpeed } from '../ui/format';
+import { formatDistance, formatMoney, formatSpeed } from '../ui/format';
 import { Feedback } from './Feedback';
 
 const AUTOSAVE_SECONDS = 5;
@@ -51,6 +53,8 @@ const CRASH_SCENE_SECONDS = 6;
 /** The crash plays out before its screen covers it. */
 const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
+/** How long it takes until the picture is dark when the player changes cars on the road. */
+const SWAP_SECONDS = 0.4;
 /** How long the car has to stand next to another one until the driver can be called, and how often a keyboard player is told so. */
 const RIVAL_SECONDS = 1.2, CALLS_NAMED = 3;
 /** On touch screens the picture moves up by this share, so the car is not behind the controls. */
@@ -148,7 +152,9 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '', out: '' };
+  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '', out: '', loan: '' };
+  /** The player gets into another car while the picture is dark: for how many seconds already, and whether they have. */
+  private swap: { t: number; done: boolean } | null = null;
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false, turned: 0, around: () => this.carsAround() };
 
   /** @throws when the browser cannot show 3D graphics */
@@ -219,6 +225,12 @@ export class Game {
         if (foe) this.fightHud.open(foe);
         this.setState('driving');
       },
+      onPolice: () => this.fightHud.warn(),
+      onCar: (taken) => {
+        // After a fight the picture is dark already
+        if (taken) this.changeCar();
+        else if (!economy.lent) this.swap = { t: 0, done: false };
+      },
       buzz: (milliseconds) => {
         if (this.usesTouch && economy.settings.touch.vibration) navigator.vibrate?.(milliseconds);
       }
@@ -230,6 +242,7 @@ export class Game {
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
     view.setDrive(this.drive);
+    view.onKnock = (speed) => this.audio.playCone(speed);
     this.dashboard = new Dashboard(this.drive, economy);
     this.minimap = new Minimap(view.world);
     this.minimap.visible = economy.settings.minimap;
@@ -550,8 +563,24 @@ export class Game {
     }
   }
 
+  /** Back in the own car: the picture goes dark for a moment. */
+  private getCarBack(dt: number) {
+    const { economy, swap, view } = this;
+    if (!swap) return;
+    swap.t += dt;
+    if (!swap.done && swap.t >= SWAP_SECONDS) {
+      swap.done = true;
+      this.changeCar();
+      this.audio.playCityChime(true);
+      this.toasts.message(`The police gave you the keys back. Your ${economy.getCarDef(economy.state.activeCarId).name} is yours again`, 4);
+    }
+    view.blink = swap.done ? 1 - smoothstep(SWAP_SECONDS, SWAP_SECONDS * 2.2, swap.t) : smoothstep(0, SWAP_SECONDS, swap.t);
+    if (swap.t > SWAP_SECONDS * 2.2) this.swap = null;
+  }
+
   private draw(dt: number) {
     const { dashboard, economy, view } = this;
+    this.getCarBack(dt);
     const inside = economy.settings.camera === CAMERA_INTERIOR;
     dashboard.update(dt);
     this.drawOptions.cameraMode = economy.settings.camera;
@@ -562,6 +591,8 @@ export class Game {
     this.hudOptions.mirror = this.showsHudMirror;
     this.hudOptions.out = this.callOut(dt);
     this.hudOptions.tip = this.hudOptions.out ? '' : this.nextStep();
+    const { impound } = economy.state;
+    this.hudOptions.loan = impound && economy.loaner ? `Your car back in ${formatDistance(impound.metres, economy.settings.metric)}` : '';
     if (this.drive.fight) this.fightHud.update(dt, this.drive.fight);
     this.hud.update(dt, dashboard, this.hudOptions);
     this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
@@ -679,8 +710,8 @@ export class Game {
   /** How the player looks to the others. */
   private driverInfo(car: string | null = null): DriverInfo {
     const { economy } = this;
-    const id = car ?? economy.lent ?? economy.state.activeCarId;
-    return { name: this.rooms.playerName, car: id, color: economy.getPaint(id), custom: economy.getCustomization(id) };
+    const { color, custom } = car ? economy.getCarSpecs(car) : economy.getActiveCarSpecs();
+    return { name: this.rooms.playerName, car: car ?? economy.getActiveCarSpecs().carId, color, custom };
   }
 
   private hear(message: ToGame) {
@@ -770,7 +801,7 @@ export class Game {
   /** Lends the player a car when the room does not allow theirs. */
   private settleCar() {
     const { economy } = this;
-    const cars = this.session?.room.cars ?? [], { activeCarId, ownedCars } = economy.state;
+    const cars = this.session?.room.cars ?? [], { activeCarId: own, ownedCars, impound } = economy.state, activeCarId = impound ? LOANER_ID : own;
     if (!cars.length || cars.includes(activeCarId)) economy.lent = null;
     else if (!economy.lent || !cars.includes(economy.lent)) {
       // The one wished for, or else one of the player's own
@@ -884,7 +915,7 @@ export class Game {
         this.carIsOld = true;
       },
       styled: () => {
-        view.setGarageCar(economy.getActiveCarSpecs());
+        view.setGarageCar(economy.getCarSpecs());
         this.carIsOld = true;
       },
       drive: () => {
@@ -1364,6 +1395,13 @@ export class Game {
     const name = (id: string, touch: string, pad: string) => (this.usesTouch ? touch : this.usesPad ? pad : keyName(bindings[id]));
     const named = (word: string, id: string, pad: string) => (this.usesTouch ? word : `${name(id, '', pad)} (${word.toLowerCase()})`);
     if (player.crashed) return '';
+    const { stops, helping } = this.drive, ordered: Partial<Record<CheckPhase, string>> = {
+      waved: 'Police check: pull over on the right, before the officer', walks: 'Stay in the car, the officer is coming', checks: 'The officer looks at your papers',
+      flees: 'The police are behind you: pull over, or lose them'
+    };
+    const order = ordered[stops.phase];
+    if (order) return order;
+    if (helping > 0) return 'Stay a moment: you are giving them a jump start';
     if (player.ignition === 'OFF') {
       return `Press ${name('ignition', 'Start', 'Y')} to start the engine`;
     }

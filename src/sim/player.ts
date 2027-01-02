@@ -1188,6 +1188,11 @@ export class HighwayPlayer {
           (events[events.length - 1] as CollisionEvent).patrol = true;
         }
       }
+      const { stop } = this.features;
+      if (!this.crashed && stop && !stop.carGone && this._lastRadarHit !== stop.carS && this._resolveStaticObstacle(stop.carS, PATROL_D, 5.04, 1.9, 'Collided with a police car at a check', events)) {
+        this._lastRadarHit = stop.carS;
+        (events[events.length - 1] as CollisionEvent).patrol = true;
+      }
     }
     if (!this.crashed) {
       const hInfo = this.features.getShoulderHazardInfo(this.s, this._hazard);

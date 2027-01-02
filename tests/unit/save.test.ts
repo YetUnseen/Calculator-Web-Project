@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STYLE_FIELDS } from '../../src/data/styling';
-import { SaveFile, STORAGE_KEY, createDefaultState, migrateSave } from '../../src/save/saveData';
+import { IMPOUND_MOST, SaveFile, STORAGE_KEY, createDefaultState, migrateSave } from '../../src/save/saveData';
 
 function memory(entries: Record<string, string> = {}) {
   const data = new Map(Object.entries(entries));
@@ -27,6 +27,14 @@ test('a key for something that is gone does not touch the rest of a save', () =>
   stored.settings.camera = 2;
   const old = { ...stored, settings: { ...stored.settings, bindings: { ...stored.settings.bindings, calculator: 'Backquote' } } };
   assert.deepEqual(new SaveFile(memory({ [STORAGE_KEY]: JSON.stringify(old) })).load(), stored);
+});
+
+test('a car that the police have is remembered, and nonsense about one is not', () => {
+  const state = createDefaultState(), [car] = state.ownedCars;
+  const load = (impound: unknown) => new SaveFile(memory({ [STORAGE_KEY]: JSON.stringify({ ...state, impound }) })).load().impound;
+  assert.deepEqual(load({ car, metres: 3200.5 }), { car, metres: 3200.5 });
+  assert.deepEqual(load({ car, metres: 1e9 }), { car, metres: IMPOUND_MOST });
+  for (const wrong of [undefined, null, 'x', { car: 'not mine', metres: 100 }, { car, metres: -4 }, { car, metres: 'far' }]) assert.equal(load(wrong), null);
 });
 
 test('a save from the original game keeps everything and gains the new settings', () => {

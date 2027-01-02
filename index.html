@@ -70,6 +70,7 @@
         <div class="hud-notes">
           <span class="note caution hidden" id="hud-caution"></span>
           <span class="note hidden" id="hud-slipstream">Slipstream</span>
+          <span class="note hidden" id="hud-loan"></span>
         </div>
         <p class="rate" id="hud-rate" hidden></p>
       </div>
@@ -205,6 +206,7 @@
         <div class="fight-side" id="fight-you" role="meter" aria-label="Your health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="fight-bar"><i class="lost"></i><i class="left"></i></div><span>You</span></div>
         <div class="fight-side foe" id="fight-foe" role="meter" aria-label="Health of the other driver" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="fight-bar"><i class="lost"></i><i class="left"></i></div><span id="fight-foe-name"></span></div>
       </div>
+      <p class="fight-police hidden" id="fight-police" role="alert">Police! Finish it now, or they take your car</p>
       <p class="fight-hint faded" id="fight-hint"><span><kbd>A</kbd><kbd>D</kbd> move</span><span><kbd>J</kbd> punch</span><span><kbd>K</kbd> hold to block</span><span><kbd>L</kbd> dodge</span></p>
       <div class="fight-pad fight-pad-left">
         <button type="button" class="touch-btn" data-fight="fightLeft" aria-label="Move left"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
@@ -255,6 +257,7 @@
         <h3 id="garage-car-name"></h3>
         <p id="garage-car-desc"></p>
         <p id="garage-car-after"></p>
+        <p class="garage-held hidden" id="garage-held"></p>
         <dl class="specs" id="garage-specs"></dl>
         <div class="row">
           <button type="button" class="btn primary" id="btn-garage-take">Drive</button>

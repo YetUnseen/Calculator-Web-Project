@@ -84,6 +84,8 @@ export interface SaveState {
   stats: { citiesVisited: number };
   goals: Record<GoalId, GoalState>;
   daily: DailyState;
+  /** The car that the police keep, and how many metres to drive until the player has the keys back. */
+  impound: { car: string; metres: number } | null;
   settings: Settings;
 }
 
@@ -138,8 +140,18 @@ export function createDefaultState(): SaveState {
     stats: { citiesVisited: 0 },
     goals: sanitizeGoals(null, 0),
     daily: sanitizeDaily(null),
+    impound: null,
     settings: makeDefaultSettings()
   };
+}
+
+/** Longer than this the police keep no car, however often somebody fights. */
+export const IMPOUND_MOST = 15000;
+
+function sanitizeImpound(raw: unknown, ownedCars: readonly string[]): SaveState['impound'] {
+  if (!isObject(raw) || !ownedCars.includes(raw.car as string)) return null;
+  const metres = clamp(finite(raw.metres, 0), 0, IMPOUND_MOST);
+  return metres > 0 ? { car: raw.car as string, metres } : null;
 }
 
 function sanitizeDaily(raw: unknown): DailyState {
@@ -306,6 +318,7 @@ export function migrateSave(stored: unknown): SaveState {
     },
     goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
     daily: sanitizeDaily(parsed.daily),
+    impound: sanitizeImpound(parsed.impound, ownedCars),
     settings: sanitizeSettings(parsed.settings)
   };
 }

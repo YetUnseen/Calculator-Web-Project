@@ -14,12 +14,13 @@ import { Fight, type Blow, type FightResult, type Move } from './fight';
 import type { RoadFeatures } from './roadFeatures';
 import type { City, CityRouteController } from './route';
 import type {
-  BeamMode, BlindSpot, CollisionEvent, DriverSignals, KeyTurn, Npc, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
+  BeamMode, BlindSpot, CollisionEvent, DriverSignals, HazardInfo, KeyTurn, Npc, PlayerEvent, PlayerInput, RadarInfo, ShiftEvent, ShiftProblem, Signal,
   TransmissionMode, ZoneInfo
 } from './types';
 import { BACK_IN_LANE_SECONDS, OVER_LINE, TrafficPay } from './pay';
 import { HighwayPlayer } from './player';
-import { HighwayTraffic } from './traffic';
+import { PoliceStops, type PoliceCheckEvent } from './policeStop';
+import { HighwayTraffic, SHOULDER, type Mood } from './traffic';
 import { SpeedAssist, type AssistReason } from './SpeedAssist';
 
 const BLINKS_PER_SECOND = 2.7;
@@ -43,9 +44,15 @@ const BARRIER_WORTH_A_TICKET = 0.24;
 const TICKET_PAUSE_SECONDS = 10;
 /** What a fight is worth at most, which is less than driving on would have brought, and how much of that is left right after one: it takes some driving until the next one pays in full. */
 const PRIZE = 400, PRIZE_LEAST = 0.2, PRIZE_METRES = 6000;
+/** What making room for somebody is worth, and how long until it is again. */
+const THANKS = 40, THANKS_PAUSE_SECONDS = 15;
+/** Who helps somebody with a broken-down car stays so many seconds, and gets this. */
+const HELP_SECONDS = 5, HELP_METRES = 17, HELP_MONEY = 200;
 const LOST_MONEY = 250, FIGHT_FINE = 600;
-/** How far away the police notice a fight, how likely they do something about it, and how long they need to get there. */
-const POLICE_SEE_FIGHT = 90, POLICE_MIND = 0.75, POLICE_COME_SECONDS = 3;
+/** How far away the police notice a fight, and how long they need to get there. Whoever has finished by then gets away with it. */
+const POLICE_SEE_FIGHT = 90, POLICE_COME_SECONDS = 5;
+/** How often somebody who drives past a fight calls them, and after how many seconds they are on their way. */
+const SOMEBODY_CALLS = 0.3, CALL_SECONDS = [5, 13] as const;
 /** The room that two people need beside the road, and how far away from them it is looked at from. */
 const RING = { length: 5.6, width: 1.2, from: 4.9 };
 const QUIET: DriverSignals = { horn: false, highBeams: false, signal: 0 };
@@ -90,8 +97,19 @@ export interface DriveEvents {
   blindSpotWarning: void;
   /** The lights were flashed at somebody: how angry that made them, and whether they have had enough and look for a place to stop. */
   provoked: { anger: number; stops: boolean };
+  /** Somebody near the player flashes their lights, leans on the horn, comes after the player, or gives up: how far ahead they are, in metres. */
+  mood: { mood: Mood; npc: Npc; ahead: number };
+  /** The player made room for somebody, who says thank you. */
+  letIn: { earned: number };
+  /** What happens at a police check. */
+  policeCheck: PoliceCheckEvent;
+  /** The player helped somebody whose car had broken down. */
+  helped: { earned: number };
+  /** The police keep the player's car until so many metres are driven in another one. */
+  carTaken: { metres: number };
+  carBack: void;
   /** Somebody stands beside their car and waits for the player. */
-  driverOut: { npc: Npc };
+  driverOut: { npc: Npc; behind: boolean };
   /** The driver whom the player called out stays in the car. */
   staysInside: void;
   noRoom: void;
@@ -184,8 +202,17 @@ export class Drive {
   rival: Npc | null = null;
   /** Metres to drive until a fight pays in full again. */
   private _prizeRest = 0;
+  /** Seconds until making room for somebody pays again. */
+  private _thanksIn = 0;
   private _policeIn = Infinity;
-  private _policeAsked: unknown = null;
+  /** Seconds until the police that somebody has called are on their way. */
+  private _calledIn = Infinity;
+  readonly stops: PoliceStops;
+  /** Seconds the player has been standing beside a broken-down car to help, and whom they have helped. */
+  helping = 0;
+  private readonly _helped = new Set<number>();
+  private _helpedOn = -1;
+  private readonly _hazard = {} as HazardInfo;
   listener: DriveListener;
   economy: HighwayEconomy;
   features: RoadFeatures;
@@ -208,8 +235,13 @@ export class Drive {
     this.player.setDriveMode(economy.settings.driveMode);
     this.traffic = new HighwayTraffic(route, features, { seed });
     this.traffic.flow = this.flow;
-    this.traffic.onOut = (npc) => this._emit('driverOut', { npc });
+    this.traffic.onOut = (npc) => this._emit('driverOut', { npc, behind: npc.s < this.player.s && npc.s > this.player.s - 40 });
+    this.traffic.onMood = (mood, npc) => {
+      this._emit('mood', { mood, npc, ahead: npc.s - this.player.s });
+      if (mood === 'thanks') this._thank();
+    };
     this.assist = new SpeedAssist(this.player, (reason) => this._emit('assist', { reason, assist: this.assist }));
+    this.stops = new PoliceStops(this);
 
     /** What the driver is doing. Steer is -1 (left) to 1 (right). */
     this.input = { throttle: 0, brake: 0, steer: 0, clutch: false, handbrake: false, horn: false };
@@ -262,6 +294,9 @@ export class Drive {
     this._wasBraking = false;
     this.zone = this.route.getZoneInfo(this.player.s);
     this.features.getRadarInfo(this.player.s, this.radar);
+    this.helping = 0;
+    this._helped.clear();
+    this.stops.reset();
   }
 
   /** Switches the weather, which changes grip, traffic and pay. */
@@ -428,7 +463,7 @@ export class Drive {
     this.foe = foe;
     this.rival = null;
     this._policeIn = Infinity;
-    this._policeAsked = null;
+    this._calledIn = traffic.rng() < SOMEBODY_CALLS ? CALL_SECONDS[0] + traffic.rng() * (CALL_SECONDS[1] - CALL_SECONDS[0]) : Infinity;
     this.fight = new Fight(foe.temper, traffic.rng, {
       swing: (byPlayer, punch) => this._emit('fightSwing', { byPlayer, punch }),
       blow: (byPlayer, blow) => this._emit('fightBlow', { byPlayer, blow }),
@@ -466,20 +501,27 @@ export class Drive {
     traffic.step(dt, player, weather, QUIET);
     fight.step(dt);
     if (fight.phase === 'on') {
-      const police = traffic.policeNear(ring!.s, POLICE_SEE_FIGHT, POLICE_SEE_FIGHT);
-      if (police && police !== this._policeAsked && this._policeIn === Infinity) {
-        this._policeAsked = police;
-        if (traffic.rng() < POLICE_MIND) {
-          this._policeIn = POLICE_COME_SECONDS;
-          traffic.alertPolice(police, 10);
-          if (police !== 'patrol') police.shaken = Math.max(police.shaken, 7);
-          this._emit('policeComes');
-        }
+      this._calledIn -= dt;
+      if (this._calledIn <= 0) this._calledIn = traffic.callPolice() ? Infinity : 2;
+      const police = this._policeIn === Infinity ? traffic.policeNear(ring!.s, POLICE_SEE_FIGHT, POLICE_SEE_FIGHT) : null;
+      if (police) {
+        this._policeIn = POLICE_COME_SECONDS;
+        traffic.alertPolice(police, 10);
+        if (police !== 'patrol') police.shaken = Math.max(police.shaken, 7);
+        this._emit('policeComes');
       }
       this._policeIn -= dt;
       if (this._policeIn <= 0) fight.breakUp();
     }
     if (fight.phase === 'done') this._endFight(fight.result!);
+  }
+
+  /** Somebody was let in, which pays a little, but not over and over. */
+  private _thank() {
+    if (this._thanksIn > 0 || !this.paid) return;
+    this._thanksIn = THANKS_PAUSE_SECONDS;
+    this._emit('letIn', { earned: this.economy.awardCourtesy(THANKS * this.pay.share) });
+    this._count('courtesy');
   }
 
   private _endFight(result: FightResult) {
@@ -490,11 +532,7 @@ export class Drive {
       money = economy.winFight(Math.round((PRIZE * share) / 10) * 10);
       this._prizeRest = Math.min(PRIZE_METRES, this._prizeRest + PRIZE_METRES / 2);
     } else if (result === 'lost') money = economy.loseFight(LOST_MONEY);
-    else {
-      money = economy.applyFine(FIGHT_FINE).ticket;
-      this.lastFine = money;
-      this._fineTime = FINE_SHOWN_SECONDS;
-    }
+    else money = this._fine(FIGHT_FINE);
     if (foe && traffic.vehicles.includes(foe)) {
       if (result === 'won' && foe.feud) {
         foe.feud = 'beaten';
@@ -503,6 +541,44 @@ export class Drive {
     }
     this._leaveRing();
     this._emit('fightOver', { result, money });
+    if (result === 'police') this._emit('carTaken', { metres: economy.holdCar() });
+  }
+
+  /** Takes a fine, and shows it for a moment. */
+  _fine(amount: number) {
+    const { ticket } = this.economy.applyFine(amount);
+    this.lastFine = ticket;
+    this._fineTime = FINE_SHOWN_SECONDS;
+    return ticket;
+  }
+
+  /** Whoever stops beside a broken-down car helps its driver. */
+  private _help(dt: number) {
+    const { player, features, route, traffic } = this;
+    if (!this.fights || player.crashed || Math.abs(player.speed) > 0.5 || this.stops.holds || traffic.laneAt(player.d) !== SHOULDER) {
+      this.helping = 0;
+      return;
+    }
+    if (this._helpedOn !== route.version) {
+      this._helpedOn = route.version;
+      this._helped.clear();
+    }
+    const { slot, hazardS } = features.getShoulderHazardInfo(player.s - HELP_METRES, this._hazard);
+    if (!features.isStranded(slot) || this._helped.has(slot) || Math.abs(hazardS - player.s) > HELP_METRES) {
+      this.helping = 0;
+      return;
+    }
+    this.helping += dt;
+    if (this.helping < HELP_SECONDS) return;
+    this.helping = 0;
+    this._helped.add(slot);
+    this._emit('helped', { earned: this.economy.awardCourtesy(HELP_MONEY) });
+    this._count('helper', 1, true);
+  }
+
+  /** Whether the driver of a broken-down car still waits for somebody. */
+  needsHelp(slot: number) {
+    return this.features.isStranded(slot) && !(this._helpedOn === this.route.version && this._helped.has(slot));
   }
 
   private _leaveRing() {
@@ -555,11 +631,13 @@ export class Drive {
       this._stepFight(dt, this.fight);
       return;
     }
-    this.rival = this.fights && !player.crashed && Math.abs(player.speed) < 0.3 ? traffic.rivalNear(player) : null;
+    this.rival = this.fights && !this.stops.holds && !player.crashed && Math.abs(player.speed) < 0.3 ? traffic.rivalNear(player) : null;
     this._flashTime = Math.max(0, this._flashTime - dt);
     this._flashGap = Math.max(0, this._flashGap - dt);
     this._flashNoticed = Math.max(0, this._flashNoticed - dt);
     this._ticketPause = Math.max(0, this._ticketPause - dt);
+    this._thanksIn = Math.max(0, this._thanksIn - dt);
+    traffic.peace = !this.fights;
     this._updateBeams();
     if (!this._cleanStart && player.distanceMeters >= CLEAN_START_METERS) {
       this._cleanStart = true;
@@ -600,7 +678,10 @@ export class Drive {
     for (let i = 0; i < events.length; i++) this._handlePlayerEvent(events[i], payMult);
 
     const meters = player.distanceMeters - startMeters;
+    this.stops.step(dt, meters);
+    this._help(dt);
     if (meters > 0) {
+      if (economy.driveLoaner(meters)) this._emit('carBack');
       const inLane = player.overLine < OVER_LINE;
       this._laneTime = inLane ? this._laneTime + dt : 0;
       this._prizeRest = Math.max(0, this._prizeRest - meters);
@@ -619,7 +700,8 @@ export class Drive {
     this.features.getRadarInfo(player.s, this.radar);
 
     if (player.shoulderTime > 0.6 && assist.mode === 'cruise') assist.turnOff('shoulder');
-    if (player.shoulderTime > 1) economy.decayStreak(0.25 * dt);
+    // Time with the police, or for somebody who needs help, is no fault
+    if (player.shoulderTime > 1 && !this.stops.holds && this.stops.phase !== 'waved' && this.helping === 0) economy.decayStreak(0.25 * dt);
 
     if (this._fineTime > 0) {
       this._fineTime -= dt;
@@ -646,8 +728,8 @@ export class Drive {
     return share * this.pay.share;
   }
 
-  _count(id: GoalId, amount?: number) {
-    if (!this.paid) return;
+  _count(id: GoalId, amount?: number, anywhere = false) {
+    if (!this.paid && !anywhere) return;
     const done = this.economy.countGoal(id, amount);
     if (done) this._emit('goal', done);
   }
@@ -675,6 +757,7 @@ export class Drive {
     const { economy } = this;
     switch (event.type) {
       case 'clean_pass': {
+        if (event.isClose) this.traffic.startle(event.npc);
         if (!this.paid) break;
         payMult *= this.pay.takePass();
         let earned = economy.awardCleanPass(event.relSpeedKmh, event.isClose, payMult);
@@ -734,7 +817,7 @@ export class Drive {
 
   /** A ticket for hitting something in sight of the police: one for everything that happens in a short while. */
   _answerToPolice(hit?: CollisionEvent) {
-    const { player, traffic, economy } = this;
+    const { player, traffic } = this;
     const npc = hit?.npc;
     const hitPolice = npc?.typeKey === 'police' || hit?.patrol === true;
     if (!hitPolice && hit) {
@@ -749,10 +832,7 @@ export class Drive {
     if (pause > 0) return;
     traffic.alertPolice(police);
     const amount = Math.round((900 + clamp(player.speedKmh, 0, 300) * 5) / 50) * 50;
-    const { ticket } = economy.applyFine(hitPolice ? amount * 2 : amount);
-    this.lastFine = ticket;
-    this._fineTime = FINE_SHOWN_SECONDS;
-    this._emit('recklessFine', { ticket, hitPolice });
+    this._emit('recklessFine', { ticket: this._fine(hitPolice ? amount * 2 : amount), hitPolice });
   }
 
   _followRoute() {
@@ -800,15 +880,14 @@ export class Drive {
 
   /** Speed traps the car went past since `fromS`. */
   _checkRadars(fromS: number) {
-    const { player, economy } = this;
+    const { player } = this;
     for (const { s, limitKmh, trap } of this.features.radarSites(fromS, player.s)) {
       if (!trap) continue;
+      this.stops.since = 0;
       const { speedKmh } = player;
       if (speedKmh > limitKmh + RADAR_TOLERANCE_KMH) {
         const over = Math.round(speedKmh - limitKmh);
-        const { ticket } = economy.applyFine(Math.min(2500, 120 + Math.round(over / 10) * 65));
-        this.lastFine = ticket;
-        this._fineTime = FINE_SHOWN_SECONDS;
+        const ticket = this._fine(Math.min(2500, 120 + Math.round(over / 10) * 65));
         this._emit('radarFine', { s, ticket, speedKmh, limitKmh });
       } else {
         this._emit('radarPass', { speedKmh, limitKmh });

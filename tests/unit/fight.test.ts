@@ -195,17 +195,29 @@ test('a fight that is lost costs a little, but never more than there is', () => 
   }
 });
 
-test('police nearby part the two and fine the player', () => {
+test('police nearby part the two, fine the player and take the car, unless it is over before they get there', () => {
   const { called, drive, economy, over, player, run, traffic } = shoulder(5);
   traffic.rng = () => 0.5;
+  const own = economy.getActiveCarSpecs().carId;
   const police = traffic.createNPC(player.s + 50, 3, 12, 'police');
   traffic.vehicles.push(police);
   drive.getOut();
-  run(9);
+  run(11);
   assert.deepEqual(called, ['police']);
   assert.equal(over[0]?.result, 'police');
   assert.equal(Math.round(economy.state.bank), 5000 - over[0].money);
   assert.equal(economy.streakMult, 1);
+  assert.equal(economy.state.impound?.car, own);
+  assert.ok(economy.state.impound!.metres <= 5000);
+  assert.notEqual(economy.getActiveCarSpecs().carId, own);
+
+  const quick = shoulder(5);
+  quick.traffic.rng = () => 0.5;
+  quick.traffic.vehicles.push(quick.traffic.createNPC(quick.player.s + 50, 3, 12, 'police'));
+  quick.drive.getOut();
+  beat(quick.drive, quick.run);
+  assert.equal(quick.over[0]?.result, 'won');
+  assert.equal(quick.economy.state.impound, null);
 });
 
 test('a driver is only called out of a car that stands, and only asked once', () => {

@@ -4,7 +4,7 @@ import { nextDay } from '../data/daily';
 import { goalOf, type Goal, type GoalId } from '../data/goals';
 import type { CarSpecs, GearboxRule, TransmissionMode } from './types';
 import {
-  makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
+  makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG, IMPOUND_MOST,
   GAUGE_STYLES, TRANSMISSION_MODES,
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
@@ -12,6 +12,8 @@ import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type Car
 import { cleanPlate, makeDefaultCustom, STYLING, styleRow, type CustomStyle, type StyleField } from '../data/styling';
 
 export const CRASH_UNLOCK_TARGET = 3;
+/** What somebody drives whose own car the police keep, and for how many metres. */
+export const LOANER_ID = 'atmaca_sl', IMPOUND_METRES = 5000;
 
 function estimateZeroTo100(topSpeedKmh: number, accelPower: number, gripMult: number) {
   const maxV = Math.max(40, topSpeedKmh / 3.6);
@@ -120,6 +122,31 @@ export class HighwayEconomy {
 
   /** A car lent by a room, driven in place of the player's own. */
   lent: string | null = null;
+  /** The car the player drives while the police keep the keys to their own, or null. */
+  get loaner() {
+    return this.state.impound && !this.lent ? LOANER_ID : null;
+  }
+
+  /** The police keep the player's car, or keep it for longer. Gives how many metres until it is back. */
+  holdCar() {
+    const { state } = this, { impound } = state;
+    state.impound = { car: impound?.car ?? state.activeCarId, metres: Math.min(IMPOUND_MOST, (impound?.metres ?? 0) + IMPOUND_METRES) };
+    this.save();
+    return state.impound.metres;
+  }
+
+  /** So many metres in the loaner. Gives whether that was the last of them. */
+  driveLoaner(metres: number) {
+    const { impound } = this.state;
+    if (!impound) return false;
+    impound.metres -= metres;
+    this._unsaved = true;
+    if (impound.metres > 0) return false;
+    this.state.impound = null;
+    this.save();
+    return true;
+  }
+
   /** A room lets every car drive as it left the factory. */
   asMade = false;
 
@@ -213,9 +240,10 @@ export class HighwayEconomy {
   /**
    * Compute merged vehicle physics specs for a car (defaults to active car).
    */
-  getCarSpecs(carId = this.state.activeCarId): CarSpecs {
+  getCarSpecs(carId = this.state.activeCarId, plain = false): CarSpecs {
     const carDef = this.getCarDef(carId);
-    const upg = this.asMade ? makeDefaultUpgrades() : this.getUpgrades(carDef.id);
+    const custom = plain ? makeDefaultCustom() : { ...this.getCustomization(carDef.id) };
+    const upg = this.asMade || plain ? makeDefaultUpgrades() : this.getUpgrades(carDef.id);
     const speedCap = carDef.maxCapKmh || 430;
 
     const topSpeedKmh = Math.min(
@@ -253,7 +281,7 @@ export class HighwayEconomy {
     const exhaustLevel = upg.exhaust;
     const earningsMult = 1 + upg.ecu * 0.12;
     const streakRateMult = 1 + upg.ecu * 0.15;
-    const { horn } = this.getCustomization(carDef.id);
+    const { horn } = custom;
     const hornType = horn !== 'stock' ? horn : carDef.hornType || (carDef.archetype === 'police' ? 'police' : 'standard');
     const zeroTo100Sec = estimateZeroTo100(topSpeedKmh, accelPower, gripMult);
 
@@ -261,8 +289,8 @@ export class HighwayEconomy {
       carId: carDef.id,
       name: carDef.name,
       archetype: carDef.archetype,
-      color: this.getPaint(carDef.id),
-      custom: { ...this.getCustomization(carDef.id) },
+      color: plain ? carDef.defaultColor : this.getPaint(carDef.id),
+      custom,
       engineTone: carDef.engineTone,
       turboLevel,
       turboSpoolMult,
@@ -292,12 +320,12 @@ export class HighwayEconomy {
   }
 
   getActiveCarSpecs() {
-    return this.getCarSpecs(this.lent ?? this.state.activeCarId);
+    const { loaner } = this;
+    return loaner ? this.getCarSpecs(loaner, true) : this.getCarSpecs(this.lent ?? this.state.activeCarId);
   }
 
   _getEarningsMultipliers() {
-    const upg = this.getUpgrades();
-    const ecuLvl = upg.ecu;
+    const ecuLvl = this.loaner ? 0 : this.getUpgrades().ecu;
     return {
       earningsMult: 1 + ecuLvl * 0.12,
       streakRateMult: 1 + ecuLvl * 0.15
@@ -388,6 +416,11 @@ export class HighwayEconomy {
     const { earningsMult } = this._getEarningsMultipliers();
     const earned = Math.round(450 * payMult * this.streakMult * earningsMult);
     return this._earn(earned);
+  }
+
+  /** For making room for somebody. */
+  awardCourtesy(amount: number) {
+    return this._earn(Math.round(amount * this.streakMult * this._getEarningsMultipliers().earningsMult));
   }
 
   /** For reaching the next place on the D-100. */

@@ -1,6 +1,7 @@
 import { wide } from '../core/lanes';
 import { hash01, lerp } from '../core/math';
 import type { CityRouteController } from './route';
+import type { PoliceStop } from './policeStop';
 import type { HazardInfo, RadarInfo } from './types';
 
 /** A place for a speed trap. Where there is none today, only the sign with the limit stands. */
@@ -45,6 +46,8 @@ const HAZARD_STEP = 1120;
 const HAZARD_D = wide(8.72);
 const HAZARD_LENGTH = 4.65;
 const HAZARD_WIDTH = 1.86;
+/** With so many of them somebody waits for help. */
+const STRANDED = 0.45;
 
 /** The same number from 0 to 1 for the same whole numbers. */
 function roll(...of: number[]) {
@@ -66,6 +69,8 @@ export class RoadFeatures {
   private readonly sites = new Map<number, RadarSite[]>();
   version: number;
   route: CityRouteController;
+  /** Where the police check cars at the moment. */
+  stop: PoliceStop | null = null;
 
   constructor(route: CityRouteController) {
     this.route = route;
@@ -169,6 +174,11 @@ export class RoadFeatures {
       this.hazards.set(k, hazard);
     }
     return hazard;
+  }
+
+  /** Whether somebody stands beside a broken-down car and hopes for help. */
+  isStranded(slot: number) {
+    return hash01(slot * 5.77 + 1.9) < STRANDED;
   }
 
   /** The next broken-down car at or just behind `s`. */

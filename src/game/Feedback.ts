@@ -3,10 +3,11 @@ import type { Gamepad } from '../input/Gamepad';
 import type { View } from '../render/View';
 import type { DriveEvents, DriveListener } from '../sim/Drive';
 import type { AssistReason } from '../sim/SpeedAssist';
+import type { Fault } from '../sim/policeStop';
 import type { Hud } from '../ui/Hud';
 import type { Toasts } from '../ui/Toasts';
 import { driverName } from '../ui/FightHud';
-import { formatHeight, formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
+import { formatDistance, formatHeight, formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
 const GATE_SHAKE = 0.42;
@@ -24,6 +25,10 @@ interface FeedbackParts {
   onAssist(): void;
   /** A fight begins, or is over and the player sits in the car again. */
   onFight(foe: string | null): void;
+  /** The police are on their way to a fight. */
+  onPolice(): void;
+  /** The police took the player's car, or gave it back. */
+  onCar(taken: boolean): void;
   /** Shakes the phone or tablet, if the player likes that. */
   buzz(milliseconds: number): void;
 }
@@ -32,6 +37,9 @@ interface FeedbackParts {
 export class Feedback implements DriveListener {
   /** Set by the game once there is one. */
   gamepad: Gamepad | null = null;
+
+  /** How often the game has said what it means to be flashed at. */
+  private explained = 0;
 
   constructor(private readonly parts: FeedbackParts) {}
 
@@ -164,8 +172,28 @@ export class Feedback implements DriveListener {
     if (stops) this.parts.toasts.message('That driver has had enough and is pulling over', 3.2);
   }
 
-  driverOut({ npc }: DriveEvents['driverOut']) {
-    this.parts.toasts.message(`${driverName(npc.typeKey)} got out and is waiting for you on the shoulder`, 4.5);
+  driverOut({ npc, behind }: DriveEvents['driverOut']) {
+    this.parts.toasts.message(`${driverName(npc.typeKey)} got out and is ${behind ? 'coming to your window' : 'waiting for you on the shoulder'}`, 4.5);
+  }
+
+  /** What others make of how the player drives. Lights speak for themselves after the first times. */
+  mood({ mood, npc, ahead }: DriveEvents['mood']) {
+    const { audio, toasts } = this.parts, near = Math.min(1, 14 / Math.max(14, Math.abs(ahead) + 4));
+    if (mood === 'flash') {
+      if (ahead > 0 || this.explained >= 3) return;
+      this.explained++;
+      toasts.message('The driver behind flashes you: they want to get past', 2.8);
+    } else if (mood === 'horn') audio.playAngryHorn(false, near);
+    else if (mood === 'angry horn') audio.playAngryHorn(true, near);
+    else if (mood === 'tails') toasts.message('An angry driver is after you. Pull over to settle it, or lose them', 4.5);
+    else if (mood === 'follows') {
+      if (npc.typeKey !== 'police') toasts.message('They are pulling over as well', 2.6);
+    }
+    else if (mood === 'gives up') toasts.message('The angry driver has given up', 2.2);
+  }
+
+  letIn({ earned }: DriveEvents['letIn']) {
+    this.parts.toasts.bonus(`+${formatMoney(earned)} let somebody in`);
   }
 
   staysInside() {
@@ -200,6 +228,43 @@ export class Feedback implements DriveListener {
 
   policeComes() {
     this.parts.audio.playSiren();
+    this.parts.onPolice();
+  }
+
+  policeCheck({ what, ticket = 0, earned = 0, faults = [], speedKmh = 0, limitKmh = 0 }: DriveEvents['policeCheck']) {
+    const { audio, toasts } = this.parts;
+    if (what === 'waved') audio.playWhistle();
+    else if (what === 'well') {
+      audio.playCityChime(false);
+      toasts.message('Papers in order. Drive carefully', 2.8);
+      toasts.bonus(`+${formatMoney(earned)} police check`);
+    } else if (what === 'ticket') {
+      const words: Record<Fault, string> = { speed: this.speeds(speedKmh, limitKmh), damage: 'a car in this state', tint: 'dark windows', plate: 'no number plates', ran: 'driving off' };
+      toasts.fine(`Ticket −${formatMoney(ticket)}: ${faults.map((fault) => words[fault]).join(', ')}`);
+    } else if (what === 'flees') {
+      audio.playSiren();
+      toasts.message('You drove on. The police are coming after you', 3.4);
+    } else if (what === 'escaped') toasts.fine(`You lost the police, but they have your number. The ticket came by post: −${formatMoney(ticket)}`);
+    else if (what === 'unknown') toasts.message('You lost the police, and there was no plate to write down', 3.6);
+  }
+
+  helped({ earned }: DriveEvents['helped']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message('Jump start done. They are on their way home', 3);
+    this.parts.toasts.bonus(`+${formatMoney(earned)} helped somebody`);
+  }
+
+  carTaken({ metres }: DriveEvents['carTaken']) {
+    this.parts.toasts.message(`The police took your car. Drive ${this.way(metres)} in this old one to get it back`, 6);
+    this.parts.onCar(true);
+  }
+
+  carBack() {
+    this.parts.onCar(false);
+  }
+
+  private way(metres: number) {
+    return formatDistance(metres, this.parts.isMetric());
   }
 
   fightDecided({ result }: DriveEvents['fightDecided']) {

@@ -2,8 +2,8 @@ import { Matrix4, MathUtils, Quaternion, Vector3, type PerspectiveCamera, type S
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { Drive, Ring } from '../sim/Drive';
 import type { Fight, Fighter } from '../sim/fight';
-import type { Npc } from '../sim/types';
-import type { GroundPatches } from '../render/Glow';
+import type { HazardInfo, Npc } from '../sim/types';
+import type { CarGlow } from '../vehicles/TrafficView';
 import type { Strand } from '../world/RoadNetwork';
 import type { World } from '../world/World';
 import { Person, type PersonLooks } from './Person';
@@ -19,6 +19,12 @@ const HEADS = ['short', 'short', 'shaved', 'cap', 'short', 'long', 'cap', 'short
 
 /** The player's gloves and sleeves in the car are dark, and so is what they wear outside. */
 const PLAYER: PersonLooks = { skin: 0xa87455, top: 0x232a33, trousers: 0x2f4264, shoes: 0xd2cfc8, hair: 0x1a120d, cap: 0x15181a, head: 'short', beard: 0.35, bare: false };
+
+/** Bright enough to be seen from far away, with a white cap. */
+const OFFICER: PersonLooks = { skin: 0xc98f68, top: 0xc9e01a, trousers: 0x161d30, shoes: 0x121212, hair: 0x17110d, cap: 0xe9ebec, head: 'cap', beard: 0.15, bare: false };
+const OFFICER_2: PersonLooks = { ...OFFICER, skin: 0xa87455, beard: 0.5 };
+/** How fast an angry driver comes along. */
+const STRIDES_MS = 1.9;
 
 /** What the driver of a car looks like, always the same for the same one. */
 export function looksOf({ id, typeKey }: Npc): PersonLooks {
@@ -42,7 +48,13 @@ export class People {
   private readonly player: Person;
   private readonly foe: Person;
   private readonly other: Person;
-  private dressed: [foe: number, other: number] = [-1, -1];
+  private readonly officers: readonly Person[];
+  private readonly turns = [Math.PI, Math.PI];
+  private readonly stranded: Person;
+  private readonly hazard = {} as HazardInfo;
+  private dressed: [foe: number, other: number, stranded: number] = [-1, -1, -1];
+  /** Where the driver is who walks to the player's window, in metres along the road. */
+  private walked = 0;
   private clock = 0;
   private middle = 0;
   private shake = 0;
@@ -56,6 +68,12 @@ export class People {
     this.foe = new Person(scene);
     this.other = new Person(scene);
     this.player.dress(PLAYER);
+    this.officers = [OFFICER, OFFICER_2].map((looks) => {
+      const person = new Person(scene);
+      person.dress(looks);
+      return person;
+    });
+    this.stranded = new Person(scene);
   }
 
   /** Whether there are people at all. Without them nobody can get out. */
@@ -75,7 +93,7 @@ export class People {
     return AT.makeRotationFromQuaternion(TURN.setFromAxisAngle(Y, -heading - turn)).setPosition(P);
   }
 
-  private shadow(shade: GroundPatches, at: Matrix4, size = 0.34) {
+  private shadow(shade: CarGlow['shade'], at: Matrix4, size = 0.34) {
     shade.add(PATCH.makeScale(size, 1, size).setPosition(0, 0.015, 0).premultiply(at), 0.004, 0.005, 0.007, 0.55);
   }
 
@@ -87,19 +105,20 @@ export class People {
     else this.curtain = ring.side > 0 ? { s: ring.s, reach: 40, from: ring.d - DISTANCE - 1, to: ring.d - 0.7 } : { s: ring.s, reach: 40, from: ring.d + 0.7, to: ring.d + DISTANCE + 1 };
   }
 
-  update(dt: number, drive: Drive, strand: Strand, shade: GroundPatches) {
+  update(dt: number, drive: Drive, strand: Strand, glow: CarGlow) {
+    const { shade } = glow;
     this.clock += dt;
     const { fight, ring, foe, player } = drive;
     if (fight !== this.seen) {
       this.seen = fight;
       this.middle = 0;
-      this.player.hide();
-      this.foe.hide();
-      this.other.hide();
+      for (const person of [this.player, this.foe, this.other, this.stranded, ...this.officers]) person.hide();
     }
     this.fade = fight ? fight.fade : Math.max(0, this.fade - dt * 3);
     if (!fight || !ring || !foe) {
       this.showWaiting(drive, strand, shade, dt);
+      this.showPolice(drive, strand, glow, dt);
+      this.showStranded(drive, strand, shade, dt);
       return;
     }
     if (fight.phase === 'waking') {
@@ -120,7 +139,7 @@ export class People {
     this.middle += ((fight.player.x + fight.foe.x) / 2 - this.middle) * damp(4, dt);
   }
 
-  private place(person: Person, one: Fighter, fight: Fight, { s, d, side }: Ring, strand: Strand, shade: GroundPatches, dt: number, flip: boolean) {
+  private place(person: Person, one: Fighter, fight: Fight, { s, d, side }: Ring, strand: Strand, shade: CarGlow['shade'], dt: number, flip: boolean) {
     // Seen from the road, the way ahead is on the left
     // Whoever has won turns to the camera, and so do two who have to stop
     const turned = smoothstep(0, 0.45, one.t) * (one.move === 'cheer' ? 1 : one.move === 'give up' ? 0.55 : 0) * one.way;
@@ -131,7 +150,7 @@ export class People {
   }
 
   /** The nearest driver who got out. They stand between their car and the rail, where nobody drives. */
-  private showWaiting({ traffic, player, route }: Drive, strand: Strand, shade: GroundPatches, dt: number) {
+  private showWaiting({ traffic, player, route }: Drive, strand: Strand, shade: CarGlow['shade'], dt: number) {
     let best: Npc | null = null;
     for (const npc of traffic.vehicles) {
       if ((npc.feud !== 'out' && npc.feud !== 'beaten') || Math.abs(npc.s - player.s) > 160) continue;
@@ -146,12 +165,70 @@ export class People {
       this.dressed[1] = best.id;
       this.other.dress(looksOf(best));
       this.other.hide();
+      this.walked = best.s;
     }
-    const s = best.s - best.length / 2 - 0.35, d = Math.max(route.getRoadBounds(best.s).maxD + 0.3, best.d + best.width / 2 + 0.35);
+    // Whoever stopped behind the player comes to their window, along the rail
+    const comes = best.feud === 'out' && best.lane >= 3 && best.s < player.s && best.s > player.s - 45 && Math.abs(player.speed) < 1, rail = route.getRoadBounds(best.s).maxD;
+    if (comes) {
+      const way = player.s - 0.3 - this.walked, d = Math.max(rail - 0.1, player.d + player.width / 2 + 0.45);
+      this.walked += clamp(way, -STRIDES_MS * dt, STRIDES_MS * dt);
+      const walks = Math.abs(way) > 0.1;
+      const at = this.stand(strand, this.walked, d, walks ? (way > 0 ? 0 : Math.PI) : -Math.PI / 2);
+      this.other.show(at, walks ? 'stroll' : 'angry', best.feudTime, this.clock, walks ? STRIDES_MS : 0, false, dt);
+      this.shadow(shade, at);
+      return;
+    }
+    const s = best.s - best.length / 2 - 0.35, d = Math.max(rail + 0.3, best.d + best.width / 2 + 0.35);
     const turn = Math.atan2(player.d - d, player.s - s), sits = best.feud === 'beaten';
     const what: Act = sits ? 'sit' : 'angry';
     const at = this.stand(strand, s, d, sits ? -0.5 : turn);
     this.other.show(at, what, best.feudTime, this.clock, 0, false, dt);
+    this.shadow(shade, at);
+  }
+
+  /** The officers of a check, or the one who has pulled the player over. */
+  private showPolice({ stops, player }: Drive, strand: Strand, glow: CarGlow, dt: number) {
+    this.officers.forEach((person, i) => {
+      const one = stops.officers[i];
+      if (i >= stops.shown || Math.abs(one.s - player.s) > 420) {
+        person.hide();
+        return;
+      }
+      // Nobody turns round at once
+      const away = Math.atan2(Math.sin(one.turn - this.turns[i]), Math.cos(one.turn - this.turns[i]));
+      this.turns[i] += away * damp(9, dt);
+      const at = this.stand(strand, one.s, one.d, this.turns[i]);
+      person.show(at, one.act, one.t, this.clock + i * 0.7, one.pace, false, dt);
+      this.shadow(glow.shade, at);
+      if (one.act !== 'wave in' && one.act !== 'wave on') return;
+      // The baton glows, by day too
+      const swing = Math.sin(this.clock * (one.act === 'wave on' ? 7.5 : 6));
+      for (let k = 0; k < 7; k++) {
+        const out = k * 0.06;
+        if (one.act === 'wave in') P.set(0.34 + swing * (0.24 + out * 0.9), 1.93 + out - Math.abs(swing) * 0.05, -0.28);
+        else P.set(0.36 + swing * (0.3 + out * 0.4), 1.24 + out * 0.4, -0.46 - out);
+        glow.glares.add(P.applyMatrix4(at), 0.13, 1.7, 0.24, 0.05);
+      }
+    });
+  }
+
+  /** Somebody beside a broken-down car, who would like a hand. */
+  private showStranded(drive: Drive, strand: Strand, shade: CarGlow['shade'], dt: number) {
+    const { features, player, route } = drive, { slot, hazardS, d: carD, length, width } = features.getShoulderHazardInfo(player.s - 30, this.hazard), ahead = hazardS - player.s;
+    if (!drive.fights || !features.isStranded(slot) || ahead > 300) {
+      this.stranded.hide();
+      this.dressed[2] = -1;
+      return;
+    }
+    if (this.dressed[2] !== slot) {
+      this.dressed[2] = slot;
+      this.stranded.dress(looksOf({ id: slot * 13 + 5, typeKey: 'sedan' } as Npc));
+      this.stranded.hide();
+    }
+    const s = hazardS - length / 2 - 0.5, d = Math.max(route.getRoadBounds(hazardS).maxD + 0.3, carD + width / 2 + 0.35);
+    const waits = drive.needsHelp(slot), what: Act = !waits ? 'stand' : ahead < 170 && ahead > -4 && drive.helping === 0 ? 'help' : 'phone';
+    const at = this.stand(strand, s, d, ahead < 24 && ahead > -24 ? Math.atan2(player.d - d, player.s - s) : Math.PI * 0.92);
+    this.stranded.show(at, what, 9, this.clock, 0, false, dt);
     this.shadow(shade, at);
   }
 

@@ -527,6 +527,89 @@ check('fights on a tablet, and with a gamepad', async (page) => {
   assert.equal((await fight(page)).state, 'fight');
 }, { viewport: { width: 1180, height: 820 }, hasTouch: true });
 
+check('loses the car to the police at a fight, and gets it back', async (page) => {
+  await findFight(page);
+  await game(page, '(g) => { g.economy.state.bank = 5000; }');
+  await page.keyboard.press('j');
+  await inState(page, 'fight');
+  await goOn(page, 1.3);
+  const car = await game(page, 'g => g.economy.getActiveCarSpecs().carId');
+  await game(page, `(g) => {
+    const { drive } = g;
+    drive.fight.rest = 99;
+    drive.traffic.alertPolice = () => {};
+    drive.traffic.policeNear = () => 'patrol';
+  }`);
+  await goOn(page, 0.5);
+  assert.match(await text(page, '#fight-police'), /Police/);
+  await goOn(page, 9);
+  await inState(page, 'driving');
+  assert.equal(await game(page, 'g => g.drive.fight'), null);
+  for (let k = 0; k < 12; k++) await game(page, 'g => g.draw(0.1)');
+  const old = await game(page, 'g => g.economy.getActiveCarSpecs().carId');
+  assert.notEqual(old, car);
+  assert.match(await text(page, '#hud-loan'), /back in 5\.0 km/);
+  await page.keyboard.press('g');
+  await inState(page, 'garage');
+  assert.match(await text(page, '#garage-held'), /keys/);
+  assert.match(await text(page, '#garage-cars-grid'), /With the police/);
+  await page.keyboard.press('Escape');
+  await inState(page, 'driving');
+
+  await game(page, `(g) => {
+    const { drive, economy } = g;
+    economy.state.impound.metres = 4;
+    drive.traffic.vehicles.length = 0;
+    Object.assign(drive.player, { d: 0, speed: 15, ignition: 'ON' });
+    drive.input.handbrake = false;
+  }`);
+  await goOn(page, 0.6);
+  for (let k = 0; k < 12; k++) await game(page, 'g => g.draw(0.1)');
+  assert.equal(await game(page, 'g => g.economy.getActiveCarSpecs().carId'), car);
+  assert.ok(await game(page, 'g => g.drive.player.speed') > 5, 'still on the move');
+  assert.ok(await page.locator('#hud-loan').isHidden());
+}, { viewport: { width: 1000, height: 640 } });
+
+check('is waved out by the police, shows the papers and drives on', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  await game(page, `(g) => {
+    const { drive, view } = g, { stops, player, traffic } = drive;
+    g.loop.stop();
+    g.loop.start = () => {};
+    view.route.useMap(g.map, 30000);
+    g.restartDrive();
+    g.economy.state.bank = 5000;
+    player.ignition = 'ON';
+    for (let tries = 0; tries < 40 && !stops.stop; tries++) {
+      Object.assign(stops, { since: 1e5, tick: 19 });
+      stops.step(1 / 60, 0);
+      if (!stops.stop) player.s += 600;
+    }
+    player.s = player.prevS = stops.stop.s - 330;
+    Object.assign(player, { d: 6, speed: 20, yawRel: 0 });
+    traffic.vehicles.length = 0;
+    traffic.supply = () => {};
+    view.snap = true;
+  }`);
+  await goOn(page, 1);
+  const phase = () => game(page, 'g => g.drive.stops.phase');
+  for (let k = 0; k < 20 && await phase() !== 'waved'; k++) {
+    await game(page, 'g => { g.drive.player.speed = 20; }');
+    await goOn(page, 0.5);
+  }
+  assert.equal(await phase(), 'waved');
+  assert.match(await text(page, '#hud-tip'), /pull over/i);
+  await game(page, `(g) => { const { player, stops, input } = g.drive; Object.assign(player, { s: stops.stop.s - 24, prevS: stops.stop.s - 24, d: 9.2, speed: 0 }); input.handbrake = true; g.view.snap = true; }`);
+  await goOn(page, 2);
+  assert.equal(await phase(), 'walks');
+  for (let k = 0; k < 30 && await phase() !== 'checks'; k++) await goOn(page, 0.5);
+  assert.equal(await phase(), 'checks');
+  await goOn(page, 6);
+  assert.equal(await phase(), 'none');
+  assert.notEqual(await game(page, 'g => Math.round(g.economy.getBank())'), 5000);
+}, { viewport: { width: 1000, height: 640 } });
+
 check('drives on without people when their file does not arrive', async (page) => {
   await page.route('**/dist/person.js', (route) => route.abort());
   await findFight(page);

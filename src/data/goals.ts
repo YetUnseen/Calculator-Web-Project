@@ -11,7 +11,7 @@ export interface Goal {
 }
 
 export const GOAL_IDS = [
-  'distance', 'passes', 'close', 'thread', 'slipstream', 'clean', 'places', 'bridge', 'loop', 'ends', 'tolls', 'barrier', 'cameras', 'night', 'weather', 'manual', 'speed'
+  'distance', 'passes', 'close', 'thread', 'slipstream', 'clean', 'places', 'bridge', 'loop', 'ends', 'tolls', 'barrier', 'cameras', 'courtesy', 'papers', 'helper', 'night', 'weather', 'manual', 'speed'
 ] as const;
 export type GoalId = (typeof GOAL_IDS)[number];
 
@@ -31,6 +31,9 @@ export const GOALS: readonly Goal[] = [
   { id: 'tolls', name: 'Exact change', unit: 'count', task: (n) => `Go through ${n} toll gates without breaking a barrier`, steps: [[2, 500], [10, 2500], [40, 9000]] },
   { id: 'barrier', name: 'Lift-off', unit: 'm', task: (n) => `Ram a toll barrier so that it flies ${n} high`, steps: [[8, 500], [12, 2000], [15, 6000]] },
   { id: 'cameras', name: 'Smile', unit: 'count', task: (n) => `Pass ${n} speed cameras within the limit`, steps: [[5, 500], [30, 2500], [120, 9000]] },
+  { id: 'courtesy', name: 'After you', unit: 'count', task: (n) => `Make room for ${n} drivers who want to change lanes`, steps: [[5, 500], [25, 2000], [100, 7000]] },
+  { id: 'papers', name: 'Papers, please', unit: 'count', task: (n) => `Get through ${many(n, 'a police check', '# police checks')} without a ticket`, steps: [[1, 750], [5, 3000], [20, 10000]] },
+  { id: 'helper', name: 'Jump leads', unit: 'count', task: (n) => `Help ${many(n, 'somebody', '# people')} who broke down on the shoulder`, steps: [[1, 750], [5, 3000], [20, 10000]] },
   { id: 'night', name: 'Night shift', unit: 'km', task: (n) => `Drive ${n} at night`, steps: [[10, 750], [50, 3000], [200, 10000]] },
   { id: 'weather', name: 'Foul weather', unit: 'km', task: (n) => `Drive ${n} in rain or snow`, steps: [[10, 1000], [50, 4000], [200, 12000]] },
   { id: 'manual', name: 'Three pedals', unit: 'km', task: (n) => `Drive ${n} with the manual gearbox`, steps: [[5, 750], [30, 3000], [150, 10000]] },

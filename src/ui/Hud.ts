@@ -19,6 +19,8 @@ export interface HudOptions {
   tip: string;
   /** What the button to get out of the car says, or nothing if there is nobody to get out for. */
   out: string;
+  /** How far it still is until the police give the player's car back, or nothing. */
+  loan: string;
 }
 
 const live = (id: string) => new Live(id);
@@ -37,6 +39,7 @@ export class Hud {
   private readonly guideDistance = live('guide-distance');
   private readonly caution = live('hud-caution');
   private readonly slipstream = live('hud-slipstream');
+  private readonly loan = live('hud-loan');
 
   private readonly assistBar = live('hud-assist-controls');
   private readonly assistMode = live('btn-assist-mode');
@@ -102,7 +105,7 @@ export class Hud {
     this.flashLeft = FLASH_SECONDS;
   }
 
-  update(dt: number, dash: Dashboard, { inside, mirror, status, tip, out }: HudOptions) {
+  update(dt: number, dash: Dashboard, { inside, mirror, status, tip, out, loan }: HudOptions) {
     if (this.flashLeft > 0) {
       this.flashLeft -= dt;
       if (this.flashLeft <= 0) this.flash.toggle('active', false);
@@ -114,6 +117,8 @@ export class Hud {
     if (tip) this.tipText.text(tip);
     this.out.show(out !== '');
     if (out) this.outText.text(out);
+    this.loan.show(loan !== '');
+    if (loan) this.loan.text(loan);
     this.updateGuide(dash);
 
     this.mode.text(dash.driveModeName);

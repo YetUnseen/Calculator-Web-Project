@@ -13,6 +13,7 @@ import { CHUNK_LENGTH } from '../world/RoadChunk';
 import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
 import type { World } from '../world/World';
 import type { Curtain } from '../people/People';
+import type { PoliceStop } from '../sim/policeStop';
 import { Fleet, type Lights } from './Fleet';
 import { bodyOf, type Body } from './shapes';
 
@@ -31,6 +32,8 @@ const ONCOMING_TYPES: ArchetypeId[] = [
 
 /** A car that is only there to be seen. */
 interface Extra {
+  /** Seconds it still flashes its lights at the player; undefined if it has not made up its mind. */
+  flash?: number;
   strand: Strand;
   type: ArchetypeId;
   s: number;
@@ -122,7 +125,7 @@ export class CarGlow {
       const y = shape.shape.headAt * shape.height;
       for (const side of [-1, 1]) {
         point.set(side * lampX, y, shape.z0 - 0.04).applyMatrix4(at);
-        this.glares.add(point, 0.62, k * 1.3 * beam[0], k * 1.3 * beam[1], k * 1.3 * beam[2]);
+        this.glares.add(point, state.on > 2 ? 1.15 : 0.62, k * 1.3 * beam[0], k * 1.3 * beam[1], k * 1.3 * beam[2]);
       }
     }
     const rearZ = shape.length / 2 + 0.05;
@@ -179,6 +182,10 @@ export class TrafficView {
   private frame = 0;
   /** Where cars are not drawn, because they would be right in front of the camera. */
   curtain: Curtain | null = null;
+  /** The player drives with high beams at night, which those who come towards them do not like. */
+  dazzled = false;
+  /** Where the police check cars, if they do. */
+  stop: PoliceStop | null = null;
   private nearCount = 0;
   private readonly laneTail = [0, 0, 0];
 
@@ -207,6 +214,7 @@ export class TrafficView {
     this.driveOncoming(dt, playerS, headlights, night, eye);
     this.drawHazard(playerS, headlights, night, eye);
     this.drawPatrol(playerS, headlights, night, eye);
+    this.drawCheck(playerS, headlights, night, eye);
     this.near.length = this.nearCount;
     this.lit.length = this.litCount;
     this.near.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
@@ -280,13 +288,15 @@ export class TrafficView {
       if (npc.glareFlashTimer > 0) lit = Math.floor(simTime * 5.2) % 2 === 0;
       const signal = hazards ? 2 : npc.blinkerDir;
       const thanks = npc.courtesyFlashTimer > 0 && Math.floor(simTime * 8) % 2 === 0;
+      // High beams are seen in broad daylight too
+      const flashes = npc.flashTimer > 0 && (npc.flashTimer * 3.4) % 1 > 0.42;
       lights.brake = entry.brake;
-      lights.on = thanks ? Math.max(headlights, 0.95) : headlights;
+      lights.on = flashes ? 2.6 : thanks ? Math.max(headlights, 0.95) : headlights;
       lights.left = lit && (signal === -1 || signal === 2) ? 1 : 0;
       lights.right = lit && (signal === 1 || signal === 2) ? 1 : 0;
       lights.beacon = npc.code3Active || npc.beaconTimer > 0 ? 1 : 0;
 
-      entry.roll += (npc.v * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
+      entry.roll += ((npc.v - npc.backing) * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
       this.world.carMatrix(strand, s, lerp(npc.prevD, npc.d, alpha), lerp(npc.prevYaw, npc.yaw, alpha), ground);
       this.draw(entry.type, entry.paint, entry.seed, entry.roll, npc.steerAngle, npc.v, clamp(npc.accel * 0.009, -0.032, 0.026), npc.roll, night, eye, s - playerS);
     }
@@ -385,7 +395,11 @@ export class TrafficView {
         continue;
       }
       if (car.s > playerS + ONCOMING_AHEAD || car.s > car.strand.to - 20) continue;
-      this.drawExtra(car, dt, headlights, night, eye, playerS);
+      const ahead = car.s - playerS;
+      if (!this.dazzled || ahead < 0) car.flash = undefined;
+      else if (car.flash === undefined && ahead < 190) car.flash = car.seed < 0.6 ? 0.9 : 0;
+      if (car.flash) car.flash = Math.max(0, car.flash - dt);
+      this.drawExtra(car, dt, car.flash && (car.flash * 3.4) % 1 > 0.42 ? 2.6 : headlights, night, eye, playerS);
     }
   }
 
@@ -447,6 +461,17 @@ export class TrafficView {
     lights.beacon = this.traffic.patrolTimer > 0 ? 1 : 0;
     this.world.carMatrix(strand, radarS, PATROL_D, 0, ground);
     this.draw('police', POLICE_PAINT, 0.3, 0, 0, 0, 0, 0.012, night, eye, radarS - playerS);
+  }
+
+  /** The police car at a check. */
+  private drawCheck(playerS: number, headlights: number, night: number, eye: Vector3) {
+    const strand = this.strand as Strand, { stop } = this;
+    if (!stop || stop.carGone || stop.carS - playerS > AHEAD || stop.carS - playerS < BEHIND) return;
+    lights.brake = lights.left = lights.right = 0;
+    lights.on = headlights * 0.6;
+    lights.beacon = 1;
+    this.world.carMatrix(strand, stop.carS, PATROL_D, -0.06, ground);
+    this.draw('police', POLICE_PAINT, 0.3, 0, 0, 0, 0, 0.012, night, eye, stop.carS - playerS);
   }
 
   private draw(

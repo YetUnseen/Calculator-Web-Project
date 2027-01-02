@@ -479,6 +479,7 @@ html:not([data-state="driving"]) #hud-tags { visibility: hidden; }
 .garage-car h3 { font: 700 44px/1.02 var(--narrow); }
 .garage-car p { max-width: 46ch; margin-top: 6px; color: #d5d6d3; }
 .garage-car #garage-car-after { color: var(--dim); font-size: 14px; }
+.garage-car .garage-held { color: var(--amber); font-weight: 600; }
 .garage-car .row { grid-column: 2; grid-row: 4; margin-top: 14px; }
 .garage-car .btn.primary { flex: 1; min-height: 46px; font-size: 17px; }
 .garage-car .btn:not(.primary) { background: rgba(18, 21, 23, .85); }
@@ -545,6 +546,9 @@ html[data-state="fight"] .alerts { display: none; }
 .fight-hint { position: absolute; bottom: calc(var(--safe-b) + 6px); left: 50%; display: flex; gap: 18px; padding: 10px 16px; border-radius: 6px; background: var(--panel); font-size: 15px; white-space: nowrap; transform: translateX(-50%); transition: opacity .6s; }
 .fight-hint span { display: flex; align-items: center; gap: 5px; }
 .fight-hint.faded { opacity: 0; }
+.fight-police { position: absolute; top: calc(var(--safe-t, 0px) + 92px); left: 50%; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 6px; background: #1b4fd6; color: #fff; font: 700 19px/1.25 var(--text); text-align: center; transform: translateX(-50%); animation: police 0.5s steps(1) infinite; }
+@keyframes police { 50% { background: #c4231c; } }
+@media (prefers-reduced-motion: reduce) { .fight-police { animation: none; } }
 html.touch .fight-hint, html:not(.touch) .fight-pad { display: none; }
 .fight-pad { position: absolute; bottom: calc(var(--safe-b) + 10px); display: flex; align-items: flex-end; gap: 10px; pointer-events: auto; }
 .fight-pad-left { left: calc(var(--safe-l) + 6px); }

@@ -64,6 +64,10 @@ export class View {
   private mirrors: Mirrors;
   private particles: Particles;
   people: People;
+  /** How dark the game wants the picture for a moment, from 0 to 1. */
+  blink = 0;
+  /** Somebody drove through the cones of a police check, at so many metres a second. */
+  onKnock: ((speed: number) => void) | null = null;
   private skids: SkidMarks;
   private rain: Precipitation;
   private traffic: TrafficView | null = null;
@@ -591,6 +595,10 @@ export class View {
     this.people.prepare(drive);
     traffic.curtain = this.people.curtain;
     world.moveBarriers(dt, view.s, traffic.everyone(), drive.player);
+    const knocked = world.moveCones(dt, drive.features.stop, drive.player, drive.traffic.vehicles);
+    if (knocked > 2) this.onKnock?.(knocked);
+    traffic.stop = drive.features.stop;
+    traffic.dazzled = drive.beamMode === 'long' && night > 0.5;
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
     this.otherCars.update(this.others, dt, alpha, view.s, night, camera.position, traffic, tier.surfaceSize >= 512 ? 1024 : 512);
     world.planes.update(dt, strand.route.map, view.s, view.speed, world.origin, camera.position, night, glow.glares);
@@ -600,7 +608,7 @@ export class View {
       glow.glares.add(this.flash.at, 5, 26 * k, 27 * k, 30 * k);
       this.flash.time -= dt;
     }
-    this.people.update(dt, drive, strand, glow.shade);
+    this.people.update(dt, drive, strand, glow);
     glow.end();
     fleet.end();
 
@@ -637,7 +645,7 @@ export class View {
     });
     const speed = Math.abs(view.speed) / Math.max(40, player.maxSpeedMs);
     this.blur += (smoothstep(0.08, 0.7, speed) * 1.25 - this.blur) * 0.1;
-    this.post.grade.set('uFade', this.people.fade);
+    this.post.grade.set('uFade', Math.max(this.people.fade, this.blink));
     this.post.render(dt, motionBlur && !fights ? this.blur : 0, world.shift);
     if (this.mirrorRect && !inside) this.mirrors.drawOnScreen(this.mirrorRect);
     renderer.setViewport(0, 0, this.width, this.height);

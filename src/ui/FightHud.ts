@@ -51,6 +51,8 @@ export class FightHud {
   private readonly root = new Live('hud-fight');
   private readonly name = new Live('fight-foe-name');
   private readonly hint = new Live('fight-hint');
+  private readonly police = new Live('fight-police');
+  private policeCome = false;
   private readonly fingers = new Map<number, HTMLElement>();
   /** How many fights there were, and for how long the keys are still shown. */
   private fights = 0;
@@ -89,11 +91,18 @@ export class FightHud {
 
   open(foe: string) {
     this.name.text(foe);
+    this.policeCome = false;
     for (const bar of this.bars) bar.reset();
     this.hintLeft = this.fights++ === 0 ? HINT_SECONDS : 0;
   }
 
+  /** The police are on their way. */
+  warn() {
+    this.policeCome = true;
+  }
+
   update(dt: number, { player, foe, phase }: Fight) {
+    this.police.show(this.policeCome && phase === 'on');
     this.bars[0].update(player.health, dt);
     this.bars[1].update(foe.health, dt);
     this.hintLeft = Math.max(0, this.hintLeft - dt);

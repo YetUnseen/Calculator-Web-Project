@@ -83,10 +83,25 @@ const ANGER: Record<Temper, { flash: number; stops: number; comes: number }> = {
   heavy: { flash: 0.18, stops: 0.18, comes: 0.6 }
 };
 const ENOUGH = 0.55;
+/** For how many seconds each puts up with a player who is in their way, and how much longer in the lanes further right, where nobody is in a hurry. */
+const PATIENCE: Record<Temper, number> = { calm: 26, commuter: 10, brisk: 5, spirited: 2.6, heavy: 16 };
+const PATIENCE_IN_LANE = [1, 1.5, 3, 6, 9];
+/** How likely each comes after the player once they have had enough. */
+const COMES_AFTER: Record<Temper, number> = { calm: 0.12, commuter: 0.4, brisk: 0.7, spirited: 0.95, heavy: 0.3 };
+/** How long somebody stays behind the player, and how far away one has to get until they give up. */
+const TAILS_SECONDS = 42, TAILS_METRES = 240;
+/** From how little anger on somebody stops when the player does. */
+const SORE = 0.25;
+/** How likely each forgets the blinker. */
+const NO_BLINKER: Record<Temper, number> = { calm: 0.03, commuter: 0.1, brisk: 0.2, spirited: 0.38, heavy: 0.04 };
+/** How far before a speed camera each begins to slow down. */
+const CAMERA_AHEAD: Record<Temper, number> = { calm: 330, commuter: 290, brisk: 190, spirited: 130, heavy: 300 };
 /** How far ahead somebody notices that the lights are meant for them, and how soon after one flash the next one counts. */
 const FLASHED_WITHIN = 75, BETWEEN_FLASHES = 0.22;
 /** How long someone looks for a place to stop, and waits there for the player. */
 const LOOKS_SECONDS = 45, WAITS_SECONDS = 26, WAITS_MOST_SECONDS = 75, SITS_SECONDS = 25;
+/** The room somebody who drives back to the player leaves between the cars, for what comes next. */
+const BACKS_TO_METRES = 10;
 /** How fast someone goes in each lane on the way to the shoulder. */
 const PULL_OVER_MS = [32, 30, 26, 19];
 /** How near a car has to stand for its driver to be called out. */
@@ -193,6 +208,9 @@ function follow(v: number, gap: number, lead: number, leadAccel: number, headway
   return 0.05 * careful + 0.95 * (trusting + brake * Math.tanh((careful - trusting) / brake));
 }
 
+/** What somebody near the player lets them know. */
+export type Mood = 'flash' | 'horn' | 'angry horn' | 'tails' | 'follows' | 'gives up' | 'thanks';
+
 interface Options {
   /** Makes traffic repeatable. */
   seed?: number;
@@ -222,6 +240,23 @@ export class HighwayTraffic {
   ring: { s: number; d: number } | null = null;
   /** Called when somebody gets out of their car because of the player. */
   onOut: ((npc: Npc) => void) | null = null;
+  /** Called when somebody near the player shows what they think. */
+  onMood: ((mood: Mood, npc: Npc) => void) | null = null;
+  /** Nobody quarrels with the player. */
+  peace = false;
+  /** Whoever is so angry that they stay right behind the player. */
+  private tail: Npc | null = null;
+  /** Whether the player is on the shoulder and slow. */
+  /** Whether the player has pulled over, or is about to. */
+  playerAside = false;
+  /** The police are busy with the player, so nobody else picks a quarrel. */
+  lawful = false;
+  /** Who drives ahead of the player in their lane, and how far away. */
+  private playerLead: LaneItem | null = null;
+  private playerRoom = Infinity;
+  /** Who was behind the player a moment ago: whoever is there now and was not then has been cut off. */
+  private seenBehind = 0;
+  private dt = 1 / 60;
   private sinceFlash = 9;
   /** Called when the player hits a car of someone else's traffic. */
   onHit: ((npc: Npc, along: number, across: number, turn: number) => void) | null = null;
@@ -243,6 +278,8 @@ export class HighwayTraffic {
   private playerStands = 0;
   /** Those who signal, and wait for a gap. */
   private readonly askers: LaneItem[] = [];
+  /** The police cars on the road. */
+  private readonly patrols: Npc[] = [];
   /** Broken-down and parked cars on the shoulder nearby. */
   private readonly parked: LaneItem[] = [];
   /** Those who stayed on the road that the player left last. */
@@ -416,6 +453,21 @@ export class HighwayTraffic {
       feud: '',
       feudTime: 0,
       settled: false,
+      heldUp: 0,
+      flashPause: 0,
+      hornPause: 0,
+      flashTimer: 0,
+      backing: 0,
+      letIn: false,
+      spot: 0,
+      sway: isHeavy ? 0.04 + rng() * 0.06 : 0.05 + rng() ** 2 * 0.19,
+      strays: typeKey !== 'police' && !long && rng() < 0.24,
+      awayIn: 4 + rng() * 26,
+      away: 0,
+      drift: 0,
+      blinks: rng() > NO_BLINKER[temper],
+      blinkOff: 0,
+      shy: 0,
 
       courtesyFlashTimer: 0,
       hazardFlashTimer: 0,
@@ -490,7 +542,10 @@ export class HighwayTraffic {
   private aside(npc: Npc, lane: number) {
     const { packed, jam } = this.flow;
     if (npc.gated) return 0;
-    const d = lerp(npc.laneOffsetBias, npc.queueOffset, packed * (1 - smoothstep(12, 21, npc.v)));
+    // Nobody drives along a ruler
+    const t = this.simTime * (0.34 + (npc.id % 7) * 0.03) + npc.id * 1.9;
+    const loose = (npc.sway * (Math.sin(t) + 0.5 * Math.sin(t * 2.3 + 1)) + npc.shy) * smoothstep(9, 20, npc.v) + npc.drift;
+    const d = lerp(npc.laneOffsetBias, npc.queueOffset, packed * (1 - smoothstep(12, 21, npc.v))) + loose;
     return lane === SHOULDER ? Math.max(d, -0.1) : lane === 3 && jam > 0 ? Math.min(d, 0.3) : d;
   }
 
@@ -602,7 +657,9 @@ export class HighwayTraffic {
     this.simTime = 0;
     this.stats = createEmptyStats();
     this.mods = manners(weather);
-    this.chaser = null;
+    this.chaser = this.tail = this.playerLead = null;
+    this.playerAside = false;
+    this.seenBehind = 0;
     this.patrolTimer = 0;
     player.s = playerS;
     player.v = 0;
@@ -718,7 +775,7 @@ export class HighwayTraffic {
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const npc = vehicles[i];
       const left = npc.exitedExitS !== null && npc.d > wide(7.5) && npc.s > npc.exitedExitS + 25 && zone === 'highway' && !this.follows(npc, npc.exitedExitS);
-      if (left || npc.s < back - MARGIN || npc.s > front + MARGIN) {
+      if (left || (npc.s < back - MARGIN && npc !== this.chaser) || npc.s > front + MARGIN) {
         this.removeNPCAt(i);
         continue;
       }
@@ -888,6 +945,8 @@ export class HighwayTraffic {
     if (radar.radarS < this.front + 200) {
       parked.push({ id: -50, isPlayer: false, s: radar.radarS, d: PATROL_D, v: 0, accel: 0, braking: false, length: 5.04, width: 1.9, stuck: true });
     }
+    const { stop } = features;
+    if (stop && !stop.carGone) parked.push({ id: -60, isPlayer: false, s: stop.carS, d: PATROL_D, v: 0, accel: 0, braking: false, length: 5.04, width: 1.9, stuck: true });
     if (this.ring && this.ring.d > LANE_CENTERS[3]) parked.push({ id: -51, isPlayer: false, ...this.ring, v: 0, accel: 0, braking: false, length: 6, width: 1.9, stuck: true });
   }
 
@@ -901,8 +960,9 @@ export class HighwayTraffic {
     const { lanes, vehicles, player, others, wrecks, parked } = this;
     settle(vehicles);
     for (const list of lanes) list.length = 0;
-    wrecks.length = 0;
+    wrecks.length = this.patrols.length = 0;
     for (const npc of vehicles) {
+      if (npc.typeKey === 'police' && !npc.code3Active && npc.beaconTimer <= 0) this.patrols.push(npc);
       lanes[npc.lane].push(npc);
       if (this.crosses(npc)) lanes[npc.targetLane].push(npc);
       if (npc.wreck > 0 && npc.v < 1) wrecks.push(npc);
@@ -941,6 +1001,8 @@ export class HighwayTraffic {
     const ahead = this.tops[this.playerLane];
     const list = this.lanes[this.playerLane], next = list[firstAhead(list, car.s)];
     const free = !next || next.s - car.s > 26 || !ahead;
+    this.playerLead = next ?? null;
+    this.playerRoom = next ? next.s - car.s - (next.length + car.length) / 2 : Infinity;
     this.playerStands = player.v < 1.5 && (free || car.crashed) ? this.playerStands + dt : 0;
     player.stuck = (car.crashed && player.v < 3) || this.playerStands > 3;
     const target = signal === 1 || signal === -1 ? this.playerLane + (car.d > wide(7.4) ? 1 : 0) + signal : -1;
@@ -995,7 +1057,7 @@ export class HighwayTraffic {
     else if (zone === 'ramp_in' || zone === 'ramp_out') cap = Math.min(cap, 80 * KMH_TO_MS * mods.speed);
     else {
       const radar = this.features.getRadarInfo(s, this._radar);
-      if (radar.distToRadar < 290 && !npc.code3Active) cap = Math.min(cap, radar.limitKmh * KMH_TO_MS * (npc.temper === 'spirited' ? 1.05 : 0.98));
+      if (radar.distToRadar < CAMERA_AHEAD[npc.temper] && !npc.code3Active) cap = Math.min(cap, radar.limitKmh * KMH_TO_MS * (npc.temper === 'spirited' ? 1.05 : 0.98));
     }
 
     // Past a wreck everyone slows down, and some have a good look
@@ -1004,6 +1066,25 @@ export class HighwayTraffic {
       if (wreck === npc || ds < -8 || ds > 150) continue;
       const looks = npc.id % 3 === 0;
       cap = Math.min(cap, ds < 25 ? (looks ? 6.5 : 11) : lerp(11, 24, (ds - 25) / 125));
+    }
+    // Nobody likes to race past the police
+    if (npc.typeKey !== 'police' && npc.id % 5) {
+      for (const police of this.patrols) {
+        const ds = police.s - s;
+        if (ds > -12 && ds < 85) cap = Math.min(cap, Math.max(police.v + 2.5, 27));
+      }
+    }
+    // ... or to drive close beside a lorry
+    npc.shy = 0;
+    if (!npc.isHeavy && npc.lane < SHOULDER) {
+      for (let side = -1; side <= 1; side += 2) {
+        const list = this.lanes[npc.lane + side];
+        if (!list || npc.lane + side === SHOULDER) continue;
+        for (let i = Math.max(0, firstAhead(list, s) - 1), last = i + 2; i < last && i < list.length; i++) {
+          const other = list[i];
+          if (other.length > 7 && Math.abs(other.s - s) < (other.length + npc.length) / 2 + 5) npc.shy -= side * 0.24;
+        }
+      }
     }
     npc.dodge = 0;
     if (npc.lane === 3 || npc.lane === SHOULDER) {
@@ -1064,11 +1145,21 @@ export class HighwayTraffic {
     const { mods, flow, player } = this;
     const eager = 1.13 - clamp(flow.busy - 3, 0, 12) * 0.006 - clamp(flow.busy - 15, 0, 33) * 0.0036;
     let wish = npc.desiredSpeed * mods.speed * (this.dark ? 0.95 : 1) * npc.local * eager * npc.nudge
-      * (1 + 0.025 * Math.sin(this.simTime * 0.17 + npc.id * 1.7));
+      * (1 + (0.015 + npc.sway * 0.14) * Math.sin(this.simTime * 0.17 + npc.id * 1.7)) * (npc.away > 0 ? 0.93 : 1);
     if (npc.yieldTimer > 0) wish *= 1.08;
     if (npc.shaken > 0) wish = Math.min(wish, 14);
     if (npc.wreck > 0) wish = 0;
     if (npc.feud === 'pulls over') return Math.min(wish, npc.cap, PULL_OVER_MS[Math.min(npc.lane, 3)]);
+    if (npc.feud === 'waved') return Math.min(wish, npc.cap, Math.sqrt(9 + 3.2 * Math.max(0, npc.spot - npc.s - 4)));
+    if (npc.feud === 'follows') {
+      const way = player.s - npc.s - 15;
+      // Slow enough beside the shoulder to stop behind the player
+      return Math.min(wish, npc.cap, PULL_OVER_MS[Math.min(npc.lane, 3)], way > -12 ? Math.max([99, 14, 8, 0, 0][npc.lane], player.v + Math.sqrt(4 + 4 * Math.max(0, way)) - 1) : 99);
+    }
+    if (npc.feud === 'tails') {
+      const ds = npc.s - player.s;
+      return Math.min(npc.cap * 1.25, npc.desiredSpeed * 1.3 + 4, ds > 4 ? Math.max(4, player.v * 0.7) : player.v + clamp((-ds - 10) * 0.35, -5, 12));
+    }
     if (npc === this.chaser) {
       const ds = npc.s - player.s;
       // Lets the player past, then stays behind them
@@ -1094,10 +1185,11 @@ export class HighwayTraffic {
 
     want = Math.min(want, this.behind(npc, this.lanes[npc.lane], npc.at, npc.squeeze));
     const { gap, lead } = this;
+    this.judge(npc, lead, gap, wish);
     // A queue starts to move one car after the other
     if (v < 0.25 && lead && want > 0) {
       if (gap < npc.minGap + 0.4 + npc.reaction * 1.1 || npc.dozing > 0) want = -1;
-    } else if (v > 1) npc.dozing = npc.reaction;
+    } else if (v > 1) npc.dozing = npc.reaction + (npc.strays && (npc.id + Math.floor(this.simTime / 25)) % 3 === 0 ? 1.9 : 0);
 
     if (npc.targetLane !== npc.lane) {
       const list = this.lanes[npc.targetLane];
@@ -1116,10 +1208,19 @@ export class HighwayTraffic {
       want = Math.min(want, follow(v, npc.mergeEndS - npc.s - npc.length / 2, 0, 0, 0.5, 1.5, pull, 2));
     }
 
-    if (npc.feud === 'pulls over' && npc.laneState === 'CALLING') {
+    if (npc.feud === 'follows' && npc.laneState !== 'CALLING' && npc.lane > 1) {
+      // Brakes as hard as the player does, and comes to a stop beside the shoulder if need be
+      const way = player.s - npc.s - 26;
+      if (way > -10 && v > (npc.lane === 2 ? 7 : 1.5)) want = Math.min(want, follow(v, Math.max(way, 0.5), player.v, Math.min(0, player.accel), 0.4, 1, pull, 3.4));
+    }
+    if (npc.feud && npc.laneState === 'CALLING') {
       // Off the road first, as nobody can move sideways on the spot
-      const there = npc.lane === SHOULDER && Math.abs(npc.d - npc.shoulderD) < 0.45;
-      want = Math.min(want, there ? -2.3 : v > 7 ? -3.2 : 4.2 - v);
+      const there = npc.lane === SHOULDER && Math.abs(npc.d - npc.shoulderD) < 0.45, behind = npc.feud === 'follows' && npc.s < player.s - 4;
+      // Up to the bumper of the player, or to where the police want them
+      const to = npc.feud === 'waved' ? npc.spot + 4 : behind ? player.s - player.length / 2 - 9.5 : npc.s;
+      const room = to - npc.s - npc.length / 2;
+      if (npc.feud === 'waved' || behind) want = Math.min(want, room < 1 ? (there || room < -4 ? -2.5 : 2.6 - v) : follow(v, room, behind ? player.v : 0, 0, 0.5, 0.6, pull, 2.4));
+      else want = Math.min(want, there ? -2.3 : v > 7 ? -3.2 : 4.2 - v);
     }
     if (npc.laneState === 'CALLING' && npc.stop && npc.wait > 0) {
       want = Math.min(want, follow(v, npc.stop.s + STOP_LINE - npc.s - npc.length / 2, 0, 0, 0.5, 0.5, pull, 1.3));
@@ -1228,9 +1329,9 @@ export class HighwayTraffic {
   /** The lane someone has to go to, whether they like it or not, or -1. */
   private must(npc: Npc) {
     const { lane } = npc;
-    if (npc.feud === 'pulls over' && lane < 3) return lane + 1;
+    if ((npc.feud === 'pulls over' || npc.feud === 'follows' || npc.feud === 'waved') && lane < 3) return lane + 1;
     if (lane === SHOULDER) return npc.shoulderOpen ? -1 : 3;
-    if (npc === this.chaser && this.playerLane !== lane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
+    if ((npc === this.chaser || npc.feud === 'tails') && this.playerLane !== lane && npc.s < this.player.s + 30) return lane + Math.sign(this.playerLane - lane);
     // Something stands in the way
     const list = this.lanes[lane];
     for (let i = npc.at + 1; i < list.length && i < npc.at + 5; i++) {
@@ -1318,6 +1419,8 @@ export class HighwayTraffic {
         return;
       }
     }
+    // Some would rather have the player out of their way than go round
+    if (lane < 3 && slow < 0.5 && list[npc.at + 1] === player && player.s - npc.s < 90 && this.insists(npc) && wish > player.v + 2.5 && npc.heldUp < 2 + PATIENCE[npc.temper] * PATIENCE_IN_LANE[lane] * 2.6) return;
     // In a queue most people stay where they are
     if (slow > 0.5 && rng() < 0.55) return;
     const gain = traits.gain * lerp(1, 0.75, slow) * this.mods.headway;
@@ -1335,10 +1438,12 @@ export class HighwayTraffic {
     npc.laneState = 'SIGNALING';
     npc.targetLane = lane;
     npc.forced = forced;
-    npc.signalTimer = (forced ? 0.5 : 0.8) + this.rng() * 1.1;
+    npc.signalTimer = ((forced ? 0.5 : 0.8) + this.rng() * 1.1) * (npc.blinks || forced ? 1 : 0.6);
     npc.waited = 0;
     npc.letBy = 0;
-    npc.blinkerDir = lane < npc.lane ? -1 : 1;
+    npc.letIn = false;
+    npc.blinkOff = 0;
+    npc.blinkerDir = npc.blinks || forced ? (lane < npc.lane ? -1 : 1) : 0;
   }
 
   private stay(npc: Npc, pause: number) {
@@ -1361,7 +1466,18 @@ export class HighwayTraffic {
       if (this.moving || (this.tick + npc.id) % THINK_STEPS) return;
       const firm = npc.forced ? clamp(0.6 + npc.waited * 0.08, 0, 1) : this.queueing(npc) * 0.6;
       if (this.fits(npc, npc.targetLane, firm)) {
+        if (!npc.forced && rng() < 0.05) {
+          // Or rather not
+          this.stats.laneChangesAborted++;
+          this.stay(npc, 3 + rng() * 4);
+          return;
+        }
         if (npc.laneState === 'MERGING') this.stats.onRampMerges++;
+        else if (npc.targetLane < npc.lane && npc.v > 15) {
+          // Past the slow one, and quickly
+          npc.nudge = 1.05;
+          npc.nudgeTimer = 5;
+        }
         npc.laneState = 'CHANGING';
         npc.squeeze = 0.45;
         npc.waited = 0;
@@ -1407,7 +1523,18 @@ export class HighwayTraffic {
     } else if (Math.abs(npc.d - to) < 0.75) {
       this.stats.laneChangesCompleted++;
       npc.mergeEndS = null;
+      const { letBy, letIn, blinkerDir } = npc;
       this.stay(npc, (npc.temper === 'spirited' ? 4 : 8) + rng() * (8 + this.queueing(npc) * 20));
+      const after = this.lanes[npc.lane][npc.at - 1];
+      if (letIn && after === this.player) {
+        npc.hazardFlashTimer = 1.9;
+        this.onMood?.('thanks', npc);
+      } else if (letBy && rng() < TEMPERS[npc.temper].polite) npc.hazardFlashTimer = 1.9;
+      else if (npc.strays && rng() < 0.3) {
+        // The blinker stays on until somebody notices
+        npc.blinkerDir = blinkerDir;
+        npc.blinkOff = 3 + rng() * 8;
+      }
     }
   }
 
@@ -1424,8 +1551,18 @@ export class HighwayTraffic {
     return this.parked.every((car) => car.s < s - 20 || car.s > s + 190);
   }
 
+  /** Whether somebody in a hurry could just stop on the shoulder from here on. */
+  private canHalt(s: number) {
+    const { route, _bounds } = this;
+    for (let at = s; at <= s + 60; at += 30) {
+      const { hasExitLane, hasMergeLane } = route.getRoadBounds(at, _bounds);
+      if (hasExitLane || hasMergeLane || route.getZoneInfo(at).zone !== 'highway') return false;
+    }
+    return !route.stopNear(s + 30, 75) && !route.gateNear(s + 30, 350) && this.parked.every((car) => car.s < s - 12 || car.s > s + 85);
+  }
+
   private quarrels(npc: Npc) {
-    return !npc.settled && !npc.feud && npc.wreck <= 0 && npc.typeKey !== 'police' && npc.typeKey !== 'semi' && !isBus(npc.typeKey) && !npc.driver;
+    return !this.peace && !npc.settled && !npc.feud && npc.wreck <= 0 && npc.typeKey !== 'police' && npc.typeKey !== 'semi' && !isBus(npc.typeKey) && !npc.driver;
   }
 
   /**
@@ -1468,10 +1605,226 @@ export class HighwayTraffic {
     return npc;
   }
 
+  /** Leans on the horn, if that was not just now. */
+  private honk(npc: Npc, angry: boolean) {
+    if (npc.hornPause > 0) return;
+    npc.hornPause = 5 + this.rng() * 5;
+    this.onMood?.(angry ? 'angry horn' : 'horn', npc);
+  }
+
+  /** Whether somebody flashes their lights at a slow one sooner than going round. */
+  private insists({ temper, id }: Npc) {
+    return (id * 0.382) % 1 < { calm: 0, commuter: 0.3, brisk: 0.7, spirited: 0.85, heavy: 0 }[temper];
+  }
+
+  /** What somebody thinks of the one in front of them, and how they show it. */
+  private judge(npc: Npc, lead: LaneItem | null, gap: number, wish: number) {
+    const { player, rng } = this, { v, temper, lane } = npc, dt = THINK_STEPS * this.dt;
+    if (npc.letIn === false && npc.laneState !== 'KEEP' && npc.targetLane === this.playerLane && npc.targetLane !== lane && player.accel < -0.35 && npc.s - player.s > 2 && npc.s - player.s < 50) npc.letIn = true;
+    if (npc.wreck > 0 || npc.isHeavy && v < 8 || npc.driver) return;
+    if (lead !== player) {
+      npc.heldUp = Math.max(0, npc.heldUp - dt);
+      if (lead && this.seenBehind === npc.id) this.seenBehind = 0;
+      // The same among themselves, in the lanes where people are in a hurry
+      if (lane < 2 && v > 19 && lead && !lead.driver && gap < 8 + v * 0.9 && wish > lead.v + 4 && (temper === 'spirited' || temper === 'brisk')) {
+        npc.squeeze = Math.min(npc.squeeze, 0.72);
+        if (npc.flashPause > 0) return;
+        npc.flashPause = 6 + rng() * 9;
+        npc.flashTimer = 0.85;
+        const slow = lead as Npc;
+        if (rng() < TEMPERS[slow.temper].yields) slow.yieldTimer = Math.max(slow.yieldTimer, 5);
+      } else if (v < 0.25 && lead && gap > npc.minGap + 7 && npc.dozing > 0.5) {
+        // Whoever dozes at the head of a gap is woken up by the one behind
+        const after = this.lanes[lane][npc.at - 1] as (Npc & LaneItem) | undefined;
+        if (after && !after.isPlayer && !after.driver && npc.s - after.s < 12 && Math.abs(npc.s - player.s) < 60) this.honk(after, false);
+      }
+      return;
+    }
+
+    // Right behind the player. Were they there before?
+    if (this.seenBehind !== npc.id) {
+      const before = this.seenBehind;
+      this.seenBehind = npc.id;
+      if (before !== 0 || this.tick > 200) {
+        const cut = npc.flashPause <= 0 && v > 10 && gap < v * (v > player.v - 2 ? 0.42 : 0.24) && Math.abs(player.vd ?? 0) > 0.25 && player.letBy !== npc.id;
+        if (cut) {
+          const asked = player.targetLane === lane;
+          npc.flashTimer = 0.9;
+          npc.flashPause = 2.5;
+          this.honk(npc, !asked && gap < v * 0.25);
+          this.vex(npc, (asked ? 0.1 : 0.27) + (gap < v * 0.2 ? 0.16 : 0));
+        }
+      }
+    }
+    if ((player.stuck && this.playerStands < 3) || lane === SHOULDER) return;
+    const { playerLead, playerRoom } = this;
+    // Nobody blames a player who is held up too
+    const open = playerRoom > 14 + player.v * 1.2 || !playerLead || playerLead.v > wish - 1.5;
+    if (player.v < 1.5) {
+      // It goes on in front, but not here
+      const waits = v < 2 && gap < 14 && playerRoom > 11;
+      npc.heldUp = waits ? npc.heldUp + dt : Math.max(0, npc.heldUp - dt);
+      if (npc.heldUp < 1.6 + npc.reaction || npc.flashPause > 0) return;
+      npc.flashPause = 3.5 + rng() * 3;
+      npc.flashTimer = 0.85;
+      this.honk(npc, npc.heldUp > 9);
+      this.vex(npc, 0.07);
+      return;
+    }
+    const close = gap < 9 + v * 0.95, slower = wish > player.v + 2.5;
+    npc.heldUp = close && slower && open ? npc.heldUp + dt : Math.max(0, npc.heldUp - dt * 1.5);
+    const patience = npc.feud === 'tails' ? 0 : PATIENCE[temper] * PATIENCE_IN_LANE[lane], closing = v - player.v;
+    // Somebody who comes up fast lets one know from afar
+    if (closing > 5 && lane < 3 && open && npc.flashPause <= 0 && gap < 25 + closing * 3.2 && this.insists(npc)) {
+      npc.flashPause = 3 + rng() * 3;
+      npc.flashTimer = 0.95;
+      this.onMood?.('flash', npc);
+      return;
+    }
+    if (npc.heldUp < patience * 0.5 && patience) return;
+    if (temper === 'spirited' || temper === 'brisk' || !patience) npc.squeeze = Math.min(npc.squeeze, 0.66);
+    if (npc.heldUp < patience || npc.flashPause > 0 || gap > 45) return;
+    npc.flashPause = (patience ? 3.2 : 2.4) + rng() * 3.6;
+    npc.flashTimer = 0.95;
+    this.onMood?.('flash', npc);
+    if (!patience) this.honk(npc, true);
+    else if (npc.heldUp > patience * 2.4) this.honk(npc, false);
+    this.vex(npc, 0.15);
+  }
+
+  /** The player shot past somebody with hardly any room between the two cars. */
+  startle(npc: Npc) {
+    if (this.led || npc.driver || npc.flashPause > 0 || npc.typeKey === 'police' || this.rng() > 0.55) return;
+    npc.flashPause = 4;
+    npc.flashTimer = 0.9;
+    npc.drift = 0;
+    npc.away = 0;
+    if (this.rng() < 0.4) this.honk(npc, false);
+    this.vex(npc, 0.2);
+  }
+
+  /** The player has annoyed somebody. Whoever has had enough stays right behind the player, one at a time. */
+  private vex(npc: Npc, amount: number, sure = 1) {
+    if (this.led || this.shared || !this.quarrels(npc)) return;
+    npc.anger = Math.min(1, npc.anger + amount);
+    if (npc.anger < ENOUGH || this.tail || npc.exitedExitS !== null || npc.lane === SHOULDER) return;
+    if (this.rng() > COMES_AFTER[npc.temper] * sure) {
+      npc.settled = true;
+      return;
+    }
+    npc.feud = 'tails';
+    npc.feudTime = 0;
+    npc.wantsExit = false;
+    this.tail = npc;
+    this.onMood?.('tails', npc);
+  }
+
+  /** Whoever is angry with a player who leaves the road does so too, and stops behind them. */
+  private mindPlayer() {
+    const { player, tail } = this;
+    if (tail && (tail.feud !== 'tails' || !this.vehicles.includes(tail))) this.tail = null;
+    const before = this.playerAside;
+    this.playerAside = false;
+    if (this.peace || this.shared || player.d < (LANE_CENTERS[3] + SHOULDER_D) / 2 || player.v > (player.accel < -0.8 ? 27 : 13)) return;
+    const { hasExitLane, hasMergeLane } = this.route.getRoadBounds(player.s, this._bounds);
+    if (hasExitLane || hasMergeLane || this.route.getZoneInfo(player.s).zone !== 'highway' || this.route.stopNear(player.s, 80) || this.route.gateNear(player.s, 400)) return;
+    this.playerAside = true;
+    if (before || this.lawful) return;
+    let angry = this.tail;
+    if (!angry) {
+      for (const npc of this.vehicles) {
+        const ds = npc.s - player.s;
+        if (npc.anger >= SORE && ds > -170 && ds < 20 && npc.lane < SHOULDER && npc.exitedExitS === null && this.quarrels(npc) && (!angry || npc.anger > angry.anger)) angry = npc;
+      }
+      if (angry && this.rng() > 0.25 + COMES_AFTER[angry.temper] * 0.6 + angry.anger * 0.4) angry = null;
+    }
+    if (angry) this.follow(angry);
+  }
+
+  /** Somebody stops where the player does. */
+  follow(npc: Npc) {
+    npc.feud = 'follows';
+    npc.feudTime = 0;
+    npc.wantsExit = false;
+    if (npc.laneState === 'KEEP' || npc.laneState === 'SIGNALING') this.stay(npc, 0);
+    npc.decisionTimer = 0.2;
+    if (npc === this.tail) this.tail = null;
+    this.onMood?.('follows', npc);
+  }
+
+  /** Sends somebody ahead to a place on the shoulder, where the police want to see their papers. */
+  waveOut(s: number, from: number, to: number): Npc | null {
+    for (const npc of this.vehicles) {
+      if (npc.lane !== 3 || npc.laneState !== 'KEEP' || npc.s < from || npc.s > to || npc.feud || npc.wreck > 0 || npc.length > 7 || npc.exitedExitS !== null || npc.typeKey === 'police') continue;
+      if ((npc.s > this.player.s && npc.s < this.player.s + 25) || npc.v * npc.v > 7 * (s - npc.s - 12)) continue;
+      npc.feud = 'waved';
+      npc.feudTime = 0;
+      npc.spot = s;
+      npc.wantsExit = false;
+      return npc;
+    }
+    return null;
+  }
+
   /** On with a quarrel: to the shoulder, out of the car, and back again if the player does not come. */
   private quarrel(npc: Npc, dt: number) {
     const { player } = this;
     npc.feudTime += dt;
+    if (npc.feud === 'tails') {
+      // Nobody does such things in front of the police
+      const seen = this.lawful || (this.tick % 30 === 0 && npc.feudTime > 4 && this.policeNear(npc.s, 70, 50) !== null);
+      if (!seen && npc.feudTime < TAILS_SECONDS && Math.abs(npc.s - player.s) < TAILS_METRES && npc.exitedExitS === null && npc.wreck <= 0) {
+        // Somebody who stands in the way for good is asked what this is about
+        if (npc.v < 0.1 && this.playerStands > 2.5 && Math.abs(npc.s - player.s) < 14) this.getsOut(npc);
+        return;
+      }
+      if (!seen && Math.abs(npc.s - player.s) < 60) {
+        npc.hornPause = 0;
+        this.honk(npc, true);
+      }
+      this.onMood?.('gives up', npc);
+      this.endQuarrel(npc);
+      return;
+    }
+    if (npc.feud === 'waved' || npc.feud === 'follows') {
+      npc.blinkerDir = 1;
+      const waved = npc.feud === 'waved', past = npc.s > player.s - 4;
+      if (npc.laneState !== 'CALLING') {
+        const room = waved ? npc.spot - npc.s < 75 : past ? npc.s > player.s + 12 && this.canHalt(npc.s) : player.s - npc.s < 90 && this.parked.every((car) => car.s < npc.s - 5 || car.s > player.s + 5);
+        if (npc.lane === 3 && npc.laneState === 'KEEP' && room && this.fits(npc, SHOULDER, 0.8)) {
+          npc.laneState = 'CALLING';
+          npc.targetLane = SHOULDER;
+          npc.forced = false;
+        } else if (waved ? npc.s > npc.spot : npc.feudTime > 30 || npc.s > player.s + 150 || npc.s < player.s - 320) this.endQuarrel(npc);
+        // The player has changed their mind
+        else if (!waved && !this.playerAside && player.v > (npc.typeKey === 'police' ? 20 : 12)) {
+          if (npc.typeKey === 'police' || this.tail) this.endQuarrel(npc);
+          else {
+            npc.feud = 'tails';
+            npc.feudTime = TAILS_SECONDS / 2;
+            this.tail = npc;
+          }
+        }
+      } else if (npc.lane === SHOULDER && npc.v < 0.05 && !(npc.feud === 'follows' && this.backUp(npc, dt))) {
+        if (waved || npc.typeKey === 'police') {
+          npc.feud = waved ? 'checked' : 'checks';
+          npc.feudTime = npc.blinkerDir = 0;
+        } else if (Math.abs(npc.s - player.s) < 60) this.getsOut(npc);
+        // That is too far to walk
+        else this.endQuarrel(npc);
+      }
+      // There was no way over, so they just leave their car where it is
+      if (npc.feud === 'follows' && npc.v < 0.05 && npc.backing === 0 && npc.feudTime > 15 && Math.abs(npc.s - player.s) < 40 && player.v < 1) {
+        if (npc.laneState !== 'KEEP') this.stay(npc, 5);
+        if (npc.typeKey === 'police') npc.feud = 'checks';
+        else this.getsOut(npc);
+      }
+      return;
+    }
+    if (npc.feud === 'checked' || npc.feud === 'checks') {
+      if (npc.feud === 'checked' ? npc.feudTime > 7 + (npc.id % 5) * 1.6 : npc.feudTime > 30 || Math.abs(player.s - npc.s) > 60) this.endQuarrel(npc);
+      return;
+    }
     if (npc.feud === 'pulls over') {
       npc.blinkerDir = 1;
       if (npc.laneState !== 'CALLING') {
@@ -1480,12 +1833,7 @@ export class HighwayTraffic {
           npc.targetLane = SHOULDER;
           npc.forced = false;
         } else if (npc.feudTime > LOOKS_SECONDS) this.endQuarrel(npc);
-      } else if (npc.lane === SHOULDER && npc.v < 0.05) {
-        npc.feud = 'out';
-        npc.feudTime = 0;
-        npc.blinkerDir = 0;
-        if (player.s < npc.s + 70) this.onOut?.(npc);
-      }
+      } else if (npc.lane === SHOULDER && npc.v < 0.05) this.getsOut(npc);
       return;
     }
     // Everyone else slows down for a look, as they do beside a wreck
@@ -1495,16 +1843,43 @@ export class HighwayTraffic {
       return;
     }
     const gone = player.s > npc.s + 70, comes = Math.abs(player.s - npc.s) < 45 && player.v < 3;
-    if (npc.feudTime > (gone ? 4 : comes ? WAITS_MOST_SECONDS : WAITS_SECONDS)) this.endQuarrel(npc);
+    // In the middle of the road nobody waits for long
+    if (npc.feudTime > (gone ? 4 : npc.lane < SHOULDER ? 20 : comes ? WAITS_MOST_SECONDS : WAITS_SECONDS)) this.endQuarrel(npc);
+  }
+
+  /** Whoever has stopped too far in front of the player drives back to them along the shoulder. Gives whether there is still some way to go. */
+  private backUp(npc: Npc, dt: number) {
+    const { player } = this, left = npc.s - player.s - (npc.length + player.length) / 2 - BACKS_TO_METRES;
+    const clear = left < 170 && player.v < 3 && this.playerAside && this.parked.every((car) => car.s > npc.s || car.s < player.s)
+      && this.vehicles.every((other) => other === npc || other.lane !== SHOULDER || other.s > npc.s || other.s < player.s);
+    const most = clear && (npc.backing > 0 || left > 9) ? Math.min(7, Math.sqrt(Math.max(0, left) * 3.6)) : 0;
+    npc.backing = Math.max(0, Math.min(npc.backing + 2.2 * dt, most));
+    if (npc.backing < 0.15 && left < 9) npc.backing = 0;
+    if (npc.backing === 0) return false;
+    npc.s -= npc.backing * dt;
+    npc.hazardFlashTimer = 0.5;
+    return true;
+  }
+
+  private getsOut(npc: Npc) {
+    npc.feud = 'out';
+    npc.feudTime = 0;
+    npc.blinkerDir = 0;
+    if (npc === this.tail) this.tail = null;
+    if (this.player.s < npc.s + 70) this.onOut?.(npc);
   }
 
   /** Somebody gets back in and drives on. */
   endQuarrel(npc: Npc) {
     npc.feud = '';
     npc.settled = true;
-    npc.anger = npc.wreck = npc.hazardFlashTimer = 0;
+    npc.anger = npc.wreck = npc.hazardFlashTimer = npc.heldUp = 0;
+    if (npc === this.tail) this.tail = null;
+    if (npc === this.chaser) this.chaser = null;
+    if (npc.typeKey === 'police') npc.beaconTimer = 0;
     if (npc.lane !== SHOULDER) {
       if (npc.laneState === 'CALLING') this.stay(npc, 3);
+      npc.blinkerDir = 0;
       return;
     }
     npc.laneState = 'MERGING';
@@ -1522,7 +1897,7 @@ export class HighwayTraffic {
     for (const npc of this.vehicles) {
       const along = Math.abs(npc.s - car.s), away = Math.hypot(Math.max(0, along - (npc.length + car.length) / 2), npc.d - car.d);
       const waits = npc.feud === 'out';
-      if (waits ? along > 40 : npc.v > 0.25 || away > CALL_AWAY || along > CALL_ALONG || !this.quarrels(npc)) continue;
+      if (waits ? along > 40 : npc.v > 0.25 || away > CALL_AWAY || along > CALL_ALONG || !(this.quarrels(npc) || (npc.feud === 'tails' && !npc.settled))) continue;
       // Whoever has got out comes first, then whoever is in front
       const order = waits ? away - 100 : away + (npc.s < car.s ? 3 : 0);
       if (order < nearest) {
@@ -1536,7 +1911,13 @@ export class HighwayTraffic {
   /** The player calls a driver out of their car. Not everybody comes, and nobody is asked twice. */
   callOut(npc: Npc) {
     npc.settled = true;
-    return npc.feud === 'out' || this.rng() < ANGER[npc.temper].comes + npc.anger * 0.3;
+    const comes = npc.feud === 'out' || this.rng() < ANGER[npc.temper].comes + npc.anger * 0.3;
+    if (comes && npc.feud === 'tails') {
+      npc.feud = 'out';
+      npc.feudTime = 0;
+      this.tail = null;
+    }
+    return comes;
   }
 
   /** Whether nobody stands or drives at a place beside the road. */
@@ -1625,7 +2006,12 @@ export class HighwayTraffic {
     npc.laneChangeCooldown = Math.max(0, npc.laneChangeCooldown - dt);
     npc.shaken = Math.max(0, npc.shaken - dt);
     npc.wreck = Math.max(0, npc.wreck - dt);
-    if (npc.anger > 0 && !npc.feud) npc.anger = Math.max(0, npc.anger - dt * 0.03);
+    if (npc.anger > 0 && !npc.feud) npc.anger = Math.max(0, npc.anger - dt * 0.02);
+    npc.flashTimer = Math.max(0, npc.flashTimer - dt);
+    npc.flashPause = Math.max(0, npc.flashPause - dt);
+    npc.hornPause = Math.max(0, npc.hornPause - dt);
+    if (npc.blinkOff > 0 && (npc.blinkOff -= dt) <= 0 && npc.laneState === 'KEEP') npc.blinkerDir = 0;
+    if (npc.strays) this.stray(npc, dt);
     npc.hazardFlashTimer = npc.wreck > 0 || npc.shaken > 0 ? 1 : Math.max(0, npc.hazardFlashTimer - dt);
     npc.squeeze = Math.min(1, npc.squeeze + dt * 0.09);
     if (npc.v < 0.25) npc.dozing = Math.max(0, npc.dozing - dt);
@@ -1642,6 +2028,21 @@ export class HighwayTraffic {
         npc.glareAccum = 0;
       }
     } else if (npc.glareAccum > 0) npc.glareAccum = Math.max(0, npc.glareAccum - dt * 1.4);
+  }
+
+  /** A look at the phone: the car slows down a little and drifts to one side, until its driver looks up and steers back. */
+  private stray(npc: Npc, dt: number) {
+    if (npc.away > 0) {
+      npc.away -= dt;
+      npc.drift += Math.sign(npc.id % 2 - 0.5) * 0.24 * dt;
+      if (npc.laneState !== 'KEEP' || npc.dodge || npc.gated || npc.collisionTimer > 0) npc.away = 0;
+      return;
+    }
+    npc.drift -= clamp(npc.drift, -0.55 * dt, 0.55 * dt);
+    npc.awayIn -= dt;
+    if (npc.awayIn > 0) return;
+    npc.awayIn = 9 + this.rng() * 30;
+    if (npc.v > 12 && npc.laneState === 'KEEP' && npc.lane < SHOULDER && !npc.feud && !npc.gated && npc.cap > npc.v) npc.away = 1.2 + this.rng() * 1.7;
   }
 
   /** Nobody drives through the one in front, whatever else went wrong. */
@@ -1698,8 +2099,51 @@ export class HighwayTraffic {
       if (npc.typeKey === 'police' && ds < ahead && ds > -behind && (!best || Math.abs(ds) < Math.abs(best.s - s))) best = npc;
     }
     if (best) return best;
+    const { stop } = this.features;
+    if (stop && !stop.carGone && stop.carS < s + ahead && stop.carS > s - behind) return 'patrol';
     const { radarS } = this.features.getRadarInfo(s - behind, this._radar);
     return this.route.getZoneInfo(s).zone === 'highway' && radarS < s + ahead ? 'patrol' : null;
+  }
+
+  /** A police car that stood on the shoulder comes after the player. */
+  sendPolice(s: number, d: number, seconds: number) {
+    const npc = this.createNPC(s, SHOULDER, 0, 'police');
+    npc.d = npc.prevD = npc.shoulderD = d;
+    npc.laneState = 'MERGING';
+    npc.targetLane = 3;
+    npc.forced = true;
+    npc.wantsExit = npc.strays = false;
+    npc.signalTimer = 0.2;
+    npc.blinkerDir = -1;
+    npc.maxAccel = Math.max(npc.maxAccel, 4.6);
+    this.alertPolice(npc, seconds);
+    return npc;
+  }
+
+  /** The police car that could not stop where the player did comes up along the shoulder from behind, out of sight until then. */
+  comeBack(npc: Npc) {
+    const s = this.player.s - 190;
+    if (this.vehicles.some((other) => other !== npc && other.lane === SHOULDER && other.s > s - 15 && other.s < this.player.s)) return;
+    npc.s = npc.prevS = s;
+    npc.d = npc.prevD = SHOULDER_D;
+    npc.v = 15;
+    npc.lane = npc.targetLane = SHOULDER;
+    npc.laneState = 'CALLING';
+    npc.feud = 'follows';
+    npc.feudTime = npc.yaw = npc.prevYaw = npc.accel = 0;
+    this.look(npc);
+  }
+
+  /** Somebody has called the police, who come along the road from behind. Gives whether there was room for them. */
+  callPolice() {
+    if (this.led || !this.on) return false;
+    const s = Math.max(this.back + 12, this.player.s - 260);
+    for (const lane of [2, 1, 3]) {
+      if (this.vehicles.some((npc) => (npc.lane === lane || npc.targetLane === lane) && Math.abs(npc.s - s) < 22)) continue;
+      this.createNPC(s, lane, Math.min(24, this.farSpeed(lane)), 'police').wantsExit = false;
+      return true;
+    }
+    return false;
   }
 
   /** The police car switches its lights on, and follows the player for a while. */
@@ -1759,6 +2203,12 @@ export class HighwayTraffic {
       npc.wanted = Math.min(npc.wanted, -2);
     }
     if (npc.laneState !== 'KEEP' && !(npc.laneState === 'CHANGING' && npc.lane === npc.targetLane)) this.stay(npc, 5);
+    // Nobody likes a dent
+    if (blow > 0.4 && blow <= 6.5) {
+      npc.hornPause = 0;
+      this.honk(npc, true);
+      this.vex(npc, 0.34 + blow * 0.08, 1.7);
+    }
   }
 
   /**
@@ -1780,6 +2230,7 @@ export class HighwayTraffic {
       return;
     }
     this.tick++;
+    this.dt = dt;
     this.moving = false;
     this.mods = manners(weather);
     this.dark = weather.isNight;
@@ -1795,6 +2246,7 @@ export class HighwayTraffic {
     if (this.on) this.feedRamp(zone);
     if (this.on && this.tick % 15 === 0) this.fillStops();
     this.sortLanes();
+    if (this.tick % 6 === 0) this.mindPlayer();
     if (signals.horn || signals.highBeams) this.askForWay(signals.highBeams ? 130 : 95);
     if (this.tick % 20 === 0) this.makeWayForPolice();
 

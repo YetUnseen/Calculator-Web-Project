@@ -67,11 +67,26 @@ on the map tells of one ahead; only the signs beside the road do.
 
 Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
+Where there has been no speed camera for a while, the police stand on the shoulder and check papers (`src/sim/policeStop.ts`). An
+officer waves the player out, and some of the others too. Pull over before the officer, stay in the car, and it takes a few seconds:
+speed, damage, black windows or a missing number plate cost something, and whoever has done nothing wrong gets a little for the time
+it took. Whoever drives on is chased. Pulling over ends that with a bigger ticket; getting out of sight, with one in the post that is
+bigger still, unless there is no plate to read.
+
+The other drivers are people (`src/sim/traffic.ts`): they drift in their lane, look at their phone and wake up again, forget their
+indicator, think twice about a lane change, brake before a camera and behave near the police. They flash and blow the horn at whoever
+blocks the fast lane, squeezes in or brakes for nothing, and say thank you with the hazard lights to whoever lets them in, which pays
+a little. Somebody who is angry enough follows the player. Pull over, and they stop as well, drive back along the shoulder if they
+have come too far, and walk up to the window. Beside some of the broken-down cars somebody is waiting for help: stop there for a
+moment to give them a jump start.
+
 Flashing the headlights at somebody in front makes them angrier with every flash. Most move over; a few pull onto the shoulder and get
 out. Stop behind them and get out too (`J`, up on the D-pad, or the button on the screen), and it comes to a fight: punch, block and
 dodge, seen from the side, with nothing on the screen but two health bars. A driver whose car stands next to or in front of yours can be
 called out the same way, but not everyone comes. Winning brings a little money and some streak, less right after another fight;
-losing costs a little, and you wake up beside the car. Nobody bleeds, the loser sits down. Police nearby part the two and hand out a fine.
+losing costs a little, and you wake up beside the car. Nobody bleeds, the loser sits down. Sometimes a passer-by calls
+the police. Once they are close there are five seconds left to finish it. After that it costs a fine and the car: the police keep it
+until five kilometres are driven in a plain old one.
 In online rooms there are no fights. `src/sim/traffic.ts` decides who gets angry, `src/sim/fight.ts` holds the rules of a fight.
 
 ## Online rooms
