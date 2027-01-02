@@ -83,20 +83,30 @@ const ORDER: TierName[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
 /** What the game tries to keep up, and what counts as too slow: a little less, for screens are not exact. */
 const GOAL = 1 / 60;
 const SLOW_FRAME = 1 / 53;
+/** A frame that took longer than this came at least one picture of the screen late, and that can be seen. */
+const LATE_FRAME = 1 / 42;
 /** A check looks at so many frames, or at fewer of them after so many seconds. */
 const FRAMES_PER_CHECK = 50;
 const SECONDS_PER_CHECK = 0.9;
 const LEAST_FRAMES = 10;
+/** Late frames add up to strain, of which so much is left at the next check, and this much is too much: about one late frame a second. */
+const STRAIN_KEPT = 0.85, MOST_STRAIN = 5;
+/** Right after a change of the pictures' size one frame is late because of just that. */
+const FRAMES_TO_CHANGE = 4;
 /** Shares of the full number of pixels across. Fewer pixels are hardly noticed at speed, a missing effect is. */
-const SHARPNESS = [1, 0.9, 0.8, 0.71, 0.63, 0.56, 0.5];
+const SHARPNESS = [1, 0.9, 0.8, 0.71, 0.63, 0.56, 0.5, 0.44];
 /** On AUTO a level is given up when this many steps were not enough. */
 const STEPS_BEFORE_LEVEL = 3;
 /** The fewest pixels for each of the screen's points, across. */
 const LEAST_RATIO = 0.6;
-/** A step that saves less than this share of the time was not worth it: something else holds the game back. */
-const WORTH_IT = 0.05;
+/** A step that saves less than this share of the time, or of the late frames, was not worth it. After two of them something else holds the game back. */
+const WORTH_IT = 0.05, WORTH_IT_LATE = 0.3, USELESS_STEPS = 2;
 /** Good checks in a row before more pixels are tried, at first and at most. Every try that fails makes it wait longer. */
-const PATIENCE = 8, MOST_PATIENCE = 160;
+const PATIENCE = 10, MOST_PATIENCE = 270;
+/** How many checks it is left at that where fewer pixels did not help, at first. */
+const SETTLED_CHECKS = 30;
+/** So many late frames end a try at once. If there are none for so many checks it held, and after so many more it may be quicker with the next one. */
+const TRY_LATE = 3, TRY_CHECKS = 8, TRUST_CHECKS = 140;
 
 /**
  * Picks how much to draw. While the game runs slowly it draws fewer pixels, and more of them again when there is time
@@ -118,12 +128,22 @@ export class Quality {
   private slowChecks = 0;
   private goodChecks = 0;
   private patience = PATIENCE;
-  /** Whether the last step was a try with more pixels. */
-  private trying = false;
-  /** Average frame time before the last step down, to see whether it helped. */
-  private before = 0;
-  /** Steps down do not help here: leave it at that. */
-  private settled = false;
+  /** Late frames in this check, and what is left of those before. */
+  private late = 0;
+  private strain = 0;
+  /** How many checks that strain is from, those longer ago counting less. */
+  private seen = 0;
+  /** Frames that do not count, since the size of the pictures has just changed. */
+  private changing = 0;
+  /** Checks since more pixels were tried; 0 when that is not so. */
+  private tried = 0;
+  /** What it was like before the last step down, to see whether that helped, and how many steps in a row did not. */
+  private before: { average: number; rate: number } | null = null;
+  private usefulStep = 0;
+  private useless = 0;
+  /** Steps down do not help here: leave it at that for so many checks. */
+  private settled = 0;
+  private rests = SETTLED_CHECKS;
 
   private readonly best: TierName;
   readonly isPhone: boolean;
@@ -148,9 +168,10 @@ export class Quality {
 
   setMode(mode: string) {
     this.mode = mode;
-    this.settled = this.trying = false;
-    this.before = 0;
+    this.settled = this.tried = this.useless = 0;
+    this.before = null;
     this.patience = PATIENCE;
+    this.rests = SETTLED_CHECKS;
     const name = mode in TIERS ? (mode as TierName) : this.best, { step } = this;
     // A level that is a lot for this device starts with fewer pixels, rather than with a slow second or two
     const above = ORDER.indexOf(name) - ORDER.indexOf(this.best);
@@ -161,12 +182,18 @@ export class Quality {
   /** Starts a new check. */
   private rest() {
     this.times.length = 0;
-    this.seconds = 0;
+    this.seconds = this.late = 0;
+  }
+
+  /** Starts to look anew, as something has changed. */
+  private anew() {
+    this.rest();
+    this.slowChecks = this.goodChecks = this.strain = this.seen = 0;
+    this.changing = FRAMES_TO_CHANGE;
   }
 
   private change(name: TierName) {
-    this.rest();
-    this.slowChecks = this.goodChecks = 0;
+    this.anew();
     if (name === this.tierName) return false;
     this.tierName = name;
     this.onChange?.();
@@ -175,7 +202,7 @@ export class Quality {
 
   private sharpen(step: number) {
     this.step = step;
-    this.slowChecks = this.goodChecks = 0;
+    this.anew();
     this.onSharpness?.();
   }
 
@@ -189,62 +216,88 @@ export class Quality {
   /** Tells it how long the last frame took. */
   reportFrame(seconds: number) {
     if (seconds > 0.5) return;
+    if (this.changing > 0) {
+      this.changing--;
+      return;
+    }
     this.times.push(seconds);
     this.seconds += seconds;
+    if (seconds > LATE_FRAME && ++this.late + this.strain >= TRY_LATE && this.tried && this.tried <= TRY_CHECKS) {
+      this.giveBack();
+      return;
+    }
     const count = this.times.length;
     if (count < FRAMES_PER_CHECK && (this.seconds < SECONDS_PER_CHECK || count < LEAST_FRAMES)) return;
     // A single hitch has other causes than the number of pixels
     const list = this.times.sort((a, b) => a - b), kept = Math.ceil(count * 0.94);
     let sum = 0;
     for (let i = 0; i < kept; i++) sum += list[i];
+    this.strain = this.strain * STRAIN_KEPT + this.late;
+    this.seen = this.seen * STRAIN_KEPT + 1;
     this.rest();
     this.check(sum / kept);
   }
 
+  /** More pixels were too many after all: back to fewer, and a longer wait until the next try. */
+  private giveBack() {
+    this.tried = 0;
+    this.patience = Math.min(MOST_PATIENCE, this.patience * 3);
+    this.sharpen(this.step + 1);
+  }
+
   private check(average: number) {
-    if (average <= SLOW_FRAME) {
+    const slow = average > SLOW_FRAME;
+    if (this.settled > 0) this.settled--;
+    if (!slow && this.strain < MOST_STRAIN) {
       this.slowChecks = 0;
-      this.settled = false;
-      this.before = 0;
+      // Where more pixels are tried there must be no doubt
+      if (this.strain > 1) return;
       this.goodChecks++;
-      // It held: the next try may come sooner again
-      if (this.trying && this.goodChecks > 6) {
-        this.trying = false;
-        this.patience = PATIENCE;
+      if (this.goodChecks > TRY_CHECKS) {
+        this.before = null;
+        this.useless = 0;
       }
+      if (this.tried && ++this.tried === TRUST_CHECKS) this.patience = Math.max(PATIENCE, Math.round(this.patience / 3));
       if (this.step > 0 && this.goodChecks >= this.patience) {
-        this.trying = true;
+        this.tried = 1;
         this.sharpen(this.step - 1);
       }
       return;
     }
     this.goodChecks = 0;
     // One slow second may be chance, unless it was very slow or came right after a try
-    if (++this.slowChecks < 2 && !this.trying && average < GOAL * 1.6) return;
+    if (slow && ++this.slowChecks < 2 && !this.tried && average < GOAL * 1.6) return;
     this.slowChecks = 0;
-    if (this.trying) {
-      this.trying = false;
-      this.patience = Math.min(MOST_PATIENCE, this.patience * 3);
-      this.sharpen(this.step + 1);
-      return;
-    }
+    // It held for a while and then did not: the road has hard and easy parts, and going along with each of them would be seen
+    if (this.tried) return this.giveBack();
     if (this.settled) return;
-    if (this.before && this.step > 0 && average > this.before * (1 - WORTH_IT)) {
-      // Fewer pixels did not help, so give them back. A screen held at 30 frames a second ends up here
-      this.before = 0;
-      this.settled = true;
-      this.sharpen(0);
-      return;
+    const { before } = this, rate = this.strain / this.seen;
+    if (before && this.step > 0) {
+      const helped = slow ? average <= before.average * (1 - WORTH_IT) : rate <= before.rate * (1 - WORTH_IT_LATE);
+      if (helped) {
+        this.useless = 0;
+        this.usefulStep = this.step;
+      } else this.useless++;
+      if (this.useless >= USELESS_STEPS) {
+        // Fewer pixels did not help, so give them back. A screen held at 30 frames a second ends up here
+        this.before = null;
+        this.settled = this.rests;
+        this.rests = Math.min(MOST_PATIENCE, this.rests * 3);
+        this.useless = 0;
+        this.sharpen(this.usefulStep);
+        return;
+      }
     }
     const at = ORDER.indexOf(this.tierName), auto = this.mode === 'AUTO' && at > 0, { last } = this;
     const limit = auto ? Math.min(last, STEPS_BEFORE_LEVEL) : last;
     if (this.step < limit) {
-      this.before = average;
+      if (!before) this.usefulStep = this.step;
+      this.before = { average, rate };
       // Two steps at once where one is surely not enough
       this.sharpen(Math.min(limit, this.step + (average > GOAL * 1.5 ? 2 : 1)));
-    } else if (auto) {
+    } else if (auto && slow) {
       this.step = 0;
-      this.before = 0;
+      this.before = null;
       this.change(ORDER[at - 1]);
     }
   }

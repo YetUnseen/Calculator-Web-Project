@@ -114,6 +114,13 @@ export interface RoadUser {
 
 /** How someone drives, see `TEMPERS` in traffic.ts. */
 export type Temper = 'calm' | 'commuter' | 'brisk' | 'spirited' | 'heavy';
+/**
+ * Somebody whom the player has annoyed: right behind the player, on the way to the shoulder because the player went there or because of the
+ * lights, out of the car and waiting there, or sitting beside it after a fight. And those who have to do with the police: waved out of traffic,
+ * standing there while their papers are looked at, and a police car that stands behind the player.
+ */
+export type Feud = '' | 'tails' | 'follows' | 'pulls over' | 'out' | 'beaten' | 'waved' | 'checked' | 'checks';
+
 /** Keeping its lane, wanting to leave it, or on the way over; EXITING on its way off the road, MERGING coming onto it, CALLING at a bus stop. */
 export type LaneState = 'KEEP' | 'SIGNALING' | 'CHANGING' | 'EXITING' | 'MERGING' | 'CALLING';
 
@@ -199,6 +206,36 @@ export interface Npc extends RoadUser {
   turned: number;
   /** Seconds a wreck stays where it is; counts only after a hard blow. */
   wreck: number;
+  /** How angry the player's lights have made them, 0 to 1, what comes of it, and for how many seconds so far. */
+  anger: number;
+  feud: Feud;
+  feudTime: number;
+  /** They have had their quarrel, or do not want one. */
+  settled: boolean;
+  /** How long the player has held them up, and seconds until they flash their lights or lean on the horn again. */
+  heldUp: number;
+  flashPause: number;
+  hornPause: number;
+  /** Their high beams are flashed for so many more seconds. */
+  flashTimer: number;
+  /** The player made room for them. */
+  letIn: boolean;
+  /** Where on the shoulder they have to stop, if the police want them to. */
+  spot: number;
+  /** How far they drift about in their lane, in metres, and how unsteady their foot is. */
+  sway: number;
+  /** Whether they look at their phone now and then, seconds until they do and until they look up again, and how far that took them aside. */
+  strays: boolean;
+  /** How fast somebody drives backwards along the shoulder, in metres per second. */
+  backing: number;
+  awayIn: number;
+  away: number;
+  drift: number;
+  /** Whether they tell others where they are going, and seconds until they notice that the blinker is still on. */
+  blinks: boolean;
+  blinkOff: number;
+  /** Metres they keep away from a lorry beside them. */
+  shy: number;
   /** Seconds of driving slowly after a knock. */
   shaken: number;
 

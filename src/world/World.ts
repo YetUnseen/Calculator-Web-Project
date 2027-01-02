@@ -22,6 +22,10 @@ import { IstanbulBlock, IstanbulSkyline, type RealMaterials } from './Istanbul';
 import { IstanbulSigns } from './istanbulSigns';
 import { propMaterial, roadMaterial, streetMaterial } from './materials';
 import { Planes } from './planes';
+import type { HighwayPlayer } from '../sim/player';
+import type { PoliceStop } from '../sim/policeStop';
+import type { Npc } from '../sim/types';
+import { Cones } from './cones';
 import { TollBarriers } from './tollPlaza';
 import { signMaterial } from './signs';
 
@@ -58,6 +62,8 @@ export class World {
   private readonly lamps: Lamp[] = [];
   /** The barriers of the toll plaza that is nearest. */
   readonly barriers: TollBarriers;
+  /** The cones of a police check. */
+  readonly cones: Cones;
   readonly planes: Planes;
   /** How busy the road is. */
   flow: Flow = newFlow();
@@ -70,8 +76,9 @@ export class World {
     this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial(), street: streetMaterial() };
     this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
     this.barriers = new TollBarriers(this.materials.prop);
+    this.cones = new Cones(this.materials.prop);
     this.planes = new Planes(this.materials.prop, (mesh) => scene.add(mesh));
-    scene.add(this.sky.dome, this.sun, this.group, this.barriers.mesh);
+    scene.add(this.sky.dome, this.sun, this.group, this.barriers.mesh, this.cones.mesh);
     this.applyTier();
   }
 
@@ -185,8 +192,12 @@ export class World {
       this.addSkyline(map.raw);
       yield;
       // Painted now, so that the picture does not stutter at the exit
-      for (const each of [map.raw, map.raw.partner]) if (each) this.signsOf(each, 1);
-      yield;
+      // Those for the way back are for after a turn. Painting them then would be felt, but not every device has the room
+      const ways: Way[] = this.tier.surfaceSize >= 1024 ? [1, -1] : [1];
+      for (const way of ways) for (const each of [map.raw, map.raw.partner]) if (each) {
+        this.signsOf(each, way);
+        yield;
+      }
     }
     this.network.update(playerS);
     this.updateLand(playerS);
@@ -205,6 +216,11 @@ export class World {
     this.terrain.markStale(land.changes);
     this.forest.markStale(land.changes);
     land.changes = [];
+  }
+
+  /** The materials of all signs painted so far. */
+  * signMaterials() {
+    for (const boards of Object.values(this.boards)) for (const { material } of boards.values()) yield material;
   }
 
   /** The signs of a surveyed road, for one of the ways along it. */
@@ -378,6 +394,13 @@ export class World {
   moveBarriers(dt: number, playerS: number, others: Iterable<{ s: number; d: number }>, player: { s: number; d: number; speed: number }) {
     const { current } = this.network, gate = current.route.gateNear(playerS, 900);
     this.barriers.update(dt, gate, gate ? [...others, player] : [], (s, d, up, out) => this.toScene(current, s, d, up, out), gate ? current.route.getHeading(gate.s) : 0);
+  }
+
+  /** Moves the cones that somebody drove through. Gives how fast the one was who has just hit some, or 0. */
+  moveCones(dt: number, stop: PoliceStop | null, player: HighwayPlayer, others: readonly Npc[]) {
+    const { current } = this.network;
+    this.cones.update(dt, stop, player, stop ? others : [], (s, d, up, out) => this.toScene(current, s, d, up, out), stop ? current.route.getHeading(stop.s) : 0);
+    return this.cones.hit;
   }
 
   /** Turns a place on a road into one in the scene. */

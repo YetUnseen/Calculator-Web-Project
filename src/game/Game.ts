@@ -1,6 +1,7 @@
 import { GameAudio, type AudioScene } from '../audio/audio';
 import { HEARD_WITHIN, type CarAround } from '../audio/TrafficSound';
 import { GameLoop } from '../core/loop';
+import { smoothstep } from '../core/math';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { CHANGE_SECONDS, WEATHER_PRESETS, WeatherCycle } from '../data/weather';
 import { Gamepad } from '../input/Gamepad';
@@ -22,13 +23,15 @@ import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
 import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
 import { makeDefaultTouch, type TouchSettings } from '../save/touch';
+import type { CheckPhase } from '../sim/policeStop';
 import { Drive } from '../sim/Drive';
-import { HighwayEconomy } from '../sim/economy';
+import { HighwayEconomy, LOANER_ID } from '../sim/economy';
 import { LANE_CENTERS } from '../sim/traffic';
 import type { TransmissionMode } from '../sim/types';
 import { Dashboard } from '../ui/Dashboard';
 import { Garage } from '../ui/Garage';
 import { Hud, type HudOptions } from '../ui/Hud';
+import { FightHud } from '../ui/FightHud';
 import { KeySettings } from '../ui/KeySettings';
 import { FrameRate } from '../ui/FrameRate';
 import { Minimap } from '../ui/Minimap';
@@ -39,7 +42,7 @@ import { Toasts } from '../ui/Toasts';
 import { TouchPanel } from '../ui/TouchPanel';
 import { byId, setUpTabs } from '../ui/dom';
 import { loadFonts } from '../ui/fonts';
-import { formatMoney, formatSpeed } from '../ui/format';
+import { formatDistance, formatMoney, formatSpeed } from '../ui/format';
 import { Feedback } from './Feedback';
 
 const AUTOSAVE_SECONDS = 5;
@@ -50,18 +53,23 @@ const CRASH_SCENE_SECONDS = 6;
 /** The crash plays out before its screen covers it. */
 const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
+/** How long it takes until the picture is dark when the player changes cars on the road. */
+const SWAP_SECONDS = 0.4;
+/** How long the car has to stand next to another one until the driver can be called, and how often a keyboard player is told so. */
+const RIVAL_SECONDS = 1.2, CALLS_NAMED = 3;
 /** On touch screens the picture moves up by this share, so the car is not behind the controls. */
 const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
 const GEARBOX_NAMES: Record<TransmissionMode, string> = { AUTO: 'automatic', SEMI: 'paddles', MANUAL: 'manual' };
 
-type State = 'loading' | 'driving' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
+type State = 'loading' | 'driving' | 'fight' | 'paused' | 'photo' | 'garage' | 'rooms' | 'crashed';
 
 /**
  * The game around the drive. It is always in exactly one state:
  *
  *   loading   not to be seen yet
  *   driving
+ *   fight     out of the car, in a fight beside the road
  *   paused    pause menu open
  *   garage    garage open; closing it goes back to where it was opened from
  *   rooms     online rooms open; closing them goes back to where they were opened from
@@ -80,6 +88,7 @@ export class Game {
   private audio: GameAudio;
   private toasts: Toasts;
   private hud: Hud;
+  private fightHud: FightHud;
   private feedback: Feedback;
   private dashboard: Dashboard;
   private loop: GameLoop;
@@ -131,6 +140,9 @@ export class Game {
   private padSteer = 0;
   private padThrottle = 0;
   private padBrake = 0;
+  /** How long the car stands next to somebody to fight, and how often a key was named for that already. */
+  private rivalFor = 0;
+  private callsShown = 0;
   private readonly holds = new Map<string, number>();
   private readonly cycle = new WeatherCycle();
   private readonly live = new LiveTraffic(() => {
@@ -140,7 +152,9 @@ export class Game {
   private readonly drawOptions: DrawOptions;
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
-  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '' };
+  private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '', out: '', loan: '' };
+  /** The player gets into another car while the picture is dark: for how many seconds already, and whether they have. */
+  private swap: { t: number; done: boolean } | null = null;
   private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false, turned: 0, around: () => this.carsAround() };
 
   /** @throws when the browser cannot show 3D graphics */
@@ -206,14 +220,29 @@ export class Game {
       isMetric: () => economy.settings.metric,
       clutchName: () => (this.usesTouch ? 'the clutch' : `${keyName(economy.settings.bindings.clutch)} (clutch)`),
       onCrash: ({ unlockedCar }) => this.showCrash(unlockedCar),
-      onAssist: () => this.syncSettings()
+      onAssist: () => this.syncSettings(),
+      onFight: (foe) => {
+        if (foe) this.fightHud.open(foe);
+        this.setState('driving');
+      },
+      onPolice: () => this.fightHud.warn(),
+      onCar: (taken) => {
+        // After a fight the picture is dark already
+        if (taken) this.changeCar();
+        else if (!economy.lent) this.swap = { t: 0, done: false };
+      },
+      buzz: (milliseconds) => {
+        if (this.usesTouch && economy.settings.touch.vibration) navigator.vibrate?.(milliseconds);
+      }
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
     this.drive.player.stall();
+    this.drive.fights = view.people.exist;
     this.drive.trafficLevel = economy.settings.traffic;
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
     view.setDrive(this.drive);
+    view.onKnock = (speed) => this.audio.playCone(speed);
     this.dashboard = new Dashboard(this.drive, economy);
     this.minimap = new Minimap(view.world);
     this.minimap.visible = economy.settings.minimap;
@@ -229,6 +258,8 @@ export class Game {
   }
 
   private setState(next: State) {
+    // Whatever goes on does so with the fight, if there is one
+    if (next === 'driving' && this.drive.fight) next = 'fight';
     if (next === this.state) return;
     this.editTouch(false);
     const before = this.state;
@@ -236,6 +267,7 @@ export class Game {
     document.documentElement.dataset.state = next;
     byId('game').inert = false;
     this.releaseControls();
+    this.keyboard.fights = next === 'fight';
     this.keySettings.cancel();
     if (next !== 'driving') this.drawer.toggle(false);
     if (next === 'paused') this.fillPauseMenu();
@@ -264,7 +296,7 @@ export class Game {
   /** The simulation only runs while there is something to see, and sound only while it runs. */
   private updateRunning() {
     const settling = this.state === 'crashed' && this.crashedFor < CRASH_SCENE_SECONDS;
-    const live = this.state === 'driving' || settling;
+    const live = this.state === 'driving' || this.state === 'fight' || settling;
     if (live && !document.hidden) this.startAudio();
     else this.audio.stop();
     if ((live || this.state === 'garage' || this.state === 'photo') && !document.hidden) this.loop.start();
@@ -379,7 +411,16 @@ export class Game {
     this.crashedFor = 0;
     this.alpha = 1;
     this.toasts.clear();
+    const { tollAtStart } = this.drive;
+    if (tollAtStart?.paid) this.toasts.fine(`Toll for the O-7 −${formatMoney(tollAtStart.paid)}`);
+    else if (this.tollSoFar) this.toasts.message(this.tollSoFar, 2.6);
     this.dashboard.refresh();
+  }
+
+  /** For whoever starts on the toll road, which is no way around the toll. */
+  private get tollSoFar() {
+    const { tollAtStart } = this.drive;
+    return tollAtStart && tollAtStart.paid === null ? `Toll up to here ${formatMoney(tollAtStart.due)}, you pay when you leave` : '';
   }
 
   /** Puts the chosen road under the car. The drive has to start over afterwards. */
@@ -462,7 +503,8 @@ export class Game {
     this.setState('driving');
     this.syncSettings();
     this._redraw();
-    this.toasts.message(message || 'Back at the start', 1.8);
+    const { tollSoFar } = this;
+    this.toasts.message([message || 'Back at the start', tollSoFar].filter(Boolean).join('. '), tollSoFar ? 3.4 : 1.8);
   }
 
   // --- Running ------------------------------------------------------------------------------
@@ -493,7 +535,7 @@ export class Game {
       this.drawPhoto();
       return;
     }
-    if (this.state === 'driving') view.quality.reportFrame(elapsed);
+    if (this.state === 'driving' || this.state === 'fight') view.quality.reportFrame(elapsed);
     this.alpha = alpha;
     const began = performance.now();
     this.draw(dt);
@@ -505,7 +547,7 @@ export class Game {
     scene.raining = drive.weather.precip === 'rain';
     scene.inTunnel = drive.zone.inTunnel;
     scene.inCity = drive.zone.zone === 'city';
-    scene.inside = economy.settings.camera === CAMERA_INTERIOR;
+    scene.inside = economy.settings.camera === CAMERA_INTERIOR && !drive.fight;
     scene.turned = view.rig.turned;
     this.audio.update(dt, drive.player, scene);
     const { overhead } = view.world.planes;
@@ -531,8 +573,24 @@ export class Game {
     }
   }
 
+  /** Back in the own car: the picture goes dark for a moment. */
+  private getCarBack(dt: number) {
+    const { economy, swap, view } = this;
+    if (!swap) return;
+    swap.t += dt;
+    if (!swap.done && swap.t >= SWAP_SECONDS) {
+      swap.done = true;
+      this.changeCar();
+      this.audio.playCityChime(true);
+      this.toasts.message(`The police gave you the keys back. Your ${economy.getCarDef(economy.state.activeCarId).name} is yours again`, 4);
+    }
+    view.blink = swap.done ? 1 - smoothstep(SWAP_SECONDS, SWAP_SECONDS * 2.2, swap.t) : smoothstep(0, SWAP_SECONDS, swap.t);
+    if (swap.t > SWAP_SECONDS * 2.2) this.swap = null;
+  }
+
   private draw(dt: number) {
     const { dashboard, economy, view } = this;
+    this.getCarBack(dt);
     const inside = economy.settings.camera === CAMERA_INTERIOR;
     dashboard.update(dt);
     this.drawOptions.cameraMode = economy.settings.camera;
@@ -541,7 +599,11 @@ export class Game {
     view.draw(dt, this.alpha, dashboard, this.drawOptions);
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
-    this.hudOptions.tip = this.nextStep();
+    this.hudOptions.out = this.callOut(dt);
+    this.hudOptions.tip = this.hudOptions.out ? '' : this.nextStep();
+    const { impound } = economy.state;
+    this.hudOptions.loan = impound && economy.loaner ? `Your car back in ${formatDistance(impound.metres, economy.settings.metric)}` : '';
+    if (this.drive.fight) this.fightHud.update(dt, this.drive.fight);
     this.hud.update(dt, dashboard, this.hudOptions);
     this.minimap.update(dt, this.drive, view.quality.tier.shadowSize === 0);
     if (this.session) this.roomHud.update(dt, this.session, view.nameTags, this.drive.player.s);
@@ -658,8 +720,8 @@ export class Game {
   /** How the player looks to the others. */
   private driverInfo(car: string | null = null): DriverInfo {
     const { economy } = this;
-    const id = car ?? economy.lent ?? economy.state.activeCarId;
-    return { name: this.rooms.playerName, car: id, color: economy.getPaint(id), custom: economy.getCustomization(id) };
+    const { color, custom } = car ? economy.getCarSpecs(car) : economy.getActiveCarSpecs();
+    return { name: this.rooms.playerName, car: car ?? economy.getActiveCarSpecs().carId, color, custom };
   }
 
   private hear(message: ToGame) {
@@ -725,6 +787,7 @@ export class Game {
     drive.trafficLevel = room.traffic;
     this.followLive();
     drive.grip = room.grip / 100;
+    drive.fights = false;
     drive.player.damageScale = room.damage / 100;
     drive.assist.allowed = room.assist;
     if (!room.assist && drive.assist.mode !== 'off') drive.assist.turnOff();
@@ -748,7 +811,7 @@ export class Game {
   /** Lends the player a car when the room does not allow theirs. */
   private settleCar() {
     const { economy } = this;
-    const cars = this.session?.room.cars ?? [], { activeCarId, ownedCars } = economy.state;
+    const cars = this.session?.room.cars ?? [], { activeCarId: own, ownedCars, impound } = economy.state, activeCarId = impound ? LOANER_ID : own;
     if (!cars.length || cars.includes(activeCarId)) economy.lent = null;
     else if (!economy.lent || !cars.includes(economy.lent)) {
       // The one wished for, or else one of the player's own
@@ -770,6 +833,7 @@ export class Game {
     economy.gearboxRule = 'ANY';
     economy.lent = null;
     drive.grip = 1;
+    drive.fights = this.view.people.exist;
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
@@ -861,7 +925,7 @@ export class Game {
         this.carIsOld = true;
       },
       styled: () => {
-        view.setGarageCar(economy.getActiveCarSpecs());
+        view.setGarageCar(economy.getCarSpecs());
         this.carIsOld = true;
       },
       drive: () => {
@@ -880,15 +944,17 @@ export class Game {
     };
     this.keyboard = new Keyboard(economy.settings.bindings, handlers);
     this.gamepad = new Gamepad({
-      inMenu: () => this.state !== 'driving',
+      inMenu: () => this.state !== 'driving' && this.state !== 'fight',
+      inFight: () => this.state === 'fight',
       drive: (steer, throttle, brake) => this.readPad(steer, throttle, brake),
       look: (direction) => view.rig.point(direction),
       press: (id) => {
         this.usesPad = true;
         this.wakeAudio();
         // This button turns the key while the engine is off, and with the handbrake pulled in a car that stands
-        const { player, input } = this.drive, key = player.ignition !== 'ON' || (input.handbrake && player.speedKmh < 4);
-        this.press(id === 'camera' && key ? 'ignition' : id);
+        const { player, input, rival } = this.drive, key = player.ignition !== 'ON' || (input.handbrake && player.speedKmh < 4);
+        // And up on the D-pad gets out, where there is somebody to get out for
+        this.press(id === 'camera' && key ? 'ignition' : id === 'cruise' && rival ? 'getOut' : id);
       },
       release: (id) => this.release(id),
       menu: (id) => this.pressMenu(id)
@@ -907,6 +973,7 @@ export class Game {
       moved: (shape, layout) => economy.changeSetting('touch', Object.assign(economy.settings.touch, { [shape]: layout }))
     });
     this.touch.apply(economy.settings.touch);
+    this.fightHud = new FightHud(handlers);
     this.touchPanel = new TouchPanel({
       current: () => economy.settings.touch,
       change: (changes) => this.changeTouch(changes),
@@ -939,6 +1006,7 @@ export class Game {
     const onClick = (id: string, action: () => void) => byId(id).addEventListener('click', action);
     onClick('btn-pause', () => this.setState('paused'));
     onClick('hud-mode', () => this.press('driveMode'));
+    onClick('btn-out', () => this.press('getOut'));
     onClick('btn-touch-done', () => this.editTouch(false));
     onClick('btn-touch-places', () => this.changeTouch({ portrait: {}, landscape: {} }));
     onClick('btn-open-garage', () => this.openGarage());
@@ -984,12 +1052,12 @@ export class Game {
       this.releaseControls();
       // Only if the page was really left
       setTimeout(() => {
-        if (this.state === 'driving' && !document.hasFocus()) this.setState('paused');
+        if ((this.state === 'driving' || this.state === 'fight') && !document.hasFocus()) this.setState('paused');
       });
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.economy.saveIfChanged();
-      if (document.hidden && this.state === 'driving') this.setState('paused');
+      if (document.hidden && (this.state === 'driving' || this.state === 'fight')) this.setState('paused');
       this.updateRunning();
       if (!document.hidden && !this.loop.running) this._redraw();
     });
@@ -1052,12 +1120,14 @@ export class Game {
   private releaseControls() {
     this.keyboard.releaseAll();
     this.touch.releaseAll();
+    this.fightHud.releaseAll();
     this.look.releaseAll();
     this.gamepad.releaseAll();
     this.padSteer = 0;
     this.padThrottle = 0;
     this.padBrake = 0;
     this.drive.releaseControls();
+    this.fightInput();
     this.audio.setHorn(false);
   }
 
@@ -1081,6 +1151,7 @@ export class Game {
     if (throttle || brake) this.usesPad = true;
     this.updateSteer();
     this.updatePedals();
+    if (this.state === 'fight') this.fightInput();
   }
 
   /** Gamepad buttons while a menu is open. */
@@ -1104,6 +1175,9 @@ export class Game {
   private press(id: string): boolean {
     const { state } = this;
     if (state === 'loading') return false;
+    if (state === 'fight' && id !== 'pause') return this.pressFight(id);
+    // Nobody goes shopping in the middle of a fight
+    if (this.drive.fight && (id === 'photo' || id === 'garage' || id === 'rooms')) return false;
     if (id === 'photo') {
       if (state === 'photo') this.setState('paused');
       else if (state === 'driving' || state === 'paused') this.setState('photo');
@@ -1143,7 +1217,25 @@ export class Game {
     else if (this.state === 'photo') this.setState('paused');
     else if (this.state === 'paused') this.setState('driving');
     else if (this.drawer.isOpen) this.drawer.toggle(false);
-    else if (this.state === 'driving') this.setState('paused');
+    else if (this.state === 'driving' || this.state === 'fight') this.setState('paused');
+  }
+
+  private pressFight(id: string) {
+    const { fight } = this.drive;
+    this.holds.set(id, (this.holds.get(id) || 0) + 1);
+    if (id === 'fightPunch') fight?.punch();
+    else if (id === 'fightDodge') fight?.duck();
+    else this.fightInput();
+    return true;
+  }
+
+  /** What is held in a fight: to walk, and to block. */
+  private fightInput() {
+    const { fight } = this.drive;
+    if (!fight) return;
+    const held = (id: string) => ((this.holds.get(id) ?? 0) > 0 ? 1 : 0);
+    fight.input.walk = held('fightRight') - held('fightLeft') || this.padSteer;
+    fight.input.block = held('fightBlock') > 0;
   }
 
   /** Controls that change a setting. They also work in the pause menu, where the setting is shown. */
@@ -1231,6 +1323,9 @@ export class Game {
         this.toasts.message(`Wipers ${mode.toLowerCase()}`, 1.1);
         break;
       }
+      case 'getOut':
+        if (!drive.getOut() && this.view.people.exist) this.toasts.message(drive.fights ? 'Stop next to a standing car to call its driver out' : 'No fights in online rooms', 2.4);
+        break;
       case 'cruise':
         assist.toggleCruise();
         break;
@@ -1280,8 +1375,27 @@ export class Game {
       case 'headlights':
         this.drive.releaseHeadlights();
         break;
+      case 'fightLeft':
+      case 'fightRight':
+      case 'fightBlock':
+        this.fightInput();
+        break;
       default:
     }
+  }
+
+  /** Words for a fight that could be had here, or none. Drivers who wait are always named, and calling one out only until the key is known. */
+  private callOut(dt: number) {
+    const { rival } = this.drive, before = this.rivalFor;
+    if (!rival) {
+      this.rivalFor = 0;
+      return '';
+    }
+    this.rivalFor += dt;
+    if (rival.feud === 'out') return 'Get out and fight';
+    if (this.drive.player.ignition !== 'ON' || this.rivalFor < RIVAL_SECONDS) return '';
+    if (before < RIVAL_SECONDS) this.callsShown++;
+    return this.usesTouch || this.callsShown <= CALLS_NAMED ? 'Call the driver out' : '';
   }
 
   /** Words for what has to be done now: starting the engine, and shifting for those who have not done that much. */
@@ -1291,6 +1405,13 @@ export class Game {
     const name = (id: string, touch: string, pad: string) => (this.usesTouch ? touch : this.usesPad ? pad : keyName(bindings[id]));
     const named = (word: string, id: string, pad: string) => (this.usesTouch ? word : `${name(id, '', pad)} (${word.toLowerCase()})`);
     if (player.crashed) return '';
+    const { stops, helping } = this.drive, ordered: Partial<Record<CheckPhase, string>> = {
+      waved: 'Police check: pull over on the right, before the officer', walks: 'Stay in the car, the officer is coming', checks: 'The officer looks at your papers',
+      flees: 'The police are behind you: pull over, or lose them'
+    };
+    const order = ordered[stops.phase];
+    if (order) return order;
+    if (helping > 0) return 'Stay a moment: you are giving them a jump start';
     if (player.ignition === 'OFF') {
       return `Press ${name('ignition', 'Start', 'Y')} to start the engine`;
     }
@@ -1468,6 +1589,7 @@ export class Game {
 
   private fillPauseMenu() {
     const { economy } = this;
+    for (const id of ['btn-pause-photo', 'btn-pause-garage', 'btn-pause-rooms']) byId<HTMLButtonElement>(id).disabled = this.drive.fight !== null;
     const { player } = this.drive;
     const distance = `${(player.distanceMeters / 1000).toFixed(2)} km`;
     byId('pause-stats-line').textContent = `${formatMoney(economy.sessionEarned)} earned on this drive${economy.sessionFines ? `, ${formatMoney(economy.sessionFines)} in fines` : ''}`;

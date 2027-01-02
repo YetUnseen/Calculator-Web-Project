@@ -316,6 +316,13 @@ export class HighwayPlayer {
     }
   }
 
+  /** Stands still from now on, until there are steps again. */
+  rest() {
+    this.speed = this.accel = 0;
+    this.braking = false;
+    this._rememberView();
+  }
+
   _rememberView() {
     for (let i = 0; i < VIEW_FIELDS.length; i++) this._previous[VIEW_FIELDS[i]] = this[VIEW_FIELDS[i]];
   }
@@ -1180,6 +1187,11 @@ export class HighwayPlayer {
           this._lastRadarHit = rInfo.radarS;
           (events[events.length - 1] as CollisionEvent).patrol = true;
         }
+      }
+      const { stop } = this.features;
+      if (!this.crashed && stop && !stop.carGone && this._lastRadarHit !== stop.carS && this._resolveStaticObstacle(stop.carS, PATROL_D, 5.04, 1.9, 'Collided with a police car at a check', events)) {
+        this._lastRadarHit = stop.carS;
+        (events[events.length - 1] as CollisionEvent).patrol = true;
       }
     }
     if (!this.crashed) {

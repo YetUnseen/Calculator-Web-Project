@@ -4,11 +4,11 @@ import {
 } from '../data/cars';
 import { cleanPlate, PLATE_LENGTH, STYLE_FIELDS, STYLE_GROUPS, styleRow, type StyleField } from '../data/styling';
 import { plateNumber } from '../vehicles/bodyPaint';
-import type { HighwayEconomy } from '../sim/economy';
+import { LOANER_ID, type HighwayEconomy } from '../sim/economy';
 import type { CarSpecs } from '../sim/types';
 import { all, byId, create, setUpTabs } from './dom';
 import { GOALS } from '../data/goals';
-import { formatMoney, formatSpeed, goalAmount, goalTask } from './format';
+import { formatDistance, formatMoney, formatSpeed, goalAmount, goalTask } from './format';
 
 const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 export const repairCost = (damage: number) => Math.max(20, Math.round(Math.round(damage) * 4));
@@ -90,7 +90,7 @@ export class Garage {
   /** Called when the garage opens. */
   open() {
     this.shown = this.economy.state.activeCarId;
-    this.actions.show(this.economy.getActiveCarSpecs());
+    this.actions.show(this.economy.loaner ? this.economy.getCarSpecs() : this.economy.getActiveCarSpecs());
     this.render();
     this.body.querySelector('.car-row.shown')?.scrollIntoView({ block: 'nearest' });
   }
@@ -150,7 +150,8 @@ export class Garage {
     const { economy, shown } = this;
     const owned = economy.isOwned(car.id);
     const active = car.id === economy.state.activeCarId;
-    const state = active ? 'Driving' : owned ? 'Owned' : formatMoney(car.price);
+    const held = economy.state.impound?.car === car.id;
+    const state = held ? 'With the police' : active ? (economy.loaner ? 'Next' : 'Driving') : owned ? 'Owned' : formatMoney(car.price);
     const classes = ['car-row', car.id === shown && 'shown', owned && 'owned', !owned && economy.getBank() < car.price && 'dear'];
     const swatch = create('i', { className: 'car-paint' });
     swatch.style.background = css(owned ? economy.getPaint(car.id) : car.defaultColor);
@@ -163,7 +164,7 @@ export class Garage {
       create('span', { className: 'car-price', text: state })
     ]);
     row.addEventListener('click', () => {
-      if (owned && !active && economy.buyCar(car.id).ok) this.actions.carChanged(`Driving the ${car.name}`);
+      if (owned && !active && economy.buyCar(car.id).ok) this.actions.carChanged(economy.loaner ? `The ${car.name} is next, once the police give you your keys back` : `Driving the ${car.name}`);
       this.look(car.id);
       this.render();
     });
@@ -176,7 +177,7 @@ export class Garage {
     const car = economy.getCarDef(shown);
     const specs = economy.getCarSpecs(shown);
     const owned = economy.isOwned(shown);
-    const mine = owned ? null : economy.getActiveCarSpecs();
+    const mine = owned ? null : economy.getCarSpecs();
     const { metric } = economy.settings;
     byId('garage-class').textContent = car.category;
     byId('garage-car-name').textContent = car.name;
@@ -201,7 +202,11 @@ export class Garage {
     const take = byId<HTMLButtonElement>('btn-garage-take');
     const short = car.price - economy.getBank();
     take.disabled = !owned && short > 0;
-    take.textContent = owned ? 'Drive' : short > 0 ? `${formatMoney(short)} short` : `Buy for ${formatMoney(car.price)}`;
+    take.textContent = owned ? (economy.loaner ? 'Drive the old one' : 'Drive') : short > 0 ? `${formatMoney(short)} short` : `Buy for ${formatMoney(car.price)}`;
+
+    const { impound } = economy.state, note = byId('garage-held');
+    note.classList.toggle('hidden', !impound);
+    if (impound) note.textContent = `The police have your keys. ${formatDistance(impound.metres, metric)} to go in the old ${economy.getCarDef(LOANER_ID).name}`;
 
     const damage = Math.round(this.actions.getDamage());
     const repair = byId<HTMLButtonElement>('btn-garage-repair');

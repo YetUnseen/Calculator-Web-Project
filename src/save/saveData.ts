@@ -84,6 +84,10 @@ export interface SaveState {
   stats: { citiesVisited: number };
   goals: Record<GoalId, GoalState>;
   daily: DailyState;
+  /** The car that the police keep, and how many metres to drive until the player has the keys back. */
+  impound: { car: string; metres: number } | null;
+  /** What the way on the toll road costs so far, for a player who has not come to the gate where one pays. */
+  toll: number;
   settings: Settings;
 }
 
@@ -138,8 +142,19 @@ export function createDefaultState(): SaveState {
     stats: { citiesVisited: 0 },
     goals: sanitizeGoals(null, 0),
     daily: sanitizeDaily(null),
+    impound: null,
+    toll: 0,
     settings: makeDefaultSettings()
   };
+}
+
+/** Longer than this the police keep no car, however often somebody fights. */
+export const IMPOUND_MOST = 15000;
+
+function sanitizeImpound(raw: unknown, ownedCars: readonly string[]): SaveState['impound'] {
+  if (!isObject(raw) || !ownedCars.includes(raw.car as string)) return null;
+  const metres = clamp(finite(raw.metres, 0), 0, IMPOUND_MOST);
+  return metres > 0 ? { car: raw.car as string, metres } : null;
 }
 
 function sanitizeDaily(raw: unknown): DailyState {
@@ -198,7 +213,7 @@ function sanitizeSettings(raw: unknown): Settings {
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
     // These came later: a player who already uses their keys for something else keeps that
-    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2'], ['photo', 'F9'], ['ignition', 'F4']]) {
+    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2'], ['photo', 'F9'], ['ignition', 'F4'], ['getOut', 'F8']]) {
       const taken = Object.keys(bindings).some((action) => action !== late && bindings[action] === bindings[late]);
       if (taken && raw.bindings[late] === undefined) bindings[late] = spare;
     }
@@ -306,6 +321,8 @@ export function migrateSave(stored: unknown): SaveState {
     },
     goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
     daily: sanitizeDaily(parsed.daily),
+    impound: sanitizeImpound(parsed.impound, ownedCars),
+    toll: clamp(finite(parsed.toll, 0), 0, 5000),
     settings: sanitizeSettings(parsed.settings)
   };
 }

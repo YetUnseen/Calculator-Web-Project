@@ -37,6 +37,9 @@ export function tollBetween(from: number, to: number) {
   return Math.round((WHOLE_WAY * Math.abs(to - from)) / (LAST.s - FIRST.s) / 5) * 5;
 }
 
+/** What the way to a place on the toll road costs, from the gate where one comes onto it when driving that way. */
+export const tollUpTo = (s: number, way: number) => tollBetween(way > 0 ? FIRST.s : LAST.s, s);
+
 /** Whether a place on the surveyed motorway is between the gates. */
 export const isTolled = (s: number) => s > FIRST.s && s < LAST.s;
 

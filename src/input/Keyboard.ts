@@ -1,6 +1,7 @@
-import { ACTIONS, type Bindings } from './actions';
+import { ACTIONS, FIGHT_ACTIONS, type Bindings } from './actions';
 
-const ACTION_BY_ID = new Map(ACTIONS.map((action) => [action.id, action]));
+const ACTION_BY_ID = new Map([...FIGHT_ACTIONS, ...ACTIONS].map((action) => [action.id, action]));
+const FIGHT_KEYS = new Map(FIGHT_ACTIONS.flatMap(({ id, key, alternates }) => [key, ...alternates].map((code) => [code, id] as const)));
 
 function isTyping(target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type !== 'range');
@@ -17,6 +18,8 @@ export class Keyboard {
   _actionByCode: Map<string, string>;
   _down: Map<string, string>;
   capture: ((code: string) => void) | null;
+  /** The keys are for a fight now. Let go of everything before a change. */
+  fights = false;
   release: PressHandlers['release'];
   press: PressHandlers['press'];
 
@@ -78,7 +81,7 @@ export class Keyboard {
     // A key held since before a menu opened must not press the menu's buttons
     if (event.repeat && (event.code === 'Space' || event.code === 'Enter')) event.preventDefault();
 
-    const id = this._actionByCode.get(event.code);
+    const id = (this.fights ? FIGHT_KEYS : this._actionByCode).get(event.code);
     if (!id) return;
     const action = ACTION_BY_ID.get(id);
     if (!action) return;

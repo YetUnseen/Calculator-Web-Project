@@ -129,7 +129,6 @@ test('whoever turns round on the toll road pays for both ways', () => {
 test('too fast breaks the barrier, and nobody pays more than they have', () => {
   const gate = nma.tolls[1], run = start(nma, gate.s - 500, 300, 4), { drive, tolls, economy } = run;
   let { player } = drive;
-  drive._tollFrom = TOLL_GATES[0].s;
   drive.input.throttle = 0.6;
   // The goal for it would pay
   economy.state.goals.barrier.paid = 3;
@@ -144,6 +143,60 @@ test('too fast breaks the barrier, and nobody pays more than they have', () => {
   assert.equal(tolls[0].broken, BARRIER_COST);
   // How high it flew counts for a goal
   assert.ok(economy.state.goals.barrier.have >= 7, `${economy.state.goals.barrier.have} m`);
-  assert.equal(tolls[0].due, 600);
+  assert.ok(Math.abs(tolls[0].due - 600) <= 5, 'starting right before the gate is no way around the toll');
   assert.ok(tolls[0].paid < 200 && economy.state.bank >= 0 && economy.state.bank < 60, `${tolls[0].paid} paid, ${economy.state.bank} left`);
+});
+
+test('starting on the toll road is no way around the toll', () => {
+  const gebze = nma.startFrom(nma.places.findIndex(({ name }) => name === 'Gebze')), upTo = tollBetween(TOLL_GATES[0].s, gebze);
+  assert.ok(upTo >= 50 && upTo <= 65, `${upTo}`);
+  const { drive, economy, route } = start(nma, gebze, 5000, 4), { player } = drive, { state } = economy;
+  assert.deepEqual(drive.tollAtStart, { due: upTo, paid: null });
+  const go = (metres: number) => {
+    player.s += metres;
+    drive.step(STEP);
+  };
+  // Starting over and over again costs nothing more than the way that was driven
+  for (let k = 0; k < 3; k++) drive.restart();
+  assert.equal(state.toll, upTo);
+  go(10000);
+  assert.ok(Math.abs(state.toll - upTo - 50) <= 5, `${state.toll}`);
+  drive.restart();
+  const owed = state.toll;
+  assert.equal(drive.tollAtStart!.due, owed);
+  assert.equal(Math.round(state.bank), 5000);
+
+  // What has to be driven again after a crash is not paid twice
+  go(4000);
+  player.crashed = true;
+  drive.restart();
+  assert.equal(state.toll, owed);
+
+  // Elsewhere the bill is paid, once
+  route.useMap(d100, 20000);
+  drive.restart();
+  assert.deepEqual(drive.tollAtStart, { due: owed, paid: owed });
+  assert.deepEqual([state.toll, Math.round(state.bank)], [0, 5000 - owed]);
+  drive.restart();
+  assert.equal(drive.tollAtStart, null);
+  assert.equal(Math.round(state.bank), 5000 - owed);
+
+  // The bill outlives the page, and before the first gate there is none
+  state.toll = 45;
+  route.useMap(nma, nma.startFrom(0));
+  drive.restart();
+  assert.deepEqual(drive.tollAtStart, { due: 45, paid: 45 });
+  drive.restart();
+  assert.equal(drive.tollAtStart, null);
+});
+
+test('in an online room, which decides where everybody starts, only the way one drives costs something', () => {
+  const run = start(nma, 30000, 5000, 4), { drive, economy } = run;
+  economy.state.toll = 0;
+  drive.roomRadars = 7;
+  drive.restart();
+  assert.equal(drive.tollAtStart, null);
+  drive.player.s += 10000;
+  drive.step(STEP);
+  assert.ok(Math.abs(economy.state.toll - 50) <= 5, `${economy.state.toll}`);
 });

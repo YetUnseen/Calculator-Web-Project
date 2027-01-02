@@ -67,6 +67,28 @@ on the map tells of one ahead; only the signs beside the road do.
 
 Whoever hits a police car, or anything else in sight of one, is written up for reckless driving and pays for it.
 
+Where there has been no speed camera for a while, the police stand on the shoulder and check papers (`src/sim/policeStop.ts`). An
+officer waves the player out, and some of the others too. Pull over before the officer, stay in the car, and it takes a few seconds:
+speed, damage, black windows or a missing number plate cost something, and whoever has done nothing wrong gets a little for the time
+it took. Whoever drives on is chased. Pulling over ends that with a bigger ticket; getting out of sight, with one in the post that is
+bigger still, unless there is no plate to read.
+
+The other drivers are people (`src/sim/traffic.ts`): they drift in their lane, look at their phone and wake up again, forget their
+indicator, think twice about a lane change, brake before a camera and behave near the police. They flash and blow the horn at whoever
+blocks the fast lane, squeezes in or brakes for nothing, and say thank you with the hazard lights to whoever lets them in, which pays
+a little. Somebody who is angry enough follows the player. Pull over, and they stop as well, drive back along the shoulder if they
+have come too far, and walk up to the window. Beside some of the broken-down cars somebody is waiting for help: stop there for a
+moment to give them a jump start.
+
+Flashing the headlights at somebody in front makes them angrier with every flash. Most move over; a few pull onto the shoulder and get
+out. Stop behind them and get out too (`J`, up on the D-pad, or the button on the screen), and it comes to a fight: punch, block and
+dodge, seen from the side, with nothing on the screen but two health bars. A driver whose car stands next to or in front of yours can be
+called out the same way, but not everyone comes. Winning brings a little money and some streak, less right after another fight;
+losing costs a little, and you wake up beside the car. Nobody bleeds, the loser sits down. Sometimes a passer-by calls
+the police. Once they are close there are five seconds left to finish it. After that it costs a fine and the car: the police keep it
+until five kilometres are driven in a plain old one.
+In online rooms there are no fights. `src/sim/traffic.ts` decides who gets angry, `src/sim/fight.ts` holds the rules of a fight.
+
 ## Online rooms
 
 `I`, or Online in the bar at the top, shows the rooms that are open. Everybody sees every room. Whoever creates one
@@ -189,7 +211,8 @@ round on the toll road pays for both ways at the gate.
 
 Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
 the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı
-in July 2026 according to news sites; the official table was not checked. Above 70 km/h the barrier is not open in time, it breaks and
+in July 2026 according to news sites; the official table was not checked. Whoever starts between the two owes the way there as well, and
+whoever leaves the toll road by starting somewhere else pays for it then; the bill is kept in the save. Above 70 km/h the barrier is not open in time, it breaks and
 costs 250. The real plazas are on the junctions beside the road; these were moved onto it. Traffic slows down for them and keeps its lane.
 
 Beside both real roads stand posts with the kilometre of the map and a sign wherever the speed limit changes. The motorway also has
@@ -217,8 +240,9 @@ the game starts; there are no image files. The fonts are Barlow and Overpass, bo
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
 is chosen from the graphics card; it can be set by hand in Menu, Settings. At every level the game draws fewer pixels while it
-runs below about 53 frames a second, sharpens that picture, and tries more pixels again once there is time to spare
-(`render/quality.ts`). Only on Auto does it also change the level. On dense screens the soft shadows in corners and the light in
+runs below about 53 frames a second or single frames keep coming late, sharpens that picture, and tries more pixels again once
+there is time to spare; a try that makes frames late ends after the third one (`render/quality.ts`). Only on Auto does it also
+change the level. Shaders, textures and signs go to the graphics card while the game loads, not when they first come into sight. On dense screens the soft shadows in corners and the light in
 the air are worked out for fewer pixels. Frame rate in the settings shows frames a second, the slowest frame, the processor's share
 and the size of the picture.
 Very low is only ever set by hand and meant for computers without a real graphics card. It keeps the full resolution and

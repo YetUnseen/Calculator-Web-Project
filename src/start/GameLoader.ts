@@ -9,8 +9,8 @@ export interface LoadableGame {
 export type CreateGame = () => LoadableGame;
 
 const SCRIPT_URL = new URL('game.js', (document.currentScript as HTMLScriptElement).src).href;
-/** The maps of the real roads, and the cars modelled in Blender. The game can do without them. */
-const EXTRA_URLS = ['d100.js', 'nma.js', 'cars.js'].map((name) => new URL(name, SCRIPT_URL).href);
+/** The maps of the real roads, the cars modelled in Blender, and people on foot. The game can do without them. */
+const EXTRA_URLS = ['d100.js', 'nma.js', 'cars.js', 'person.js'].map((name) => new URL(name, SCRIPT_URL).href);
 const SCRIPT_SHARE = 0.15;
 /** Milliseconds of work between two moments for the page to move the bar. */
 const BUSY = 60;

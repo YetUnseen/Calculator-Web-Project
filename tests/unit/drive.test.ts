@@ -96,7 +96,7 @@ test('nothing pays with a wheel on the shoulder, on either side, and no pass doe
       player.speed = 30;
       player.yawRel = 0;
       drive.step(STEP);
-      if (i % 60 === 30) drive._handlePlayerEvent({ type: 'clean_pass', relSpeedKmh: 50, isClose: true, slipstream: true } as PlayerEvent, 1);
+      if (i % 60 === 30) drive._handlePlayerEvent({ type: 'clean_pass', relSpeedKmh: 50, isClose: true, slipstream: true, npc: { driver: 'somebody' } } as unknown as PlayerEvent, 1);
       if (i % 60 === 45) drive._handlePlayerEvent({ type: 'thread_needle' }, 1);
     }
     return { earned: economy.sessionEarned, passes: economy.cleanPasses, km: economy.state.totalDistanceKm };
