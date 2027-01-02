@@ -1,8 +1,10 @@
 import pyarrow.parquet as pq,shapely,shapely.ops,numpy as np,math,json,zlib,struct,collections,pickle,time
 t0=time.time()
-G='work/'; OUT='./data/'
+import sys; sys.path.insert(0,'tools/d100')
+from road import ROAD,OUT,STREETS,unpacked
+NMA=ROAD=='nma'; G='work/'
 K=math.pi/180*6371008.8; cx=math.cos(41*math.pi/180); f=lambda a:np.column_stack([(a[:,0]-28.9)*K*cx,(a[:,1]-41)*K])
-b=zlib.decompress(open(OUT+'d100.bin','rb').read()); n=struct.unpack('<I',b[:4])[0]; M=json.loads(b[4:4+n]); at=4+n
+b=zlib.decompress(open(OUT,'rb').read()); n=struct.unpack('<I',b[:4])[0]; M=json.loads(b[4:4+n]); at=4+n
 def take(c):
     global at
     r=np.frombuffer(b[at:at+2*c],np.uint8).astype(int); at+=2*c; v=r[:c]|(r[c:]<<8); return np.where(v>32767,v-65536,v)
@@ -20,8 +22,13 @@ own=S.buffer(16,cap_style='flat',single_sided=False)
 left=shapely.offset_curve(S,32) ; right=shapely.offset_curve(S,-15.5)
 cor=shapely.union_all([shapely.Polygon(np.vstack([kn[i:j]+np.outer(np.ones(j-i),[0,0])+nl[i:j]*-32,(kn[i:j]+nl[i:j]*15.5)[::-1]])).buffer(0) for nl in [np.column_stack([np.gradient(kn[:,1]),-np.gradient(kn[:,0])])/np.hypot(np.gradient(kn[:,0]),np.gradient(kn[:,1]))[:,None]] for i in range(0,N-1,8) for j in [min(N,i+9)]])
 shapely.prepare(cor)
+if NMA:
+    # Nothing keeps clear of the road where it runs through a mountain
+    for a,b_ in M['tunnels']: cor=shapely.difference(cor,shapely.ops.substring(L,a+6-S0,b_-6-S0).buffer(60,cap_style='flat'))
+    shapely.prepare(cor)
+    first=shapely.LineString(unpacked('d100')[1][:1100]); small_zone,big_zone=first.buffer(425),first.buffer(1295)
 nl=np.column_stack([np.gradient(kn[:,1]),-np.gradient(kn[:,0])]); nl/=np.hypot(nl[:,0],nl[:,1])[:,None]; tg=np.column_stack([-nl[:,1],nl[:,0]])
-inb=lambda s:any(a+4<s<b-4 for a,b,*_ in M['bridges'])
+inb=lambda s:any(a+4<s<b-4 for a,b,*_ in M['bridges']+(M['tunnels'] if NMA else []))
 # streets that run beside our road, which is wider than the real one, are moved out next to it; where they join it, they end in a mouth
 RIGHT,LEFT,ON=12.4,28.2,(7.5,-23)
 mouths=[]; stat=collections.Counter()
@@ -74,7 +81,7 @@ for i in far:
     big=c in('motorway','trunk','primary','secondary','tertiary')
     if not big and (i not in near or (c in('service','pedestrian') and True)): continue
     link=sub[i]=='link'; w=W[c]*(.62 if link else 1)
-    for x,br in pieces(i):
+    for x,br in (pieces(i) if not NMA else ((y,br) for x,br in pieces(i) for y in shapely.get_parts(shapely.difference(x,big_zone if big else small_zone)) if y.geom_type=='LineString')):
         if x.length<8: continue
         x=x.simplify(.8 if big else 1.3)
         if c in('motorway','trunk') and not link:
@@ -149,12 +156,12 @@ for c in range(M['k0'],M['k0']+M['chunks']):
         wd.append(w);kd.append(k);ln.append(len(p));px.append(q[0,0]);py.append(q[0,1]);dx+=list(d[:,0]);dy+=list(d[:,1])
 s16=lambda a:(lambda r:r[::2]+r[1::2])(np.array(a,'<i2').tobytes()); u8=lambda a:np.array(a).astype(np.int64).astype(np.uint8).tobytes()
 blob=struct.pack('<IIII',len(cnt),len(wd),len(dx),len(mouths))+s16(cnt)+u8(wd)+u8(kd)+u8(ln)+s16(px)+s16(py)+u8(dx)+u8(dy)+np.array([round(m[0]) for m in mouths],'<i4').tobytes()+u8([(1 if m[1]>0 else 0)|(2 if m[2]>0 else 0) for m in mouths])+u8([round(m[3]*4) for m in mouths])
-z=zlib.compress(blob,9); open(OUT+'streets.bin','wb').write(z); print('streets',len(wd),'points',len(dx)+len(wd),'bytes',len(z),'max/chunk',max(cnt),time.time()-t0)
+z=zlib.compress(blob,9); open(STREETS,'wb').write(z); print('streets',len(wd),'points',len(dx)+len(wd),'bytes',len(z),'max/chunk',max(cnt),time.time()-t0)
 
 # Houses are boxes around their real outlines, so some reach into a street: cut them back, or leave them out
 import os,shutil
-if not os.path.exists(G+'d100_full.bin'): shutil.copy(OUT+'d100.bin',G+'d100_full.bin') # as pack.py wrote it
-raw=bytearray(zlib.decompress(open(G+'d100_full.bin','rb').read())); NB=M['buildings']; tail=len(raw)-NB*9
+if not os.path.exists(G+ROAD+'_full.bin'): shutil.copy(OUT,G+ROAD+'_full.bin') # as pack.py wrote it
+raw=bytearray(zlib.decompress(open(G+ROAD+'_full.bin','rb').read())); NB=M['buildings']; tail=len(raw)-NB*9
 B=np.frombuffer(bytes(raw[tail:]),np.uint8).astype(int); s_=lambda v:np.where(v>32767,v-65536,v)
 bx,bz=s_(B[:NB]|(B[NB:2*NB]<<8))/4,s_(B[2*NB:3*NB]|(B[3*NB:4*NB]<<8))/4; bt,bw,bd,bh,bk=(B[(4+i)*NB:(5+i)*NB].copy() for i in range(5))
 cn=raw[tail-0:tail]; cb=np.frombuffer(bytes(raw[tail-2*M['chunks']:tail]),np.uint8).astype(int); nb=cb[:M['chunks']]|(cb[M['chunks']:]<<8); assert nb.sum()==NB,(nb.sum(),NB)
@@ -180,5 +187,5 @@ for k,rs in hit.items():
     if best is None: bw[k]=0; dropn+=1; continue
     _,c,w1,d1=best; X[k]=P[k]+U[k]*(c[0]-c[1])/2+V[k]*(c[2]-c[3])/2; bw[k],bd[k]=byte(w1-.1),byte(d1-.1); cutn+=1
 q=(X-mid)*[4,-4]; j16=lambda a:s16(np.round(a).astype(int))
-raw[tail:]=j16(q[:,0])+j16(q[:,1])+u8(bt)+u8(bw)+u8(bd)+u8(bh)+u8(bk); z=zlib.compress(bytes(raw),9); open(OUT+'d100.bin','wb').write(z)
+raw[tail:]=j16(q[:,0])+j16(q[:,1])+u8(bt)+u8(bw)+u8(bd)+u8(bh)+u8(bk); z=zlib.compress(bytes(raw),9); open(OUT,'wb').write(z)
 print('houses',NB,'touching',len(hit),'cut back',cutn,'left out',dropn,'bytes',len(z),time.time()-t0)

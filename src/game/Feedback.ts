@@ -5,9 +5,10 @@ import type { DriveEvents, DriveListener } from '../sim/Drive';
 import type { AssistReason } from '../sim/SpeedAssist';
 import type { Hud } from '../ui/Hud';
 import type { Toasts } from '../ui/Toasts';
-import { formatMoney, formatSpeed, speedUnit, toDisplaySpeed } from '../ui/format';
+import { formatHeight, formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
+const GATE_SHAKE = 0.42;
 
 interface FeedbackParts {
   audio: GameAudio;
@@ -19,7 +20,6 @@ interface FeedbackParts {
   clutchName(): string;
   onCrash(crash: DriveEvents['crash']): void;
   /** Cruise control or the speed limiter changed. */
-  onRoadEnd(): void;
   onAssist(): void;
 }
 
@@ -29,6 +29,16 @@ export class Feedback implements DriveListener {
   gamepad: Gamepad | null = null;
 
   constructor(private readonly parts: FeedbackParts) {}
+
+  key({ turn }: DriveEvents['key']) {
+    const { audio, toasts } = this.parts;
+    if (turn === 'stops') toasts.message('Engine off', 1.2);
+    else if (turn === 'moving') toasts.message('Stop first to switch the engine off', 1.6);
+    else if (turn === 'brake' || turn === 'clutch') {
+      audio.playSwitch(false);
+      toasts.message(turn === 'brake' ? 'Hold the brake while you start the engine' : 'Press the clutch while you start the engine, or shift to neutral', 2);
+    }
+  }
 
   shift({ mode, dir }: DriveEvents['shift']) {
     this.parts.audio.playShift(mode, dir);
@@ -41,7 +51,7 @@ export class Feedback implements DriveListener {
 
   shiftGrind({ reason }: DriveEvents['shiftGrind']) {
     this.parts.audio.playGearGrind();
-    this.parts.toasts.message(reason === 'overrev' ? 'Too fast for that gear' : `Hold ${this.parts.clutchName()} to shift`, 1.2);
+    this.parts.toasts.message(reason === 'overrev' ? 'Too fast for that gear' : reason === 'moving' ? 'Stop the car first' : `Hold ${this.parts.clutchName()} to shift`, 1.2);
   }
 
   turboRelease({ boost }: DriveEvents['turboRelease']) {
@@ -85,31 +95,66 @@ export class Feedback implements DriveListener {
   cityEnter({ city, bonus }: DriveEvents['cityEnter']) {
     this.parts.audio.playCityChime(false);
     this.parts.toasts.message(`Welcome to ${city.name}, ${city.cashMult.toFixed(2)}x pay`, 3.2);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} arrival`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} arrival`);
   }
 
   cityComplete({ city, bonus }: DriveEvents['cityComplete']) {
     this.parts.audio.playCityChime(true);
     this.parts.toasts.message(`Leaving ${city.name}`, 3);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} crossed the city`);
   }
 
   placeReached({ name, bonus }: DriveEvents['placeReached']) {
     this.parts.audio.playCityChime(false);
     this.parts.toasts.message(name, 2.6);
-    this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
+    if (bonus) this.parts.toasts.bonus(`+${formatMoney(bonus)} reached ${name}`);
   }
 
-  roadEnd() {
-    this.parts.onRoadEnd();
+  link({ city }: DriveEvents['link']) {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message(city.subtitle, 3);
   }
 
-  radarFine({ slot, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {
+  turning({ towards, joins }: DriveEvents['turning']) {
+    this.parts.audio.playCityChime(false);
+    this.parts.toasts.message(joins ? `On to the D-100, towards ${towards}` : `Turning back towards ${towards}`, 3);
+  }
+
+  radarFine({ s, ticket, speedKmh, limitKmh }: DriveEvents['radarFine']) {
     this.parts.audio.playRadarFlash();
-    this.parts.view.triggerRadarFlash(slot);
+    this.parts.view.triggerRadarFlash(s);
     this.parts.hud.flashScreen();
     this.parts.view.rig.addShake(0.14);
     this.parts.toasts.fine(`Speeding fine −${formatMoney(ticket)}, ${this.speeds(speedKmh, limitKmh)}`);
+  }
+
+  goal({ goal, target, reward }: DriveEvents['goal']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message(`Goal done: ${goalTask(goal, target, this.parts.isMetric())}`, 4);
+    this.parts.toasts.bonus(`+${formatMoney(reward)} ${goal.name}`);
+  }
+
+  daily({ row, reward }: DriveEvents['daily']) {
+    this.parts.audio.playCityChime(true);
+    this.parts.toasts.message(row > 1 ? `Day ${row} in a row` : 'First drive today', 3);
+    this.parts.toasts.bonus(`+${formatMoney(reward)} for today`);
+  }
+
+  toll({ name, entry, due, paid, broken, d, speed }: DriveEvents['toll']) {
+    const { audio, toasts, view } = this.parts;
+    if (broken) {
+      const flight = view.breakBarrier(d, speed);
+      audio.playBarrierBreak(flight?.airtime ?? 0);
+      view.rig.addShake(GATE_SHAKE);
+      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}${flight ? `. It flew ${formatHeight(flight.height, this.parts.isMetric())} high` : ''}`);
+    } else audio.playCityChime(false);
+    if (entry) toasts.message(`${name} toll gate, you pay when you leave`, 2.6);
+    else toasts.message(paid < due ? `Toll ${formatMoney(due)}, you only had ${formatMoney(paid)}` : `${name} toll gate, ${formatMoney(paid)} paid`, 2.6);
+  }
+
+  recklessFine({ ticket, hitPolice }: DriveEvents['recklessFine']) {
+    this.parts.audio.playSiren();
+    this.parts.toasts.fine(`Reckless driving −${formatMoney(ticket)}${hitPolice ? ', police car hit' : ''}`);
   }
 
   radarPass({ speedKmh, limitKmh }: DriveEvents['radarPass']) {
@@ -120,10 +165,6 @@ export class Feedback implements DriveListener {
   private speeds(speedKmh: number, limitKmh: number) {
     const metric = this.parts.isMetric();
     return `${toDisplaySpeed(speedKmh, metric)} in a ${toDisplaySpeed(limitKmh, metric)} ${speedUnit(metric)} zone`;
-  }
-
-  radarBeep({ urgency }: DriveEvents['radarBeep']) {
-    this.parts.audio.playRadarBeep(urgency);
   }
 
   blindSpotWarning() {

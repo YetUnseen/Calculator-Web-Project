@@ -1,4 +1,4 @@
-"""The driver's right hand round the rim of a wheel, and the sleeve of his arm. Millimetres here, metres when saved.
+"""The driver's right hand round the rim of a wheel, in a leather glove or bare, and the sleeve of the arm. Millimetres here, metres when saved.
 
 The hand's space begins in the middle of the rim: x leads out of the wheel, to the back of the hand, y along the rim to the thumb's side,
 z to the driver. The sleeve's begins at the wrist, and its z leads to the elbow. src/cockpit/Arms.ts puts both in place."""
@@ -43,7 +43,10 @@ def nail(s, d, at, along, out, wide, long):
     return d + .55 * np.exp(-((e - 1) / .09) ** 2) - .25 * np.exp(-((e - 1.22) / .13) ** 2) * (u < long * .6), e
 
 
-def hand(cell=1.0):
+LEATHER = 1.3               # how thick the glove is
+
+
+def hand(cell=1.0, glove=True):
     s = Space((-46, -62, -56), (66, 112, 152), cell); L = s.limb
     # Bones of the palm, the flesh on their inner side, and the back of the hand over them
     wrist = {'index': (27, 15, 86), 'middle': (29.5, 4, 86), 'ring': (29, -7, 87), 'little': (25, -17, 88)}; palm = None
@@ -68,22 +71,57 @@ def hand(cell=1.0):
             # The soft pads between the joints, on the inner side
             mid = (j[i] + j[i + 1]) / 2; a = math.radians(turns[i]); inner = np.array([-math.cos(a), 0, math.sin(a)]); one = smin(one, s.ball(mid + inner * 2.0, r[i + 1] * .95, (1, 1.02, 1)), 5)
             if i: one = smin(one, s.ball(j[i] - np.array([-math.cos(a - .6), 0, math.sin(a - .6)]) * 1.6, r[i] * .93), 4)
-        a = math.radians(turns[2] + 8); tip = j[3]; along = np.array([-math.sin(a), 0, -math.cos(a)]); one, e = nail(s, one, tip - along * 3, along, (math.cos(a), 0, -math.sin(a)), r[3] * .8, 8.2); nails.append(e)
+        a = math.radians(turns[2] + 8); tip = j[3]; along = np.array([-math.sin(a), 0, -math.cos(a)])
+        if not glove: one, e = nail(s, one, tip - along * 3, along, (math.cos(a), 0, -math.sin(a)), r[3] * .8, 8.2); nails.append(e)
         # Close at the roots, apart further out
         body = smin(body, one, 3.2)
     r = (13.6, 12.0, 10.6, 9.0); t = THUMB; one = smin(smin(L(t[0], t[1], r[0], r[1]), L(t[1], t[2], r[1] * .95, r[2]), 4), L(t[2], t[3], r[2], r[3], ((0, 0, 1), .9)), 3.5)
     one = smin(one, s.ball(t[2] + [0, 0, 1.2], r[2]), 4); one = smin(one, s.ball((t[2] + t[3]) / 2 + [0, 1, -2], 9.6), 5)
-    along = t[3] - t[2]; one, e = nail(s, one, t[3] - along / np.linalg.norm(along) * 4, along, (.10, .10, 1), 8.0, 9.6); nails.append(e)
+    along = t[3] - t[2]
+    if not glove: one, e = nail(s, one, t[3] - along / np.linalg.norm(along) * 4, along, (.10, .10, 1), 8.0, 9.6); nails.append(e)
     # Creases over the thumb's joint
-    d = along / np.linalg.norm(along); q = (s.x - t[2][0]) * d[0] + (s.y - t[2][1]) * d[1] + (s.z - t[2][2]) * d[2]; one += sum(.42 * np.exp(-((q - k) / .65) ** 2) for k in (-3.6, -.6, 2.6)) * (s.z > t[2][2] + 2) * np.clip(1 - np.abs(s.x - t[2][0] - 1) / 9, 0, 1)
+    d = along / np.linalg.norm(along)
+    if not glove: q = (s.x - t[2][0]) * d[0] + (s.y - t[2][1]) * d[1] + (s.z - t[2][2]) * d[2]; one += sum(.42 * np.exp(-((q - k) / .65) ** 2) for k in (-3.6, -.6, 2.6)) * (s.z > t[2][2] + 2) * np.clip(1 - np.abs(s.x - t[2][0] - 1) / 9, 0, 1)
     body = smin(body, one, 4)
+    if glove: body, bare, strap, seam = dress(s, body)
     # It gives way where the rim is
     x = np.hypot(s.x + WHEEL, s.y) - WHEEL; rim = (np.hypot(x / RIM[0], s.z / RIM[1]) - 1) * RIM[0]; body = smax(body, -(rim + .4), 1.5)
-    v, n, f, m = s.mesh(body, 'skin'); at = ((v - s.low) / cell).T; e = np.min([map_coordinates(k, at, order=1) for k in nails], 0)
-    m[e < .97] = ROLES.index('nail')
+    v, n, f, m = s.mesh(body, 'leather' if glove else 'skin'); at = ((v - s.low) / cell).T; here = lambda k: map_coordinates(k, at, order=1, mode='nearest')
+    if glove:
+        return Part('glove', scale=.001).add(cut(v, n, f, 'leather', [('stitch', here(seam)), ('insert', here(strap)), ('skin', here(bare))]))
+    m[np.min([here(k) for k in nails], 0) < .97] = ROLES.index('nail')
     # Redder at the knuckles and the tips
     warm = np.min([np.linalg.norm((v - p) / q, axis=1) for p, q in [(bend(k[0]) + [9, 0, -2], 9) for k in FINGERS.values()] + [(finger(*k[:4])[1] + [6, 0, -7], 8.5) for k in FINGERS.values()] + [(t[2] + [0, 0, 9], 8), (t[3] + [0, 4, 0], 9)]], 0); m[(warm < 1) & (m == ROLES.index('skin'))] = ROLES.index('flush')
     return Part('hand', scale=.001).add((v, n, f, m))
+
+
+def cut(v, n, f, role, areas):
+    """Gives parts of a mesh another role, with clean edges: points next to an edge are moved onto it, and every point has one role."""
+    v = v.copy(); kind = np.full(len(f), ROLES.index(role)); edges = np.unique(np.sort(np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
+    for name, value in areas:
+        value = value.copy(); a, b = edges.T; cross = value[a] * value[b] < 0; a, b = a[cross], b[cross]; t = value[a] / (value[a] - value[b]); near = np.where(t < .5, a, b); to = v[a] + (v[b] - v[a]) * t[:, None]
+        done, first = np.unique(near, return_index=True); v[done] = to[first]; value[done] = 0
+        kind[value[f].sum(1) < 0] = ROLES.index(name)
+    keys, back = np.unique(np.stack([f.ravel(), np.repeat(kind, 3)], 1), axis=0, return_inverse=True); return v[keys[:, 0]], n[keys[:, 0]], back.reshape(-1, 3), keys[:, 1].astype(np.uint8)
+
+
+def dress(s, body):
+    """Pulls a driving glove over a hand: holes over the knuckles, an opening and a strap at the back of the wrist, seams along the back.
+    Gives the new field, and fields that are negative where skin shows, on the strap, and on the seams."""
+    out = body - LEATHER; back = s.x > 20
+    holes = [s.ball(bend(k[0]) + [10, 0, 1], 1, (11, k[4][0] * .56, 7.4)) for k in FINGERS.values()]
+    opening = s.ball((44, 0, 77), 1, (14, 13.5, 15)); bare = np.minimum(np.min(holes, 0), opening); bare = np.where(back, bare, 9)
+    # The edge of a hole is folded over, and a little thicker
+    out = out + LEATHER * np.clip(.5 - bare / .9, 0, 1) - .45 * np.exp(-((bare - 1.5) / .8) ** 2)
+    strap = np.maximum(np.abs(s.z - 98) - 8.5, -40.); out = np.where(strap < 1, out - 1.5 * np.clip(.5 - strap / .8, 0, 1), out)
+    # A button on the strap
+    button = np.hypot(s.y + 4, s.z - 98) - 4.2; out = out - .9 * (s.x > 30) * np.clip(.5 - button / .8, 0, 1)
+    seam = np.full(body.shape, 9.)
+    for k, l in (('index', 'middle'), ('middle', 'ring'), ('ring', 'little')):
+        p = (bend(FINGERS[k][0]) + bend(FINGERS[l][0])) / 2; y = p[1] * (1 - np.clip((s.z - p[2]) / 75, 0, 1) * .45); line = np.maximum(np.abs(s.y - y) - .9, np.maximum(p[2] + 13 - s.z, s.z - 62)); seam = np.minimum(seam, np.where(back, line, 9))
+    out = out - .7 * np.clip(.5 - seam / .7, 0, 1)
+    # The glove ends below the strap, open and wide
+    return smax(out, s.z - 113, 1.2), bare, np.where(bare < 1, 9, strap), seam
 
 
 def noise(seed, n=3):
@@ -110,5 +148,5 @@ def sleeve(rows=130, sides=84):
 
 
 if __name__ == '__main__':
-    cell = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
-    r, a, b = WHEEL / 1000, RIM[0] / 1000, RIM[1] / 1000; h = hand(cell); v, n, f, m, ao = h.save(OUT, [torus(r, a, b, at=(-r, 0, 0))]); print('hand', len(f)); s = sleeve(); print('sleeve', len(s.save(OUT)[2]))
+    cell = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0          # cabin_hand.py [millimetres] [bare]
+    r, a, b = WHEEL / 1000, RIM[0] / 1000, RIM[1] / 1000; v, n, f, m, ao = hand(cell, 'bare' not in sys.argv).save(OUT, [torus(r, a, b, at=(-r, 0, 0))]); print('hand', len(f)); s = sleeve(); print('sleeve', len(s.save(OUT)[2]))

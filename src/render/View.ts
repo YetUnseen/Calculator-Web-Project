@@ -4,7 +4,7 @@ import {
 } from 'three';
 import type { MapView } from '../cockpit/screens';
 import { smoothstep } from '../core/math';
-import { WEATHER_PRESETS, type Weather } from '../data/weather';
+import { falling, mixWeather, WEATHER_PRESETS, type Weather } from '../data/weather';
 import type { Drive } from '../sim/Drive';
 import { RoadFeatures } from '../sim/roadFeatures';
 import { CityRouteController } from '../sim/route';
@@ -20,6 +20,7 @@ import { World } from '../world/World';
 import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
 import { LAYERS, Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
+import { PhotoCamera } from './PhotoCamera';
 import { Post } from './Post';
 import { Precipitation } from './Precipitation';
 import { refilter } from './filtering';
@@ -69,6 +70,11 @@ export class View {
   others: ReadonlyMap<number, Other> | null = null;
   private otherCars: OtherCars;
   private weatherIndex = 0;
+  readonly photo = new PhotoCamera();
+  private takesPhotos = false;
+  private saving = false;
+  /** The weather on its way to another one. */
+  private change: { from: number; to: number; t: number; seconds: number; renewed: number } | null = null;
   private snap = true;
   private width = 0;
   private height = 0;
@@ -125,7 +131,7 @@ export class View {
     this.world.setWeather(0, this.weather, true);
     yield;
     yield* this.world.prepare(this.route.startS);
-    this.fleet = new Fleet(scene, 40, tier.surfaceSize >= 512 ? 1024 : 512);
+    this.fleet = new Fleet(scene, 80, tier.surfaceSize >= 512 ? 1024 : 512);
     for (const type of TrafficView.types) {
       this.fleet.get(type);
       yield;
@@ -170,13 +176,27 @@ export class View {
     const { renderer } = this;
     renderer.setPixelRatio(this.pixelRatio());
     if (this.width) renderer.setSize(this.width, this.height, false);
-    this.post.rebuild(tier, this.width || 1, this.height || 1);
+    this.post.rebuild(tier, this.width || 1, this.height || 1, this.fullRatio());
+    this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
     this.post.setLook(this.inGarage ? GARAGE_LOOK : this.world.look);
     this.rain.resize(tier.rain);
     this.mirrors.setPlain(!!tier.lite);
     this.particles.setPlain(!!tier.lite);
     this.showroom.setPlain(!!tier.lite);
     this.fleet.simpleFrom = tier.lite ? [24, 0] : [150, 20];
+    this.limitTraffic();
+  }
+
+  /** A queue ends sooner where drawing it would take too long. */
+  private limitTraffic() {
+    const { tier } = this.quality;
+    if (this.drive) this.drive.traffic.queueReach = tier.lite ? [110, 220] : tier.surfaceSize < 512 ? [140, 270] : tier.surfaceSize < 1024 ? [190, 340] : [230, 400];
+  }
+
+  /** Pixels for each point of the screen while driving, as long as the game runs fast enough. */
+  private fullRatio() {
+    const { quality } = this, pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
+    return quality.ratio = pixelRatio < 1 ? pixelRatio : Math.min(window.devicePixelRatio || 1, pixelRatio);
   }
 
   private pixelRatio() {
@@ -185,14 +205,22 @@ export class View {
     // A phone's points are small and held close, so it needs more pixels for each of them
     const pixelRatio = quality.tier.pixelRatio * (quality.isPhone ? 1.5 : 1);
     // The garage is a small room, so even the low qualities can afford to show the car sharply
+    // A picture to keep is as sharp as the screen can show it, however long that one takes
+    if (this.saving) return Math.max(this.fullRatio(), Math.min(2, screen));
     if (this.inGarage) return Math.min(screen, Math.max(pixelRatio, Math.min(1.5, quality.tier.pixelRatio * 2)));
-    return (pixelRatio < 1 ? pixelRatio : Math.min(screen, pixelRatio)) * quality.sharpness;
+    return this.fullRatio() * quality.sharpness;
+  }
+
+  /** The barrier of a toll gate was driven through, in the lane at `d`. */
+  breakBarrier(d: number, speed: number) {
+    return this.world.barriers.break(d, speed);
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */
   setDrive(drive: Drive) {
     this.drive = drive;
     this.world.flow = drive.flow;
+    this.limitTraffic();
     this.traffic = new TrafficView(this.world, this.fleet, this.glow, drive.traffic);
   }
 
@@ -227,8 +255,34 @@ export class View {
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(width, height, false);
     this.post.setSize(width, height);
-    this.rig.setFrame(width, height, this.lift);
+    this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
+    this.rig.setFrame(width, height, this.takesPhotos ? 0 : this.lift);
     this.post.cut();
+  }
+
+  /** From now on the scene stands still and the camera goes wherever the player turns it, or no longer. */
+  setPhotos(on: boolean) {
+    this.takesPhotos = on;
+    if (on) this.photo.release();
+    else this.rig.release();
+    this.rig.setFrame(this.width, this.height, on ? 0 : this.lift);
+    this.snapCamera();
+    this.post.cut();
+  }
+
+  /** The picture as a file, or null. `draw` has to draw one frame. */
+  async takePhoto(draw: () => void): Promise<Blob | null> {
+    const { width, height, lift } = this;
+    this.saving = true;
+    this.resize(width, height, lift);
+    // What is built from the frame before is there with the second one
+    draw();
+    draw();
+    const photo = new Promise<Blob | null>((done) => this.canvas.toBlob(done, 'image/jpeg', 0.93));
+    this.saving = false;
+    this.resize(width, height, lift);
+    draw();
+    return photo;
   }
 
   /** Where on screen the HUD mirror goes, in CSS pixels with y from the bottom, or null for none. */
@@ -295,14 +349,46 @@ export class View {
     post.render(dt, 0, STILL);
   }
 
-  setWeather(index: number) {
+  setWeather(index: number, instantly = false) {
+    this.change = null;
     this.weatherIndex = index;
     this.weather = WEATHER_PRESETS[index];
-    this.world.setWeather(index, this.weather);
+    this.world.setWeather(index, this.weather, instantly);
     this.post.setLook(this.world.look);
     this.mirrors.setExposure(this.world.look.exposure);
     this.rain.set(this.weather.precip);
     this.car?.setWeather(this.weather);
+  }
+
+  /** Goes over to another weather bit by bit, within so many seconds. */
+  changeWeather(index: number, seconds: number) {
+    if (index === this.weatherIndex) return;
+    // What was still on its way has to arrive first
+    if (this.change) this.setWeather(this.weatherIndex);
+    this.change = { from: this.weatherIndex, to: index, t: 0, seconds, renewed: 0 };
+    this.weatherIndex = index;
+  }
+
+  private goOverToWeather(dt: number) {
+    const { change, drive } = this;
+    if (!change || dt <= 0) return;
+    change.t = Math.min(1, change.t + dt / change.seconds);
+    change.renewed += dt;
+    const { from, to } = change, a = WEATHER_PRESETS[from], b = WEATHER_PRESETS[to], t = smoothstep(0, 1, change.t), last = change.t >= 1;
+    const renew = last || change.renewed > (this.quality.tier.lite ? 5 : 2.5);
+    if (renew) change.renewed = 0;
+    this.world.blendWeather(from, to, t, renew);
+    this.post.setLook(this.world.look);
+    this.mirrors.setExposure(this.world.look.exposure);
+    const before = this.weather, now = this.weather = last ? b : mixWeather(a, b, t);
+    if (now.precip !== before.precip) {
+      this.rain.set(now.precip);
+      this.car?.setWeather(now);
+    }
+    this.rain.setAmount(falling(a, b, t));
+    if (now.isNight !== before.isNight) drive.setWeather(now);
+    else drive.weather = now;
+    if (last) this.change = null;
   }
 
   /** The camera jumps to its place on the next frame instead of gliding there. */
@@ -339,8 +425,7 @@ export class View {
   }
 
   /** The flash of a speed camera beside the road. */
-  triggerRadarFlash(slot: number) {
-    const { radarS } = this.features.getRadarBySlot(slot);
+  triggerRadarFlash(radarS: number) {
     const strand = this.world.network.current;
     this.world.toScene(strand, radarS, wide(strand.row(radarS).right + 1.5), 4.2, this.flash.at);
     this.flash.time = RADAR_FLASH_SECONDS;
@@ -446,6 +531,7 @@ export class View {
   draw(dt: number, alpha: number, dashboard: Dashboard, { cameraMode, seat, motionBlur }: DrawOptions) {
     const { drive, world, car, traffic, renderer, fleet, glow, camera } = this;
     if (this.lost || !car || !traffic || !this.width) return;
+    this.goOverToWeather(dt);
     const { player, weather } = drive;
     player.updateView(alpha);
     const { view } = player;
@@ -476,8 +562,10 @@ export class View {
     car.shine(glow, camera.position, night, inside);
     // A flash has to be seen in broad daylight too
     this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
+    world.moveBarriers(dt, view.s, traffic.everyone(), drive.player);
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
     this.otherCars.update(this.others, dt, alpha, view.s, night, camera.position, traffic, tier.surfaceSize >= 512 ? 1024 : 512);
+    world.planes.update(dt, strand.route.map, view.s, view.speed, world.origin, camera.position, night, glow.glares);
     if (this.flash.time > 0) {
       this.flash.at.sub(world.shift);
       const k = this.flash.time / RADAR_FLASH_SECONDS;
@@ -487,13 +575,17 @@ export class View {
     glow.end();
     fleet.end();
 
-    this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
+    if (this.takesPhotos) this.photo.place(camera, car.ground);
+    else this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
     if (this.others) this.otherCars.name(camera, view.s);
     if (this.snap) this.post.cut();
     this.snap = false;
     const toSun = P.copy(shared.uSunDir.value).transformDirection(TO_CAR.copy(car.body).invert());
     if (inside) car.cockpit.update(dt, drive, dashboard, toSun, this.map);
-    else car.cockpit.glance(toSun, player.view.steer);
+    else {
+      car.cockpit.setGearbox(player.transmissionMode);
+      car.cockpit.glance(toSun, player.view.steer);
+    }
     this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
     this.particles.update(dt, world.shift);
     this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);

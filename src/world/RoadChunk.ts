@@ -1,10 +1,11 @@
-import { wide } from '../core/lanes';
+import { narrow, wide } from '../core/lanes';
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3, type Material } from 'three';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { ORDER } from '../render/shared';
 import { LAMP_SPACING, MEDIAN_D, OPPOSING_INNER, OPPOSING_OUTER, type Row, type Strand } from './RoadNetwork';
 import type { Frame } from './RoadPath';
+import { ISLAND_D } from '../sim/busStops';
 import type { Tunnel } from '../sim/route';
 import { layered, thinGeometry } from './detail';
 import { biomeAt } from './Land';
@@ -30,9 +31,12 @@ export interface ChunkMaterials {
 
 /** Up to here the real road runs through one town after another and is lit all the way. */
 const CITY_LIGHTS_END = 86000;
+/** The motorway is only lit where it begins, and at its exits. */
+const LINK_LIGHTS_END = 25500;
 
 const CONCRETE = { color: 0x9b978e, rough: 0.9, grain: 1 };
 const STEEL = { color: 0xa9afb4, rough: 0.42, metal: 0.85 };
+const KERB_STONE = { color: 0xb4b0a6, rough: 0.85, grain: 1 };
 const DARK_STEEL = { color: 0x3a4046, rough: 0.5, metal: 0.7 };
 
 /** Which street lamps exist: towns, ramps and interchanges are lit, open highway only in places. */
@@ -41,7 +45,15 @@ export function lampPower(strand: Strand, slot: number): number {
   const { route } = strand;
   if (route.getHighwayTunnelAt(s) || route.getHighwayTunnelAt(s + 14) || route.getHighwayTunnelAt(s - 14)) return 0;
   if (route.getZoneInfo(s).zone !== 'highway') return 1;
-  if (route.map) return s < CITY_LIGHTS_END || hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
+  if (route.map) {
+    // There is no room for one below a bridge
+    if (route.map.meta.over.some(([at, turn, wide]) => Math.abs(at - s) < wide / 2 / Math.cos(turn) + 1.5)) return 0;
+    const { raw, s: at } = route.map.where(s);
+    if (route.map.turnings.some(({ from, to }) => s > from - 480 && s < to + 480)) return 1;
+    if (route.gateNear(s, 420)) return 1;
+    if (raw.motorway) return at < LINK_LIGHTS_END || raw.places.some((place) => Math.abs(place.s - at) < 1100) ? 1 : 0;
+    return at < CITY_LIGHTS_END || hash01(Math.floor(at / 960) * 3.7 + 1.3) < 0.6 ? 1 : 0;
+  }
   if (route.isNearInterchange(s, 520, 420)) return 1;
   return hash01(Math.floor(s / 960) * 3.7 + 1.3) < 0.5 ? 1 : 0;
 }
@@ -211,6 +223,7 @@ export class RoadChunk {
     const props = new Builder(), small = new Builder();
     this.barriers(props, small);
     this.rails(props, small);
+    this.islands(props, small);
     this.lampPosts(props);
     this.kerbs(props, surface);
     const verge = this.verges();
@@ -272,9 +285,10 @@ export class RoadChunk {
         }
       }
     };
-    stretch.runs((row) => row.railRight && !row.tunnel && !row.openRight, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
+    stretch.runs((row) => row.railRight && !row.tunnel && !row.openRight && !row.platform, (a, z) => run(a, z, (row) => row.right - 0.5, 1));
     stretch.runs((row) => row.railLeft && !row.tunnel, (a, z) => run(a, z, (row) => row.left + 0.45, -1));
     stretch.runs((row) => row.opposing && row.urban < 0.5 && !row.tunnel && !row.openLeft, (a, z) => run(a, z, () => OPPOSING_OUTER + 0.4, -1));
+    stretch.runs((row) => row.island > 0.45, (a, z) => run(a, z, () => narrow(ISLAND_D), 1));
     // Where streets join, a row of bendy posts keeps cars apart
     stretch.rows.forEach((row, i) => {
       if (i % 3) return;
@@ -285,6 +299,26 @@ export class RoadChunk {
           small.use({ color: 0x1c1d1e, rough: 0.9 }).lathe([[0.13, 0], [0.12, 0.05], [0.05, 0.06]], 8);
           small.use({ color: 0xc9420f, rough: 0.6 }).lathe([[0.045, 0.05], [0.045, 0.8], [0, 0.82]], 8);
           small.use({ color: 0xf4f4f0, rough: 0.4, glow: -0.5 }).lathe([[0.047, 0.5], [0.047, 0.62]], 8).lathe([[0.047, 0.68], [0.047, 0.76]], 8);
+        });
+      }
+    });
+  }
+
+  /** The narrow islands between the road and the side roads of bus stops. */
+  private islands(b: Builder, small: Builder) {
+    const { stretch } = this;
+    const { rows } = stretch;
+    const top: Point2[] = [[-1, -0.05], [-0.97, 0.13], [-0.86, 0.17], [0.86, 0.17], [0.97, 0.13], [1, -0.05]];
+    stretch.runs((row) => row.island > 0, (first, last) => {
+      b.use(KERB_STONE).sweep(top, last - first + 1, (i, x, y) => stretch.at(first + i, narrow(ISLAND_D + x * rows[first + i].island), rows[first + i].island > 0.05 ? y : y * 0.2));
+      for (const i of [first, last]) {
+        if (i === 0 || i === rows.length - 1) continue;
+        // A lit post at either end says on which side to drive past
+        const [x, y, z] = stretch.at(i, narrow(ISLAND_D), 0);
+        small.at(x, y, z, () => {
+          small.use({ color: 0x17181a, rough: 0.8 }).lathe([[0.2, 0], [0.2, 0.2], [0.17, 0.24], [0, 0.24]], 10);
+          small.use({ color: 0xf0a800, rough: 0.45, glow: -1.4 }).lathe([[0.15, 0.24], [0.15, 1.05], [0, 1.1]], 10);
+          small.use({ color: 0xf4f4f0, rough: 0.4, glow: -1 }).lathe([[0.155, 0.56], [0.155, 0.76]], 10);
         });
       }
     });
@@ -321,6 +355,8 @@ export class RoadChunk {
       const s = k * LAMP_SPACING;
       const row = strand.row(s);
       if (row.tunnel || strand.route.getHighwayTunnelAt(s + 14) || strand.route.getHighwayTunnelAt(s - 14)) continue;
+      // At a toll plaza the lamps are below its roof
+      if (strand.route.gateNear(s, 30)) continue;
       if (row.opposing) {
         if (lampPower(strand, k) > 0 || row.urban > 0) lamp(s, MEDIAN_D, [MEDIAN_D + 3.4, MEDIAN_D - 3.4], LAMP_HEIGHT);
       } else if (k % 1 === 0) lamp(s, row.right + 0.9, [row.right - 1.6], LAMP_HEIGHT);
@@ -377,7 +413,7 @@ export class RoadChunk {
     const ground = new GroundStrip();
     const outside = (row: Row) => !row.tunnel && !row.bridge && row.urban < 0.98;
     const shape = [[-0.05, 0.01], [0.9, -0.05], [3, -0.32], [9, -2.4]];
-    stretch.runs((row) => outside(row), (a, z) => ground.strip(stretch, a, z, shape, (row) => row.right, 1));
+    stretch.runs((row) => outside(row) && row.vergeRight, (a, z) => ground.strip(stretch, a, z, shape, (row) => row.right, 1));
     stretch.runs((row) => outside(row) && row.opposing, (a, z) => ground.strip(stretch, a, z, shape, () => OPPOSING_OUTER, -1));
     stretch.runs((row) => outside(row) && row.railLeft, (a, z) => ground.strip(stretch, a, z, shape, (row) => row.left, -1));
     return ground;
@@ -512,7 +548,7 @@ class GroundStrip {
         const slope = ((after[1] - before[1]) / (after[0] - before[0])) * side;
         const length = Math.hypot(slope, 1);
         this.normal.push((-slope * right[0]) / length, 1 / length, (-slope * right[1]) / length);
-        const gravel = Math.max(0, 1 - out / (map ? 0.8 : 1.6));
+        const gravel = out < 0 ? 0 : Math.max(0, 1 - out / (map ? 0.8 : 1.6));
         const colour = groundTint(spot[0] + stretch.origin.x, spot[2] + stretch.origin.z, biomeAt(row.s, biome, !!map), out, !!map);
         for (let k = 0; k < 3; k++) this.color.push(colour[k] + ((map ? CITY_GRAVEL : GRAVEL)[k] - colour[k]) * gravel);
         this.ground.push(-0.4 * gravel, 0, map ? -0.25 : 0, 0);

@@ -25,8 +25,6 @@ page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU
 page.on('pageerror', (e) => console.log('ERROR', e.message));
 await page.goto(`file://${fileURLToPath(new URL('../index.html', import.meta.url))}?debug`);
 await page.waitForFunction(() => window.__HIGHWAY_GAME__, null, { timeout: 90000 });
-await page.keyboard.type('190311');
-await page.keyboard.press('Enter');
 await page.waitForFunction(() => document.documentElement.dataset.state === 'driving', null, { timeout: 120000 });
 await page.addStyleTag({ content: 'body.bare #game > :not(canvas) { visibility: hidden !important }' });
 
@@ -118,14 +116,15 @@ for (const shot of shots) {
     g.chooseRoad();
     view.route.startS = Number(a);
     economy.settings.camera = Number(more.camera ?? 0);
+    if (more.traffic !== undefined) drive.trafficLevel = Number(more.traffic);
     g.restartDrive();
     g.applyWeather(Number(more.weather ?? 0));
     const { player, traffic } = drive;
-    if (more.cars === '0') { traffic.vehicles.length = 0; traffic.targetCount = 0; }
+    if (more.cars === '0') { traffic.vehicles.length = 0; traffic.on = false; game.drive.trafficLevel = -1; }
     if (more.d !== undefined) player.d = Number(more.d);
     const s = player.s;
-    for (let i = 0; i < 90; i++) { drive.step(1 / 60); if (more.cars === '0') traffic.vehicles.length = 0; }
-    player.s = s;
+    for (let i = 0; i < Number(more.wait ?? 1.5) * 60; i++) { drive.step(1 / 60); if (more.cars === '0') traffic.vehicles.length = 0; }
+    if (more.wait === undefined) player.s = s;
     g.alpha = 1;
     // A free camera
     const { rig, camera } = view;

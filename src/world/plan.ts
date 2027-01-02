@@ -35,7 +35,7 @@ export class Plan {
     for (let s = from - 30; s <= to + 30; s += 3) {
       const row = strand.row(s);
       strand.point(s, OPPOSING_OUTER - 0.4 - row.openLeft, 0, a);
-      strand.point(s, row.right + 0.4 + row.openRight, 0, b);
+      strand.point(s, row.right + 0.4 + Math.max(row.openRight, row.platform), 0, b);
       plan.line(a.x, a.z, b.x, b.z, 1.6, ROAD);
     }
     return plan;

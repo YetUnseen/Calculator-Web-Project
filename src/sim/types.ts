@@ -1,15 +1,22 @@
 import type { ArchetypeId } from '../data/archetypes';
+import type { BusStop } from './busStops';
 import type { CarDef, EngineTone } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
 import type { City } from './route';
 
+/** By itself, with paddles at the wheel, or with a stick and a clutch. */
 export type TransmissionMode = 'AUTO' | 'SEMI' | 'MANUAL';
+/** What a room asks for: anything, no automatic, or only the stick. */
+export type GearboxRule = 'ANY' | 'SHIFT' | 'MANUAL';
 export type BeamMode = 'off' | 'short' | 'long';
 /** -1 left, 0 off, 1 right, 2 hazard lights */
 export type Signal = -1 | 0 | 1 | 2;
 
 /** Everything the simulation needs to know about a car, with its upgrades worked in. */
+/** What came of turning the key: the engine starts or stops, or what has to happen first. */
+export type KeyTurn = 'starts' | 'stops' | 'brake' | 'clutch' | 'moving' | 'busy';
+
 export interface CarSpecs {
   carId: string;
   name: string;
@@ -71,11 +78,9 @@ export interface UpcomingExit {
 }
 
 export interface RadarInfo {
-  slot: number;
   radarS: number;
   distToRadar: number;
   limitKmh: number;
-  nearby: boolean;
 }
 
 export interface HazardInfo {
@@ -107,56 +112,106 @@ export interface RoadUser {
   width: number;
 }
 
+/** How someone drives, see `TEMPERS` in traffic.ts. */
+export type Temper = 'calm' | 'commuter' | 'brisk' | 'spirited' | 'heavy';
+/** Keeping its lane, wanting to leave it, or on the way over; EXITING on its way off the road, MERGING coming onto it, CALLING at a bus stop. */
+export type LaneState = 'KEEP' | 'SIGNALING' | 'CHANGING' | 'EXITING' | 'MERGING' | 'CALLING';
+
 export interface Npc extends RoadUser {
   /** The name of the person driving, if there is one. */
   driver?: string;
   typeKey: ArchetypeId;
-  personality: string;
+  temper: Temper;
   isHeavy: boolean;
+
+  /** 0 to 3, and 4 for the hard shoulder or the lane of an exit. */
   lane: number;
+  targetLane: number;
+  /** The lane they like to return to. */
   preferredLane: number;
-  laneOffsetBias: number;
+  laneState: LaneState;
+  /** Whether they have to change lanes, rather than would like to. */
+  forced: boolean;
+  /** Seconds until they begin to change, then how long they have been waiting. */
+  signalTimer: number;
+  waited: number;
+  blinkerDir: number;
+  /** Who lets them in. */
+  letBy: number;
+  decisionTimer: number;
+  laneChangeCooldown: number;
+
   desiredSpeed: number;
   timeHeadway: number;
   minGap: number;
   maxAccel: number;
   comfortDecel: number;
-  politeness: number;
-  lcThreshold: number;
-  decisionTimer: number;
-  laneChangeCooldown: number;
-  passingBoostTimer: number;
-  laneState: string;
-  targetLane: number;
-  signalTimer: number;
-  blinkerDir: number;
-  startD: number;
-  targetD: number;
-  changeElapsed: number;
-  changeDuration: number;
+  /** The acceleration they are after; `accel` follows it as fast as a foot moves. */
+  wanted: number;
+  /** Seconds until they notice that the car in front has left. */
+  dozing: number;
+  reaction: number;
+  /** Drives closer for a while after moving into a gap; 1 is the usual distance. */
+  squeeze: number;
+  /** Beside someone for so many seconds, and what they do about it. */
+  besideTimer: number;
+  nudge: number;
+  nudgeTimer: number;
+  /** Seconds left of making way, and until they can be asked again. */
+  yieldTimer: number;
+  yieldPause: number;
+  letPause: number;
+
+  /** Speed across the road, and where in the lane they drive: when rolling, and when queueing. */
+  vd: number;
+  laneOffsetBias: number;
+  queueOffset: number;
+  /** Metres they keep aside from someone too close, or from a wreck. */
+  dodge: number;
+  /** A push from a collision. */
+  bumpLatVel: number;
+  spin: number;
+
+  /** What they see of the road, looked at now and then: the speed it allows, its edges, and how the limit compares. */
+  cap: number;
+  local: number;
+  minD: number;
+  maxD: number;
+  /** Where the hard shoulder is driven on here, and whether it can go on being used. */
+  shoulderD: number;
+  shoulderOpen: boolean;
+  /** At a toll plaza, where everyone keeps to a lane. */
+  gated: boolean;
+  /** Where the lane ends that they come from. */
+  mergeEndS: number | null;
+  /** On a side road: where its island ends, so that they can change lanes again. */
+  clearS: number;
+  /** The stop where a bus calls next, and how many seconds it still has to stand there. */
+  stop: BusStop | null;
+  wait: number;
+
   wantsExit: boolean;
   exitingState: string;
   exitedExitS: number | null;
   exitCountedSlot: number;
-  mergeEndS: number | null;
-  mergeCenterD: number;
-  mergeCounted: boolean;
-  coopYieldTimer: number;
-  coopYieldCooldown: number;
+  /** On a ramp that still runs beside the road: how far right of the road's middle that of the ramp is, and how far it has turned away. */
+  aside: number;
+  turned: number;
+  /** Seconds a wreck stays where it is; counts only after a hard blow. */
+  wreck: number;
+  /** Seconds of driving slowly after a knock. */
+  shaken: number;
+
   courtesyFlashTimer: number;
   hazardFlashTimer: number;
-  emergencyYieldTimer: number;
-  movedOverKey: number | string;
+  /** Lights and siren: on duty, or for so many seconds because of the player. */
   code3Active: boolean;
+  beaconTimer: number;
   yaw: number;
   roll: number;
   steerAngle: number;
-  bumpLatVel: number;
-  spin: number;
   collisionTimer: number;
   hitCooldown: number;
-  hornUrgencyTimer: number;
-  hornYielding: boolean;
   glareAccum: number;
   glareFlashTimer: number;
   glareCooldown: number;
@@ -166,14 +221,21 @@ export interface Npc extends RoadUser {
   prevD: number;
   prevYaw: number;
 
+  /** Places in the lists of their lane and of the one they want. */
+  at: number;
+  at2: number;
+
   /** How the player is getting past this car, while they are. */
   _passCandidate?: boolean;
   _minPassDd?: number;
   _passRelKmh?: number;
 }
 
-/** A car in a lane: traffic, or the player, who has none of the traits of a simulated driver. */
-export type LaneItem = RoadUser & Partial<Npc>;
+/** Anything in a lane: traffic, the player, who has none of the traits of a simulated driver, or a broken-down car. */
+export type LaneItem = RoadUser & Partial<Npc> & {
+  /** Stands there for good: nobody waits for it to go on. */
+  stuck?: boolean;
+};
 
 export interface DriverSignals {
   horn: boolean;
@@ -185,6 +247,8 @@ export interface PlayerInput {
   throttle: number;
   brake: number;
   steer: number;
+  /** How much the car turns for a little of that and how quickly, 1 as usual. Full lock stays the same. */
+  sensitivity?: number;
   clutch: boolean;
   handbrake: boolean;
   cruiseTargetMs: number;
@@ -200,13 +264,15 @@ export interface ShiftEvent {
   preRpmNorm: number;
 }
 export type ShiftProblem =
-  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' }
+  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' | 'moving' }
   | { type: 'shift_denied'; reason: 'overrev' };
 export interface CollisionEvent {
   type: 'minor' | 'crash';
   intensity: number;
   impactMs: number;
   npc?: Npc;
+  /** The patrol car at a speed trap was hit. */
+  patrol?: boolean;
 }
 export interface PassEvent {
   type: 'clean_pass';

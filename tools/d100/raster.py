@@ -2,10 +2,12 @@
 import pyarrow.parquet as pq,shapely,numpy as np,math
 from PIL import Image,ImageDraw
 from scipy import ndimage as nd
+import sys; sys.path.insert(0,'tools/d100')
+from road import HERE
 G='work/'
 K=math.pi/180*6371008.8; LA=41.0; cx=math.cos(LA*math.pi/180)
 f=lambda a:np.column_stack([(a[:,0]-28.9)*K*cx,(a[:,1]-LA)*K])
-X0,X1,Y0,Y1=-70000,52000,-34000,21000; R=20; W,H=(X1-X0)//R,(Y1-Y0)//R
+X0,X1,Y0,Y1=HERE['raster']; R=20; W,H=(X1-X0)//R,(Y1-Y0)//R
 box=shapely.box(X0,Y0,X1,Y1)
 def load(n,cols):
     T=pq.read_table(G+n+'.parquet',columns=cols+['geometry']); g=shapely.transform(shapely.from_wkb(T['geometry'].to_numpy(zero_copy_only=False)),f); return T,g

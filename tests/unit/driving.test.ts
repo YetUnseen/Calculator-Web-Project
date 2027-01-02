@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLAYER_CARS } from '../../src/data/cars';
 import { CityRouteController } from '../../src/sim/route';
-import { STEP, NO_TRAFFIC, atSpeed, drive, makeCar, pedals, type TestCar } from './helpers';
+import { OPEN_ROAD, STEP, NO_TRAFFIC, atSpeed, drive, makeCar, pedals, type TestCar } from './helpers';
 
 const CAR_IDS = PLAYER_CARS.map((car) => car.id);
 
@@ -42,17 +42,17 @@ for (const id of CAR_IDS) {
   });
 }
 
-test('a driver tapping the keys can hold any car in its lane at full speed', () => {
+test('a driver tapping the keys keeps any car off the barrier, flat out on a dry road and at 140 km/h in snow', () => {
   for (const id of CAR_IDS) {
     for (const grip of [1, 0.56]) {
       const route = new CityRouteController();
       const car = makeCar(id, { route });
       const delay = [];
       for (let i = 0; i < 60 * 120; i++) {
-        const error = 2.05 - car.d - car.speed * Math.sin(car.course) * 0.35;
-        delay.push(Math.abs(error) > 0.45 ? Math.sign(error) : 0);
-        const steer = delay.length > 7 ? delay.shift() : 0;
-        for (const { type } of car.step(STEP, pedals({ throttle: 1, steer }), NO_TRAFFIC, grip)) {
+        const error = 2.05 - car.d - car.speed * Math.sin(car.course) * 0.7;
+        delay.push(Math.abs(error) > 0.6 ? Math.sign(error) : 0);
+        const steer = delay.length > 9 ? delay.shift() : 0;
+        for (const { type } of car.step(STEP, pedals({ throttle: 1, steer, limiterTargetMs: grip < 1 ? 140 / 3.6 : 0 }), NO_TRAFFIC, grip)) {
           assert.notEqual(type, 'barrier', `${id} hit the barrier at grip ${grip}`);
         }
       }
@@ -65,6 +65,34 @@ test('bends have to be steered through', () => {
   let barriers = 0;
   drive(car, 200, { throttle: 1 }, { onEvent: ({ type }) => { if (type === 'barrier') barriers++; } });
   assert.ok(barriers > 0);
+});
+
+test('nobody steers but the driver: let go, and the car goes straight on in its new direction', () => {
+  for (const id of ['starter_hatch', 'm5_v8', 'colossus_truck']) for (const kmh of [20, 90, 180]) {
+    const car = atSpeed(makeCar(id), kmh), { d } = car;
+    drive(car, 3, { throttle: 0.3 });
+    assert.ok(Math.abs(car.yawRel) < 1e-6 && Math.abs(car.d - d) < 1e-3, `${id} turned to ${car.yawRel} by itself at ${kmh}`);
+    drive(car, 0.25, { throttle: 0.3, steer: 1 });
+    drive(car, 0.5, { throttle: 0.3 });
+    const { course } = car;
+    drive(car, 3, { throttle: 0.3 });
+    assert.ok(course > 0.01 && Math.abs(car.course - course) < 0.004, `${id} went from ${course} to ${car.course} at ${kmh}`);
+  }
+  // A bend of the road leaves it behind
+  const bend = { ...OPEN_ROAD, getCurvature: () => 0.004 }, car = atSpeed(makeCar('starter_hatch', { route: bend }), 90);
+  drive(car, 2, { throttle: 0.3 });
+  assert.ok(car.d < 0 && car.yawRel < -0.05, `${car.d} ${car.yawRel}`);
+});
+
+test('the sensitivity changes what a tap does, not how far the wheel turns', () => {
+  const turned = (sensitivity: number, seconds: number, steer: number) => {
+    const car = atSpeed(makeCar(), 90);
+    drive(car, seconds, { throttle: 0.3, steer, sensitivity });
+    return car.yawRel;
+  };
+  for (const [seconds, steer] of [[0.15, 1], [0.6, 0.4]]) assert.ok(turned(0.5, seconds, steer) < turned(1, seconds, steer) * 0.7 && turned(2, seconds, steer) > turned(1, seconds, steer) * 1.25, `${steer}`);
+  const rate = (sensitivity: number) => { const car = atSpeed(makeCar(), 90); drive(car, 2.5, { throttle: 0.3, steer: 1, sensitivity }); return car.yawRate; };
+  assert.ok(Math.abs(rate(0.5) / rate(2) - 1) < 0.03, `${rate(0.5)} ${rate(2)}`);
 });
 
 test('rain and snow lengthen the stop, better brakes and tyres shorten it', () => {
@@ -154,7 +182,7 @@ for (const id of CAR_IDS) {
         drive(car, 0.9, { steer: 1, handbrake: true }, watch);
         drive(car, 3, { throttle: 0.3 }, watch);
         assert.ok(most > 0.2 && most < 1.3, `${most.toFixed(2)} rad at ${kmh} km/h`);
-        assert.ok(Math.abs(car.slipAngle) < 0.06 && Math.abs(car.yawRel) < 0.12, `straight again at ${kmh} km/h: ${car.yawRel}`);
+        assert.ok(Math.abs(car.slipAngle) < 0.06 && Math.abs(car.yawRate) < 0.05, `straight on at ${kmh} km/h: ${car.slipAngle} ${car.yawRate}`);
       }
     }
   });

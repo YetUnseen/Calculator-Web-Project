@@ -3,7 +3,8 @@ from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
 P=urlparse(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy') or '')
 S3=fs.S3FileSystem(anonymous=True,region='us-west-2',proxy_options=dict(scheme='http',host=P.hostname,port=P.port,**({'username':P.username,'password':P.password} if P.username else {})) if P.hostname else None,**({'tls_ca_file_path':os.environ['SSL_CERT_FILE']} if os.environ.get('SSL_CERT_FILE') else {}))
-BOX=(28.15,40.78,29.45,41.15)
+from road import HERE
+BOX=HERE['box']
 def fetch(theme,kind,columns,box=BOX):
     root=f'overturemaps-us-west-2/release/2026-12-16.0/theme={theme}/type={kind}'
     files=[f.path for f in S3.get_file_info(fs.FileSelector(root)) if f.size]

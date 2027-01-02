@@ -1,19 +1,22 @@
-import { LANE, wide } from '../core/lanes';
+import { besideIsland } from './busStops';
+import { besideGate } from './tolls';
+import { LANE } from '../core/lanes';
 import { clamp, lerp } from '../core/math';
 import type { EngineTone } from '../data/cars';
 import type { EngineCurve } from '../data/chassis';
 import { DRIVE_MODE_TUNING, type DriveMode, type DriveModeTuning } from '../data/driveModes';
 import type { RoadFeatures } from './roadFeatures';
 import type { CityRouteController } from './route';
+import type { Split } from './split';
 import type {
-  CarSpecs, HazardInfo, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
+  CollisionEvent, CarSpecs, HazardInfo, KeyTurn, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
   TransmissionMode
 } from './types';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
 import { ENGINES, estimateMass } from '../data/chassis';
 import { TRANSMISSION_MODES } from '../save/saveData';
 import { Chassis } from './Chassis';
-import type { HighwayTraffic } from './traffic';
+import { PATROL_D, type HighwayTraffic } from './traffic';
 
 const IDLE_RPM_NORM = 820 / 7000;
 const MAX_REVERSE_MS = 22 / 3.6;
@@ -25,6 +28,8 @@ const GEAR_RATIOS_BY_COUNT: Record<number, number[]> = {
 
 const ROLLING_RESISTANCE = 0.16;
 const SHOULDER_RESISTANCE = 0.95;
+/** How long the starter turns: an engine, the big diesel, and an electric car, which only wakes up. */
+const STARTER_SECONDS = 0.8, DIESEL_STARTER_SECONDS = 1.6, ELECTRIC_WAKE_SECONDS = 0.25;
 /** Lowest engine speed while pulling away: the clutch slips until the wheels catch up. */
 const LAUNCH_RPM_NORM = 0.40;
 const HANDBRAKE_PULL_SECONDS = 0.1;
@@ -34,6 +39,8 @@ const EXPANSION_JOINT_SPACING = 36;
 const CAR_BOUNCE = 0.12;
 const BARRIER_BOUNCE = 0.18;
 const BARRIER_FRICTION = 0.32;
+
+const place = { u: 0, d: 0 };
 
 /** Values the camera and car model are drawn from, blended between simulation steps. */
 const VIEW_FIELDS = [
@@ -52,7 +59,7 @@ export class HighwayPlayer {
   lastCrashReason: string;
   _needleCooldown: number;
   _lastHazardHitSlot: number;
-  _lastRadarHitSlot: number;
+  _lastRadarHit: number;
   barrierCooldown: number;
   crashed: boolean;
   collisionCount: number;
@@ -62,6 +69,8 @@ export class HighwayPlayer {
   distanceMeters: number;
   shoulderTime: number;
   onShoulder: boolean;
+  /** How far the side of the car reaches over the line of the shoulder, in metres; below 0 it stays inside. */
+  overLine: number;
   braking: boolean;
   /** Where the handbrake lever is, 0 down to 1 pulled up. */
   handbrake: number;
@@ -150,6 +159,13 @@ export class HighwayPlayer {
   _bounds = {} as RoadBounds;
   _events: PlayerEvent[];
   transmissionMode: TransmissionMode;
+  /** A crash stops it. Starting again at another place does not. */
+  ignition: 'OFF' | 'STARTING' | 'ON' = 'ON';
+  /** Seconds since the engine started. */
+  engineOnFor = 60;
+  private _starterLeft = 0;
+  /** The brake that was held for the key must not put the car in reverse. */
+  private _keyBrake = false;
   driveMode: DriveMode = 'NORMAL';
   _mode: DriveModeTuning = DRIVE_MODE_TUNING.NORMAL;
   _specs: CarSpecs;
@@ -289,6 +305,17 @@ export class HighwayPlayer {
     }
   }
 
+  /** Goes on along another road from the place where the car is: both begin at `s`. */
+  changeRoad(split: Split, s: number) {
+    for (const car of [this._previous, this]) {
+      const turned = split.toRamp(car.s - s, car.d, place);
+      car.s = s + place.u;
+      car.d = place.d;
+      car.yawRel -= turned;
+      car.course -= turned;
+    }
+  }
+
   _rememberView() {
     for (let i = 0; i < VIEW_FIELDS.length; i++) this._previous[VIEW_FIELDS[i]] = this[VIEW_FIELDS[i]];
   }
@@ -303,10 +330,22 @@ export class HighwayPlayer {
     this.pendingClutchBite = false;
     this.clutchPressed = false;
     this._prevClutch = false;
-    if ((mode === 'MANUAL' || mode === 'SEMI') && this.gear <= 0 && this.speed >= -0.2) {
-      this.gear = 1;
-    }
+    // Only the stick knows neutral, and has fewer gears than the best automatic
+    if (this.gear > this.gearCount) this.gear = this.gearCount;
+    if (this.gear === 0 || (this.gear < 0 && mode !== 'AUTO' && this.speed >= -0.2)) this.gear = this._gearFor(this.speed);
     return true;
+  }
+
+  /** How fast the engine would turn in a gear at the speed the car has, 1 at the top of that gear. */
+  private _revsIn(gear: number) {
+    return IDLE_RPM_NORM + (Math.max(0, this.speed) / Math.max(4, this.getGearTopSpeedMs(gear))) * (1 - IDLE_RPM_NORM);
+  }
+
+  /** The gear that pulls best at a speed. */
+  private _gearFor(speed: number) {
+    let gear = 1;
+    while (gear < this.gearCount && speed > 4 && this._revsIn(gear) > 0.85) gear++;
+    return gear;
   }
 
   reset() {
@@ -334,8 +373,8 @@ export class HighwayPlayer {
     this._rearBump = 0;
 
     this.gear = 1; // -1 = R, 0 = N, 1..gearCount
-    this.rpm = 820;
-    this.rpmNorm = IDLE_RPM_NORM;
+    this.rpmNorm = this.ignition === 'ON' ? IDLE_RPM_NORM : 0;
+    this.rpm = this.rpmNorm * 7000;
     this.shiftTimer = 0;
     this.shiftCutTimer = 0;
     this.shiftKickTimer = 0;
@@ -368,6 +407,7 @@ export class HighwayPlayer {
     this.braking = false;
     this.handbrake = 0;
     this.onShoulder = false;
+    this.overLine = -1;
     this.shoulderTime = 0;
 
     this.distanceMeters = 0;
@@ -377,7 +417,7 @@ export class HighwayPlayer {
     this.collisionCount = 0;
     this.crashed = false;
     this.barrierCooldown = 0;
-    this._lastRadarHitSlot = -1;
+    this._lastRadarHit = -1;
     this._lastHazardHitSlot = -1;
     this._needleCooldown = 0;
     this.lastCrashReason = '';
@@ -406,11 +446,55 @@ export class HighwayPlayer {
   }
 
   getGearDisplay() {
+    if (this.ignition === 'OFF' && this.transmissionMode !== 'MANUAL') return 'P';
     if (this.gear === -1) return 'R';
     if (this.gear === 0) return 'N';
     if (this.transmissionMode === 'SEMI') return `S${this.gear}`;
     if (this.transmissionMode === 'MANUAL') return `M${this.gear}`;
     return `D${this.gear}`;
+  }
+
+  /** Starts the engine with the brake held, or in a manual with the clutch down or in neutral. Stops it in a car that stands. */
+  turnKey(brake: number, clutch: boolean): KeyTurn {
+    if (this.crashed || this.ignition === 'STARTING') return 'busy';
+    const manual = this.transmissionMode === 'MANUAL';
+    if (this.ignition === 'ON') {
+      if (this.speedKmh > 4) return 'moving';
+      this.stall();
+      if (!manual) this.gear = 1;
+      return 'stops';
+    }
+    if (manual && !clutch && this.gear !== 0) return 'clutch';
+    if (!manual && brake < 0.25) return 'brake';
+    const { engineTone } = this;
+    this.ignition = 'STARTING';
+    this._starterLeft = engineTone === 'ev_dual' ? ELECTRIC_WAKE_SECONDS : engineTone === 'diesel_v8' ? DIESEL_STARTER_SECONDS : STARTER_SECONDS;
+    this._keyBrake = true;
+    return 'starts';
+  }
+
+  /** The engine stops. */
+  stall() {
+    this.ignition = 'OFF';
+    this.engineOnFor = 0;
+  }
+
+  /** What the engine does while it does not run, or not yet. */
+  private _restEngine(clutch: boolean, dt: number) {
+    this.clutchPressed = this._prevClutch = this.transmissionMode === 'MANUAL' && clutch;
+    this.shiftTimer = this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
+    this.paddleAnimTimer = Math.max(0, this.paddleAnimTimer - dt);
+    this.shiftKickTimer = this.rpmBlipTimer = 0;
+    this.pendingSitBack = this.pendingClutchBite = this.hitRevLimiter = false;
+    this.shiftPrompt = 0;
+    this._prevThrottle = 0;
+    this.turboBoost = Math.max(0, this.turboBoost - 4.6 * dt);
+    const turning = this.ignition === 'STARTING' ? 0.035 : 0;
+    this.rpmNorm += (turning - this.rpmNorm) * Math.min(1, 7 * dt);
+    if (this.rpmNorm < 0.001) this.rpmNorm = 0;
+    if (this.ignition === 'STARTING' && (this._starterLeft -= dt) <= 0) this.ignition = 'ON';
+    this.rpm = this.rpmNorm * 7000;
+    return 0;
   }
 
   triggerShift(fromGear: number, toGear: number, throttle: number, withClutch: boolean): ShiftEvent {
@@ -449,7 +533,11 @@ export class HighwayPlayer {
   }
 
   _resolveBounds(s: number) {
-    return this.route.getRoadBounds(s, this._bounds);
+    const bounds = this.route.openSides(this.route.getRoadBounds(s, this._bounds), s), stop = this.route.stopNear(s);
+    if (stop) besideIsland(bounds, stop, s, this.d, this.width / 2);
+    const gate = this.route.gateNear(s, 60);
+    if (gate) besideGate(bounds, gate, s, this.d, this.width / 2);
+    return bounds;
   }
 
   _maybeEmitBackfire(events: PlayerEvent[], baseIntensity: number) {
@@ -479,9 +567,28 @@ export class HighwayPlayer {
       if (this.speed > -0.5) this.gear = this.transmissionMode === 'MANUAL' ? 0 : 1;
       else return false;
     } else {
-      this.gear += 1;
+      // Out of neutral at speed, into one that goes with it
+      this.gear = this.gear === 0 ? this._gearFor(this.speed) : this.gear + 1;
     }
     this._pendingShiftEvent = this.triggerShift(from, this.gear, this._lastThrottle, hasClutch);
+    return true;
+  }
+
+  /** Moves the stick straight into a gear, -1 for reverse and 0 for neutral. Returns whether it is in there now. */
+  putInGear(gear: number, hasClutch: boolean) {
+    if (this.crashed || this.transmissionMode !== 'MANUAL' || gear < -1 || gear > this.gearCount) return false;
+    const from = this.gear;
+    if (gear === from) return true;
+    if (!hasClutch) {
+      this._pendingShiftEvent = { type: 'shift_grind', reason: 'no_clutch' };
+      return false;
+    }
+    if (gear < 0 ? this.speed > 1.2 : gear > 0 && (this.speed < -1.2 || this._revsIn(gear) > 1.12)) {
+      this._pendingShiftEvent = { type: 'shift_grind', reason: gear < 0 || this.speed < 0 ? 'moving' : 'overrev' };
+      return false;
+    }
+    this.gear = gear;
+    this._pendingShiftEvent = this.triggerShift(from, gear, this._lastThrottle, hasClutch);
     return true;
   }
 
@@ -495,10 +602,7 @@ export class HighwayPlayer {
 
     const from = this.gear;
     if (this.gear > 1) {
-      const prevTop = this.getGearTopSpeedMs(this.gear - 1);
-      const projNorm =
-        IDLE_RPM_NORM +
-        (Math.max(0, this.speed) / Math.max(4, prevTop)) * (1.0 - IDLE_RPM_NORM);
+      const projNorm = this._revsIn(this.gear - 1);
       if (this.transmissionMode === 'SEMI' && projNorm > 0.96) {
         this._pendingShiftEvent = { type: 'shift_denied', reason: 'overrev' };
         return false;
@@ -548,6 +652,9 @@ export class HighwayPlayer {
       events.push(this._pendingShiftEvent);
       this._pendingShiftEvent = null;
     }
+
+    if (this.ignition !== 'ON') return this._restEngine(clutch, dt);
+    this.engineOnFor += dt;
 
     const mode = this.transmissionMode;
     const clutchNow = mode === 'MANUAL' && !!clutch;
@@ -703,6 +810,12 @@ export class HighwayPlayer {
       }
     }
 
+    // An engine that has just caught races for a moment, and then settles
+    if (this.engineOnFor < 0.7) {
+      this.rpmNorm = Math.max(this.rpmNorm, IDLE_RPM_NORM + 0.16 * Math.sin((this.engineOnFor / 0.7) * Math.PI));
+      this.rpm = this.rpmNorm * 7000;
+    }
+
     // Turbocharger spool & blow-off valve vents (skipped for EVs with turboLevel <= 0.05)
     if (this.turboLevel <= 0.05 || this.engineTone === 'ev_dual') {
       this.turboBoost = 0;
@@ -757,6 +870,7 @@ export class HighwayPlayer {
     }
 
     if (this.crashed) {
+      this.stall();
       this._slideToRest(dt);
       this.updateTransmission(0, 1, false, dt, events);
       return events;
@@ -797,7 +911,7 @@ export class HighwayPlayer {
       this._recentSlipstream = Math.max(0, this._recentSlipstream - (1 / 1.8) * dt);
     }
 
-    const { throttle, brake, clutch, handbrake, cruiseTargetMs, limiterTargetMs } = input;
+    const { throttle, brake, clutch, handbrake, cruiseTargetMs, limiterTargetMs, sensitivity = 1 } = input;
     this.handbrake = clamp(this.handbrake + (handbrake ? dt / HANDBRAKE_PULL_SECONDS : -dt / HANDBRAKE_DROP_SECONDS), 0, 1);
     const steerDir = clamp(input.steer, -1, 1);
 
@@ -822,8 +936,10 @@ export class HighwayPlayer {
     const effectiveGrip = clamp(0.25 + 0.75 * baseWeatherGrip * this.weatherGripMult, 0.45, 1.06);
 
     // Handle Auto R <-> 1 transitions with brief standstill hold so braking doesn't snap into R
-    if (this.transmissionMode === 'AUTO') {
-      if (brake > 0.05 && this.gear > 0) {
+    if (this.ignition !== 'ON') effThrottle = 0;
+    if (brake <= 0.05) this._keyBrake = false;
+    if (this.transmissionMode === 'AUTO' && this.ignition === 'ON') {
+      if (brake > 0.05 && this.gear > 0 && !this._keyBrake) {
         if (this.speed <= 0.35) {
           this.reverseHoldTimer += dt;
           if (this.reverseHoldTimer >= 0.22) {
@@ -852,8 +968,8 @@ export class HighwayPlayer {
     const steerRamp = steerDir === 0
       ? lerp(9.8, 7.8, speedNorm)
       : isReversingSteer
-      ? lerp(12.2, 9.2, speedNorm)
-      : lerp(6.6, 4.2, speedNorm);
+      ? lerp(12.2, 9.2, speedNorm) * sensitivity
+      : lerp(6.6, 4.2, speedNorm) * sensitivity;
     this.steer += (steerDir - this.steer) * Math.min(1, steerRamp * this.steerResponseMult * dt);
     if (steerDir === 0 && Math.abs(this.steer) < 0.005) this.steer = 0;
 
@@ -862,6 +978,7 @@ export class HighwayPlayer {
     const { controls } = chassis;
     controls.steer = this.steer;
     controls.steering = steerDir !== 0;
+    controls.sensitivity = sensitivity;
     controls.grade = -9.81 * this.route.getSlope(this.s);
     controls.gust = this._sideWind(traffic);
     controls.locked = false;
@@ -896,7 +1013,9 @@ export class HighwayPlayer {
 
     const postBounds = this._resolveBounds(this.s);
     this.bankAngle = postBounds.bankAngle;
-    this.onShoulder = this.d < postBounds.shoulderLeftD || this.d > postBounds.shoulderRightD;
+    const over = Math.max(postBounds.shoulderLeftD - this.d, this.d - postBounds.shoulderRightD);
+    this.onShoulder = over > 0;
+    this.overLine = over + this.width / 2;
     this.shoulderTime = this.onShoulder && absV > 3 ? this.shoulderTime + dt : 0;
     this._rideTheRoad(dt, prevS, absV);
     this._tiltBody(dt);
@@ -1059,9 +1178,10 @@ export class HighwayPlayer {
     // 7. Parked Emergency Shoulder Obstacles (Undercover Radar Cars + Broken-Down Hazard Cars)
     if (!this.crashed) {
       const rInfo = this.features.getRadarInfo(this.s - 10, this._radar);
-      if (rInfo && this._lastRadarHitSlot !== rInfo.slot) {
-        if (this._resolveStaticObstacle(rInfo.radarS, wide(9.15), 4.65, 1.86, 'Collided with parked radar patrol unit', events)) {
-          this._lastRadarHitSlot = rInfo.slot;
+      if (rInfo && rInfo.distToRadar < 60 && this._lastRadarHit !== rInfo.radarS) {
+        if (this._resolveStaticObstacle(rInfo.radarS, PATROL_D, 5.04, 1.9, 'Collided with parked radar patrol unit', events)) {
+          this._lastRadarHit = rInfo.radarS;
+          (events[events.length - 1] as CollisionEvent).patrol = true;
         }
       }
     }
@@ -1126,7 +1246,7 @@ export class HighwayPlayer {
 
     // The engine holds the car back through its driven wheels, harder in a low gear, and hardest
     // when a downshift spins it past its red line
-    if (!free && gear > 0 && v > 1) {
+    if (!free && gear > 0 && v > 1 && this.ignition === 'ON') {
       const gearTop = this.getGearTopSpeedMs(gear);
       if (goes <= 0.05 && this.handbrake === 0) controls.drive -= 0.32 * (this.rpmNorm - IDLE_RPM_NORM) * this.maxSpeedMs / gearTop;
       if (v > gearTop * 1.02) controls.drive = Math.min(controls.drive, -(1.8 + (v / gearTop - 1.02) * 24));

@@ -64,7 +64,7 @@ function leg(b: Builder, from: number, to: number, [w0, d0]: Point2, [w1, d1]: P
 /** The bridge over the Bosphorus from end to end: towers, cables, and the long box of steel that carries the road. */
 export function bosphorusBridge(map: D100Map, strand: Strand) {
   const b = new Builder();
-  const [start, end] = map.meta.bosphorus;
+  const [start, end] = map.meta.bosphorus!;
   const towers = [start + 20, end - 20] as const, [a, z] = towers;
   const first = a - SPANS[0], last = z + SPANS[1];
   const middle = strand.path.frame((a + z) / 2);
@@ -166,6 +166,7 @@ export function bosphorusBridge(map: D100Map, strand: Strand) {
 
 /** Whether the road is carried by this bridge here, so that it needs no concrete of its own. */
 export function onBosphorusBridge(map: D100Map, s: number) {
+  if (!map.meta.bosphorus) return false;
   const [start, end] = map.meta.bosphorus;
   return s > start + 20 - SPANS[0] && s < end - 20 + SPANS[1];
 }

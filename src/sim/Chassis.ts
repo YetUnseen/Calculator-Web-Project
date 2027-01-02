@@ -33,10 +33,6 @@ const LOCKED_WHEEL_GRIP = 0.72;
 // At full strength, a bend that the traffic takes easily would throw a fast car off the road.
 const BEND_STRENGTH = 0.45;
 
-// With the keys released the car runs wide in a bend by this many seconds of turning, so bends
-// have to be steered through
-const RUN_WIDE = 0.14;
-
 // Below this speed (m/s) slip angles stop making sense and the car simply follows its wheels
 const ROLLING_SPEED = 3;
 const SLIDING_SPEED = 7;
@@ -109,6 +105,7 @@ export class Chassis {
   controls: {
     steer: number; // -1..1, what the driver asks for
     steering: boolean; // whether a steering key is held
+    sensitivity: number; // above 1 little steering turns the car more; full lock is always the same
     drive: number; // m/s^2 the engine asks of the driven wheels, negative in reverse or when engine braking
     brake: number; // m/s^2 the brakes ask for, never negative
     resist: number; // m/s^2 of rolling and air resistance
@@ -122,6 +119,7 @@ export class Chassis {
     this.controls = {
       steer: 0, // -1..1, what the driver asks for
       steering: false, // whether a steering key is held
+      sensitivity: 1,
       drive: 0, // m/s^2 the engine asks of the driven wheels, negative in reverse or when engine braking
       brake: 0, // m/s^2 the brakes ask for, never negative
       resist: 0, // m/s^2 of rolling and air resistance
@@ -237,7 +235,7 @@ export class Chassis {
     const grip = BASE_GRIP * this.gripMult * surfaceGrip;
     const sliding = clamp((v - ROLLING_SPEED) / (SLIDING_SPEED - ROLLING_SPEED), 0, 1);
 
-    const turnRate = this._wantedTurnRate(car, v, bend, grip * (frontLoad / (mass * GRAVITY * toRear / wheelbase)));
+    const turnRate = this._wantedTurnRate(v, grip * (frontLoad / (mass * GRAVITY * toRear / wheelbase)));
     this._steer(h, car, v, turnRate, grip * frontLoad, road.bank, sliding);
 
     // Slip angles of the axles
@@ -384,10 +382,10 @@ export class Chassis {
   }
 
   /**
-   * How fast the driver wants the car to turn. With the keys released they roughly
-   * follow the road; a held key asks for as hard a turn as the tyres will take.
+   * How fast the driver wants the car to turn. A held key asks for as hard a turn as the tyres will
+   * take. Released, the car goes straight on, wherever the road goes: nobody steers but the driver.
    */
-  _wantedTurnRate(car: DrivenBody, v: number, bend: number, grip: number) {
+  _wantedTurnRate(v: number, grip: number) {
     const { controls } = this;
     const absV = Math.abs(v);
     const limit = Math.min(
@@ -395,17 +393,8 @@ export class Chassis {
       absV * Math.tan(MAX_STEER_ANGLE) / this.wheelbase
     );
     // Letting go turns the wheel straight back: what is left of the old lock does not count
-    const asked = controls.steering ? Math.sign(controls.steer) * Math.pow(Math.abs(controls.steer), 1.28) : 0;
-    const follow = (controls.steering ? 1.7 * (1 - this.loose) : 6.5) * clamp(absV / 2.2, 0, 1);
-    const wide = controls.steering ? 0 : (bend / BEND_STRENGTH) * RUN_WIDE;
-    const wanted = bend + asked * limit * (0.9 + HANDBRAKE_TURN * this.loose) * (v < -0.05 ? -1 : 1) - (this._heading(car) + wide) * follow;
-    const most = limit * (1 + HANDBRAKE_TURN * (controls.steering ? this.loose : 0));
-    return clamp(wanted, -most, most);
-  }
-
-  /** Where the car is going compared with the road. While turning in, the driver also goes by where it points. */
-  _heading(car: DrivenBody) {
-    return car.yawRel + (this.controls.steering ? 0.5 : 1) * Math.atan2(this.slideSpeed, Math.max(Math.abs(car.speed), 4));
+    const asked = controls.steering ? Math.sign(controls.steer) * Math.pow(Math.abs(controls.steer), 1.28 / controls.sensitivity) : 0;
+    return asked * limit * (0.9 + HANDBRAKE_TURN * this.loose) * (v < -0.05 ? -1 : 1);
   }
 
   /**

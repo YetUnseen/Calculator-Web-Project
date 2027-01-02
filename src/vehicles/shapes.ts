@@ -219,6 +219,28 @@ const cityBus: Shape = {
   head: 'block', headAt: 0.2, headWrap: 0.16, tailAt: 0.27, livery: 'cityBus'
 };
 
+/** A new electric one: a taller windscreen, slim lamps, and nothing of an engine at the back. */
+const redBus: Shape = {
+  ...cityBus,
+  belt: [[0, 0.3], [0.05, 0.33], [1, 0.34]], roof: 0.955, nose: 0.14, rake: 0.16, bow: 0.13, head: 'slim', headAt: 0.215, headWrap: 0.22, tailAt: 0.3
+};
+
+/** With a joint behind the middle and a third axle. */
+const longBus: Shape = {
+  ...cityBus,
+  windows: [[0.012, 0.055], [0.062, 0.15], [0.156, 0.245], [0.251, 0.34], [0.346, 0.435], [0.441, 0.528], [0.622, 0.71], [0.716, 0.8], [0.806, 0.89], [0.896, 0.978]],
+  axles: [0.15, 0.475, 0.83]
+};
+
+/** Two decks: the glass of the body is that of the upper one, and the lower one is painted on. */
+const doubleBus: Shape = {
+  ...cityBus,
+  belt: [[0, 0.61], [0.05, 0.615], [1, 0.615]],
+  top: [[0, 0.95], [0.012, 0.975], [0.05, 0.993], [0.1, 1], [0.95, 1], [0.99, 0.99], [1, 0.965]],
+  windows: [[0.018, 0.13], [0.138, 0.27], [0.278, 0.41], [0.418, 0.55], [0.558, 0.69], [0.698, 0.83], [0.838, 0.965]],
+  axles: [0.215, 0.7], nose: 0.12, rake: 0.14, headAt: 0.165, tailAt: 0.22
+};
+
 /** A European tractor unit: the driver sits over the engine. */
 const cabOver: Shape = {
   ...coach,
@@ -268,6 +290,11 @@ export const SHAPES: Record<ArchetypeId, Shape> = {
   van,
   bus: coach,
   city_bus: cityBus,
+  red_bus: redBus,
+  west_bus: cityBus,
+  long_bus: longBus,
+  double_bus: doubleBus,
+  west_double_bus: doubleBus,
   semi: cabOver,
   big_rig: truck379,
   sahin,

@@ -70,7 +70,12 @@ export class Precipitation {
   set(kind: 'none' | 'rain' | 'snow') {
     this.kind = kind;
     this.uniforms.uIsSnow.value = kind === 'snow' ? 1 : 0;
-    this.geometry.instanceCount = kind === 'snow' ? Math.ceil(this.capacity * 0.8) : this.capacity;
+    this.setAmount(1);
+  }
+
+  /** How much of it falls, 0 to 1. */
+  setAmount(amount: number) {
+    this.geometry.instanceCount = Math.ceil(this.capacity * (this.kind === 'snow' ? 0.8 : 1) * amount);
   }
 
   /**

@@ -42,16 +42,27 @@ const inState = (page, wanted) => page.waitForFunction((s) => document.documentE
 const text = (page, selector) => page.locator(selector).innerText();
 const game = (page, run, value) => page.evaluate(`(${run})(window.__HIGHWAY_GAME__, ${JSON.stringify(value)})`);
 
-async function unlock(page, state = 'driving', frame = page) {
-  for (const key of '190311') await page.keyboard.press(key);
+/** The page opens into the game by itself, with the engine off. */
+async function begin(page, frame = page) {
+  await inState(frame, 'driving');
+  await startEngine(page, frame);
+}
+
+/** Every car is an automatic until the player wants something else: it starts with the brake held. */
+async function startEngine(page, frame = page) {
+  await frame.locator('#hud-tip').waitFor();
+  await page.keyboard.down('ArrowDown');
   await page.keyboard.press('Enter');
-  await inState(frame, state);
+  await frame.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
+  await page.keyboard.up('ArrowDown');
 }
 
 /** Runs the simulation ahead without waiting for it. */
 const skip = (page, seconds, input = {}) => game(page, `(g, [seconds, input]) => {
   Object.assign(g.drive.input, input);
-  for (let i = 0; i < seconds * 60 && !g.drive.player.crashed; i++) g.drive.step(1 / 60);
+  for (let i = 0; i < seconds * 60 && !g.drive.player.crashed; i++) {
+    g.drive.step(1 / 60);
+  }
 }`, [seconds, input]);
 
 const crash = async (page) => {
@@ -70,8 +81,9 @@ const crash = async (page) => {
 
 check('drives by keyboard for a few seconds', async (page) => {
   await page.goto(HOME);
-  assert.equal(await text(page, '#calc-display'), '0');
-  await unlock(page);
+  assert.equal(await page.title(), 'Highway Drive');
+  assert.ok(await page.locator('#loading-screen').isVisible());
+  await begin(page);
   await page.keyboard.down('w');
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 15);
   await page.keyboard.down('d');
@@ -83,15 +95,39 @@ check('drives by keyboard for a few seconds', async (page) => {
   await page.keyboard.up('ArrowDown');
 });
 
+check('opens into the game with what an older version saved', async (page) => {
+  await page.goto(`${HOME}package.json`);
+  await page.evaluate(() => localStorage.setItem('highway_drive_save_v1', JSON.stringify({
+    bank: 41250, activeCarId: 'g20_sport', ownedCars: ['starter_hatch', 'g20_sport'], carUpgrades: { g20_sport: { engine: 2 } },
+    settings: { muted: true, metric: false, bindings: { horn: 'KeyO', calculator: 'Backquote', radio: 'KeyJ' } }
+  })));
+  const stations = '{"volume":40,"presets":[{"title":"Night","raw":"dQw4w9WgXcQ"}]}';
+  await page.evaluate((stored) => localStorage.setItem('highway_radio_v1', stored), stations);
+  await page.goto(`${HOME}?debug`);
+  await inState(page, 'driving');
+  assert.match(await text(page, '#hud-bank'), /41,250/);
+  const saved = await game(page, `(g) => {
+    g.economy.save();
+    const { bank, activeCarId, ownedCars, carUpgrades, settings } = JSON.parse(localStorage.getItem('highway_drive_save_v1'));
+    return [bank, activeCarId, ownedCars, carUpgrades.g20_sport.engine, settings.metric, settings.bindings.horn];
+  }`);
+  assert.deepEqual(saved, [41250, 'g20_sport', ['starter_hatch', 'g20_sport'], 2, false, 'KeyO']);
+  // The old keys of the calculator and the radio do nothing any more, and what the radio stored is left alone
+  for (const key of ['Backquote', 'j', ',', '.']) await page.keyboard.press(key);
+  await inState(page, 'driving');
+  assert.equal(await page.evaluate(() => localStorage.getItem('highway_radio_v1')), stations);
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerHTML), /radio|youtube/i);
+});
+
 check('opens straight from disk', async (page) => {
   await page.goto(`file://${ROOT}index.html`);
-  await unlock(page);
+  await begin(page);
   assert.equal(await text(page, '#hud-speed'), '0');
 });
 
 check('loses, restarts, and restarts from every state', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await skip(page, 5, { throttle: 1 });
   for (let round = 1; round <= 3; round++) {
     await crash(page);
@@ -113,15 +149,11 @@ check('loses, restarts, and restarts from every state', async (page) => {
   await inState(page, 'crashed');
   await page.keyboard.press('r');
   await inState(page, 'driving');
-  await crash(page);
-  await page.keyboard.press('Backquote');
-  await inState(page, 'locked');
-  await unlock(page, 'crashed');
 });
 
 check('buys a car, upgrades it and drives every car', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await game(page, 'g => { g.economy.state.bank = 1e7; }');
   await page.keyboard.press('g');
   const ids = await page.locator('#garage-cars-grid [data-key]')
@@ -147,7 +179,7 @@ check('buys a car, upgrades it and drives every car', async (page) => {
 
 check('shows every camera in every weather', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await skip(page, 5, { throttle: 1 });
   for (let i = 0; i < 6; i++) {
     for (let camera = 0; camera < 4; camera++) await page.keyboard.press('v');
@@ -157,9 +189,67 @@ check('shows every camera in every weather', async (page) => {
   for (const key of 'mbnlzxcfuy') await page.keyboard.press(key);
 });
 
+check('shows signals, streak and money from the seat, where the engine is quieter', async (page) => {
+  const asked = [];
+  page.on('request', (request) => asked.push(request.url()));
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const engine = (test) => page.waitForFunction(`((level) => ${test})(window.__HIGHWAY_GAME__.audio._engineOut.gain.value)`);
+  await engine('level > 0.95');
+  for (let i = 0; i < 2; i++) await page.keyboard.press('v');
+  await engine('level < 0.4');
+  await game(page, "g => { g.loop.stop(); g.loop.start = () => {}; g.view.quality.setMode('MEDIUM'); }");
+  /** What the driver sees: green pixels among the instruments, and amber ones on the screen in the middle. Then the arrows as drawn. */
+  const look = () => game(page, `(g) => {
+    for (let i = 0; i < 4; i++) g.draw(1 / 15);
+    const read = (canvas) => {
+      const { width, height } = canvas, c = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
+      c.drawImage(canvas, 0, 0);
+      const { data } = c.getImageData(0, 0, width, height);
+      return (x0, x1, y0, y1, wanted) => {
+        let n = 0;
+        for (let y = Math.floor(height * y0); y < height * y1; y++) for (let x = Math.floor(width * x0); x < width * x1; x++) {
+          const i = (y * width + x) * 4;
+          if (wanted(data[i], data[i + 1], data[i + 2])) n++;
+        }
+        return Math.round(n / (width * height / 1e6));
+      };
+    };
+    const green = (r, g, b) => g > 130 && g > r * 1.6 && g > b * 1.3, amber = (r, g, b) => r > 170 && g > r * 0.5 && g < r * 0.85 && b < r * 0.45;
+    const seen = read(g.view.canvas), drawn = read(g.view.car.cockpit.cluster.canvas);
+    return { green: seen(0.35, 0.68, 0.5, 0.78, green), amber: seen(0.6, 0.82, 0.48, 0.78, amber), left: drawn(0, 0.5, 0, 1, green) > 1000, right: drawn(0.5, 1, 0, 1, green) > 1000 };
+  }`);
+  // Digital instruments, two dials, three dials, and a lorry. In none of them may the wheel hide the arrows
+  for (const car of ['starter_hatch', 'atmaca_sl', 'jdm_coupe', 'colossus_truck']) {
+    await game(page, `(g, car) => {
+      if (!g.economy.isOwned(car)) g.economy.state.ownedCars.push(car);
+      g.economy.selectCar(car);
+      g.changeCar();
+      g.restartDrive();
+      for (let i = 0; i < 12; i++) g.draw(1 / 15);
+    }`, car);
+    const before = (await look()).green;
+    const press = async (key) => {
+      await page.keyboard.press(key);
+      const { green, left, right } = await look();
+      return { left, right, more: green - before };
+    };
+    const both = await press('x'), left = await press('z'), right = await press('c'), none = await press('c');
+    assert.deepEqual([both, left, right, none].map((seen) => [seen.left, seen.right]), [[true, true], [true, false], [false, true], [false, false]]);
+    const counts = `${car}: hazard lights ${both.more}, left ${left.more}, right ${right.more}, none ${none.more}`;
+    assert.ok(both.more > 200 && Math.min(left.more, right.more) > 100 && Math.abs(none.more) < 30, counts);
+  }
+  await game(page, "g => { g.economy.selectCar('starter_hatch'); g.changeCar(); g.restartDrive(); g.economy.streakMult = 1; g.dashboard.refresh(); }");
+  const plain = (await look()).amber;
+  await game(page, 'g => { g.economy.streakMult = 2.4; g.dashboard.refresh(); }');
+  const streak = (await look()).amber;
+  assert.ok(streak > plain + 60, `the streak on the middle screen: ${plain}, then ${streak}`);
+  assert.deepEqual(asked.filter((url) => /youtu|ytimg/.test(url)), []);
+}, { viewport: { width: 960, height: 540 }, allow: /readback/ });
+
 check('drives through a city and back', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.press('Tab');
   await page.locator('[data-set-road="COAST"]').first().click();
   assert.equal(await game(page, 'g => g.view.route.map === null && g.economy.settings.road'), 'COAST');
@@ -167,7 +257,7 @@ check('drives through a city and back', async (page) => {
     const { drive } = g;
     const { player, traffic } = drive;
     const seen = new Set();
-    traffic.targetCount = 0;
+    drive.trafficLevel = -1;
     drive.input.throttle = 0.5;
     for (let i = 0; i < 60 * 240; i++) {
       traffic.vehicles.length = 0;
@@ -189,7 +279,7 @@ check('drives through a city and back', async (page) => {
 
 check('drives the real D-100 from end to end', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.press('Tab');
   await page.locator('[data-set-traffic="3"]').first().click();
   const busy = await game(page, `(g) => {
@@ -226,9 +316,186 @@ check('drives the real D-100 from end to end', async (page) => {
   assert.ok(Math.min(...seen) > 4, `houses along the road: ${seen}`);
 });
 
+check('leaves each road by every exit over a bridge', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const roads = await game(page, `(g) => {
+    const d100 = g.map, nma = d100.partner, out = [];
+    window.exits = [d100, d100.carriedOn(Infinity), nma, nma.carriedOn(Infinity)].flatMap((road, i) => road.branches.filter(({ exit, s }) => exit.over && (i % 2 === 0 || s > road.turnings[0].to)).map((branch) => ({ road, branch })));
+    return window.exits.map(({ branch }) => branch.exit.id);
+  }`);
+  assert.ok(roads.includes('sabiha') && roads.includes('akyazi'), roads.join());
+  const runs = roads.map((id, i) => [i, id, 'AUTO']);
+  runs.push([roads.indexOf('sabiha'), 'sabiha', 'MANUAL']);
+  for (const [i, id, gearbox] of runs) {
+    const end = await game(page, `(g) => {
+      const { drive, view } = g, { player, traffic } = drive, { road, branch: { s, map, exit } } = window.exits[${i}];
+      view.route.useMap(road, s - 260);
+      g.restartDrive();
+      const [{ to }] = map.turnings;
+      drive.setTransmission('${gearbox}');
+      for (let i = 0; i < 60 * 150 && player.s < to + 120 && !player.crashed; i++) {
+        const goal = player.s < s + 40 ? 9.9 : 2;
+        const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+        traffic.vehicles.length = 0;
+        drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
+        drive.input.throttle = player.speed < 19 ? 0.7 : 0;
+        if (player.shiftPrompt) player.putInGear(player.gear + Math.sign(player.shiftPrompt), true);
+        drive.step(1 / 60);
+        if (i % 90 === 0) g._redraw();
+      }
+      const { raw, way } = view.route.map.where(player.s);
+      return { took: view.route.map === map, past: Math.round(player.s - to), damage: player.damage, road: raw.motorway === exit.to.motorway && way === exit.to.way };
+    }`);
+    assert.ok(end.took && end.road && end.past >= 120 && end.damage === 0, `${id} ${gearbox}: ${JSON.stringify(end)}`);
+  }
+});
+
+check('breaks a toll barrier off, which flies high and lands again', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const flight = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, road = g.map.partner, { s } = road.tolls[0], said = new Set();
+    view.route.useMap(road, s - 260);
+    g.restartDrive();
+    for (let i = 0; i < 60 * 20 && player.s < s + 150; i++) {
+      traffic.vehicles.length = 0;
+      player.speed = 28;
+      player.yawRel = 0;
+      drive.step(1 / 60);
+      said.add(document.getElementById('hud-bonus-pill').textContent);
+      if (i % 20 === 0) g._redraw();
+    }
+    return { past: player.s > s + 100, crashed: player.crashed, said: [...said].join(' | ') };
+  }`);
+  assert.ok(flight.past && !flight.crashed, JSON.stringify(flight));
+  const [, metres] = flight.said.match(/flew (\d+) m high/) ?? [];
+  assert.ok(Number(metres) >= 5, flight.said);
+});
+
+check('has a stick and a third pedal only for whoever wants to shift', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const panel = page.locator('#hud-manual'), state = () => game(page, 'g => [g.drive.player.transmissionMode, g.drive.player.gear]');
+  const there = async (visible) => { await panel.waitFor({ state: visible ? 'visible' : 'hidden' }); };
+  await there(false);
+  assert.equal((await state())[0], 'AUTO');
+  await page.keyboard.press('m');
+  await there(false);
+  await page.keyboard.press('m');
+  await there(true);
+  assert.equal((await state())[0], 'MANUAL');
+  const stick = await page.locator('#hud-stick').boundingBox();
+  const tap = (x, y) => page.mouse.click(stick.x + stick.width * x, stick.y + stick.height * y);
+  // Without the clutch it stays where it is
+  const before = await state();
+  await tap(0.38, 0.79);
+  assert.deepEqual(await state(), before);
+  await page.keyboard.down('ShiftLeft');
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.input.clutch);
+  await tap(0.15, 0.79);
+  assert.deepEqual(await state(), ['MANUAL', 2]);
+  await page.mouse.move(stick.x + stick.width * 0.15, stick.y + stick.height * 0.79);
+  await page.mouse.down();
+  await page.mouse.move(stick.x + stick.width * 0.15, stick.y + stick.height * 0.21, { steps: 6 });
+  await page.mouse.up();
+  assert.deepEqual(await state(), ['MANUAL', 1]);
+  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.press('m');
+  await there(false);
+  assert.equal((await state())[0], 'AUTO');
+});
+
+check('shows the speed limit in every camera with every speedometer', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  // In the driver's seat it is among the car's own instruments
+  for (const style of ['digital', 'analog']) for (const camera of [0, 1, 3]) {
+    const seen = await game(page, `(g) => {
+      g.economy.setGaugeStyle('${style}');
+      g.economy.settings.camera = ${camera};
+      g.syncSettings();
+      g.dashboard.refresh();
+      g._redraw();
+      const sign = document.getElementById('${style === 'analog' ? 'hud-analog-cluster' : 'hud-limit'}'), box = sign.getBoundingClientRect();
+      if (box.width < 30 || box.bottom > innerHeight) return false;
+      if (sign.localName !== 'canvas') return Number(sign.textContent) >= 50;
+      // The dials are a picture: the ring of the sign is in the middle at the top
+      const copy = new OffscreenCanvas(1, 1).getContext('2d'), size = sign.width / 1024;
+      copy.drawImage(sign, -Math.round(442 * size), -Math.round(94 * size));
+      const [red, green, , alpha] = copy.getImageData(0, 0, 1, 1).data;
+      return alpha > 200 && red > 150 && green < 90;
+    }`);
+    assert.ok(seen, `${style}, camera ${camera}`);
+  }
+});
+
+check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes back onto the D-100', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const exit = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, branch = view.route.map.branches.find(({ exit }) => exit.id === 'kurtkoy');
+    view.route.startS = branch.s - 700;
+    g.restartDrive();
+    for (let i = 0; i < 60 * 70 && player.s < branch.s + 700; i++) {
+      const goal = player.s < branch.s - 200 ? 5.4 : player.s < branch.s + 40 ? 9.6 : 5;
+      const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+      traffic.vehicles.length = 0;
+      drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
+      drive.input.throttle = player.speed < 22 ? 0.7 : 0;
+      drive.step(1 / 60);
+      if (i % 30 === 0) g._redraw();
+    }
+    return { motorway: view.route.map === branch.map, past: player.s - branch.s, damage: player.damage };
+  }`);
+  assert.ok(exit.motorway && exit.past >= 700 && exit.damage === 0, JSON.stringify(exit));
+  const ends = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, { map } = view.route, ends = [];
+    for (let part = 0; part < 12; part++) {
+      const from = map.forkS + 900 + (map.endS - map.forkS - 2900) * part / 11;
+      view.route.startS = from;
+      g.restartDrive();
+      for (let i = 0; i < 60 * 8; i++) {
+        traffic.vehicles.length = 0;
+        player.d = 1.85;
+        player.yawRel = 0;
+        drive.input.throttle = 1;
+        drive.step(1 / 60);
+        if (i % 60 === 0) g._redraw();
+      }
+      if (view.route.map.raw !== map || player.crashed) throw new Error('lost at ' + player.s);
+      ends.push(Math.round(player.s - from));
+    }
+    return ends;
+  }`);
+  assert.ok(Math.min(...ends) > 40, `metres driven: ${ends}`);
+  // Round at the end, and off the way back onto the D-100
+  const turns = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, { network, chunks } = view.world, turns = [];
+    for (let turn = 0; turn < 2; turn++) {
+      const road = turn ? view.route.map : view.route.map.raw, { from, to } = road.carriedOn(Infinity).turnings[0];
+      view.route.startS = from - 200;
+      g.restartDrive();
+      for (let i = 0; i < 60 * 90 && player.s < to + 500; i++) {
+        traffic.vehicles.length = 0;
+        player.d = 1.85;
+        player.yawRel = 0;
+        player.speed = 30;
+        drive.step(1 / 60);
+        if (i % 20 === 0) g._redraw();
+      }
+      const { raw, way } = view.route.map.where(player.s);
+      const under = [...chunks.values()].some(({ strand, from: a, to: b }) => strand === network.current && a <= player.s && b > player.s);
+      turns.push([raw.motorway, way, player.s > to + 499, player.crashed, under].join(' '));
+    }
+    return turns;
+  }`);
+  assert.deepEqual(turns, ['true -1 true false true', 'false 1 true false true']);
+});
+
 check('pauses when left, holds no keys, and remembers settings', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await page.keyboard.down('w');
   await page.keyboard.down('a');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -251,7 +518,7 @@ check('pauses when left, holds no keys, and remembers settings', async (page) =>
   await page.keyboard.press('o');
   assert.equal(await game(page, 'g => g.economy.settings.bindings.horn'), 'KeyO');
   await page.reload();
-  await unlock(page);
+  await begin(page);
   assert.deepEqual(await game(page, 'g => [g.economy.settings.muted, g.economy.settings.bindings.horn]'), [true, 'KeyO']);
   await page.keyboard.down('o');
   assert.equal(await game(page, 'g => g.drive.input.horn'), true);
@@ -261,7 +528,7 @@ check('pauses when left, holds no keys, and remembers settings', async (page) =>
 
 check('fits every window size', async (page) => {
   await page.goto(HOME);
-  await unlock(page);
+  await begin(page);
   for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 640], [2560, 1080], [800, 600]]) {
     await page.setViewportSize({ width, height });
     await page.waitForFunction(([w, h]) => {
@@ -283,7 +550,7 @@ check('plays with a gamepad', async (page) => {
     navigator.getGamepads = () => [pad];
   });
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const pad = (run) => page.evaluate(`(${run})(window.testPad)`);
   const twoFrames = () => page.evaluate(() => new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -316,9 +583,9 @@ check('can be lost inside a page that forbids gamepads and storage', async (page
   await page.setContent(`<iframe sandbox="allow-scripts" allow="gamepad 'none'"
     style="width: 760px; height: 420px" src="${HOME}?debug"></iframe>`);
   const frame = await (await page.waitForSelector('iframe')).contentFrame();
-  await frame.waitForSelector('#calc-display');
-  await page.click('iframe', { position: { x: 5, y: 5 } });
-  await unlock(page, 'driving', frame);
+  await inState(frame, 'driving');
+  await page.click('iframe', { position: { x: 5, y: 200 } });
+  await begin(page, frame);
   await crash(frame);
   await frame.locator('#btn-crash-restart').click();
   await inState(frame, 'driving');
@@ -327,8 +594,6 @@ check('can be lost inside a page that forbids gamepads and storage', async (page
 check('shows a way out when the game cannot be loaded', async (page) => {
   await page.route('**/game.js*', (route) => route.abort());
   await page.goto(HOME);
-  for (const key of '190311') await page.keyboard.press(key);
-  await page.keyboard.press('Enter');
   await page.locator('#btn-loading-retry').waitFor();
   await page.unroute('**/game.js*');
   await page.locator('#btn-loading-retry').click();
@@ -337,9 +602,13 @@ check('shows a way out when the game cannot be loaded', async (page) => {
 
 check('plays by touch on a phone', async (page) => {
   await page.goto(HOME);
-  for (const digit of '190311') await page.locator('.calc-keypad button', { hasText: new RegExp(`^${digit}$`) }).tap();
-  await page.locator('.calc-keypad button', { hasText: /^=$/ }).tap();
   await inState(page, 'driving');
+  const finger = { pointerType: 'touch', isPrimary: true };
+  assert.ok(await page.locator('.touch-clutch').isHidden() && await page.locator('#touch-stick').isHidden());
+  await page.locator('[data-touch="brake"]').dispatchEvent('pointerdown', { ...finger, pointerId: 3 });
+  await page.locator('.touch-start:visible').dispatchEvent('pointerdown', { ...finger, pointerId: 4 });
+  await page.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
+  await page.locator('[data-touch="brake"]').dispatchEvent('pointerup', { ...finger, pointerId: 3 });
   await page.locator('[data-touch="throttle"]').dispatchEvent('pointerdown', { pointerId: 5, pointerType: 'touch', isPrimary: true });
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 10);
   assert.equal(await page.evaluate(() => window.scrollY + document.documentElement.scrollLeft), 0);
@@ -347,7 +616,7 @@ check('plays by touch on a phone', async (page) => {
 
 check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   await game(page, 'g => { g.loop.stop(); g.loop.start = () => {}; }');
   const fingers = await page.context().newCDPSession(page);
   const touch = (type, ...points) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -392,7 +661,7 @@ check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
   await touch('touchEnd');
   await game(page, 'g => g.editTouch(false)');
   await page.reload();
-  await unlock(page);
+  await begin(page);
   const kept = await game(page, 'g => g.economy.settings.touch');
   assert.deepEqual([kept.steering, kept.swapped], ['ARROWS', true]);
   const now = await at('[data-group="signals"]');
@@ -401,7 +670,7 @@ check('steers a phone by slider, arrows, wheel and tilt', async (page) => {
 
 check('turns the camera, changes the drive mode and shows the map', async (page) => {
   await page.goto(`${HOME}?debug`);
-  await unlock(page);
+  await begin(page);
   const yaw = () => game(page, 'g => Math.abs(g.view.rig.yaw)');
   await page.mouse.move(480, 250);
   await page.mouse.down();
@@ -434,6 +703,23 @@ check('turns the camera, changes the drive mode and shows the map', async (page)
   assert.notEqual(await text(page, '#guide-next'), '');
 }, { viewport: { width: 960, height: 540 }, allow: /readback/ });
 
+check('lets the weather change, pays a goal, and takes a picture', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  assert.equal(await game(page, 'g => g.economy.settings.weatherChanges'), true);
+  await game(page, 'g => { g.view.changeWeather(3, 0.5); g.economy.state.goals.passes.have = 24; g.drive._emit("goal", g.economy.countGoal("passes")); }');
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.weather.name === 'Rain');
+  assert.equal(await game(page, 'g => g.economy.state.goals.passes.paid'), 1);
+  await page.keyboard.press('o');
+  await inState(page, 'photo');
+  await page.locator('[data-photo-weather="1"]').click();
+  const [picture] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-photo-save').click()]);
+  assert.match(picture.suggestedFilename(), /\.jpg$/);
+  await page.keyboard.press('Escape');
+  await inState(page, 'paused');
+  assert.equal(await game(page, 'g => g.drive.weather.name'), 'Afternoon');
+});
+
 check('meets somebody in an online room', async (page) => {
   const port = 20000 + Math.floor(Math.random() * 20000);
   const rooms = spawn(process.execPath, [join(ROOT, 'server/room-server.cjs')], { env: { ...process.env, PORT: String(port) } });
@@ -441,7 +727,7 @@ check('meets somebody in an online room', async (page) => {
   try {
     await new Promise((resolve) => rooms.stdout.once('data', resolve));
     await page.goto(`${HOME}?debug&rooms=ws://localhost:${port}`);
-    await unlock(page);
+    await begin(page);
     await page.keyboard.press('i');
     await inState(page, 'rooms');
     await page.fill('#rooms-name', 'Ada i');

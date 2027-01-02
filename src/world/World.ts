@@ -1,24 +1,28 @@
 import { Group, Matrix4, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { Sun } from '../render/SunShadows';
-import type { Weather } from '../data/weather';
+import { lerp } from '../core/math';
+import { WEATHER_PRESETS, type Weather } from '../data/weather';
 import { MAX_LAMPS, shared } from '../render/shared';
 import { Sky } from '../render/Sky';
 import type { Tier } from '../render/quality';
+import type { D100Map, Way } from '../sim/d100';
 import type { CityRouteController } from '../sim/route';
-import { LOOKS, type Look } from './looks';
+import { LOOKS, mixLooks, type Look } from './looks';
 import { CityBlock, type CityMaterials } from './City';
 import { facadeMaterial } from './facade';
 import { Forest } from './Forest';
 import { Land } from './Land';
 import { CHUNK_LENGTH, RoadChunk, type ChunkMaterials, type Lamp } from './RoadChunk';
-import { RoadNetwork, type Strand } from './RoadNetwork';
+import { RoadNetwork, Strand } from './RoadNetwork';
 import { Roadside } from './Roadside';
 import { Terrain } from './Terrain';
-import type { Flow } from '../sim/flow';
+import { newFlow, type Flow } from '../sim/flow';
 import { Water } from './Water';
 import { IstanbulBlock, IstanbulSkyline, type RealMaterials } from './Istanbul';
 import { IstanbulSigns } from './istanbulSigns';
 import { propMaterial, roadMaterial, streetMaterial } from './materials';
+import { Planes } from './planes';
+import { TollBarriers } from './tollPlaza';
 import { signMaterial } from './signs';
 
 const REBASE_DISTANCE = 2048;
@@ -44,14 +48,19 @@ export class World {
   private readonly roadsides = new Map<string, Roadside>();
   private readonly blocks = new Map<string, CityBlock | IstanbulBlock>();
   private unfinished: IstanbulBlock[] = [];
+  /** Those beside a road that is not shown yet, whose trees are not either. */
+  private readonly unplanted = new Set<IstanbulBlock>();
   /** What is still to be put beside new parts of the road, one thing a frame. */
   private readonly waiting: { key: string; make: () => void }[] = [];
-  private skyline: IstanbulSkyline | null = null;
-  private boards: IstanbulSigns | null = null;
+  private readonly skylines = new Map<D100Map, IstanbulSkyline>();
+  private readonly boards = { [1]: new Map<D100Map, IstanbulSigns>(), [-1]: new Map<D100Map, IstanbulSigns>() };
   private readonly materials: ChunkMaterials & CityMaterials & RealMaterials;
   private readonly lamps: Lamp[] = [];
+  /** The barriers of the toll plaza that is nearest. */
+  readonly barriers: TollBarriers;
+  readonly planes: Planes;
   /** How busy the road is. */
-  flow: Flow = { load: 1, pace: 1 };
+  flow: Flow = newFlow();
 
   constructor(renderer: WebGLRenderer, private readonly scene: Scene, private readonly route: CityRouteController, private tier: Tier) {
     this.network = new RoadNetwork(route, tier.viewDistance);
@@ -60,7 +69,9 @@ export class World {
     this.sky = new Sky(renderer, tier.cloudWidth, tier.cloudSteps);
     this.materials = { road: roadMaterial(), ground: this.terrain.material, prop: propMaterial(), facade: facadeMaterial(), sign: signMaterial(), street: streetMaterial() };
     this.group.add(this.terrain.group, this.forest.group, this.water.mesh);
-    scene.add(this.sky.dome, this.sun, this.group);
+    this.barriers = new TollBarriers(this.materials.prop);
+    this.planes = new Planes(this.materials.prop, (mesh) => scene.add(mesh));
+    scene.add(this.sky.dome, this.sun, this.group, this.barriers.mesh);
     this.applyTier();
   }
 
@@ -86,28 +97,48 @@ export class World {
   }
 
   setWeather(index: number, weather: Weather, instantly = false) {
-    const look = this.look = LOOKS[index];
-    this.sky.setLook(look, instantly);
+    this.look = LOOKS[index];
+    this.sky.setLook(this.look, instantly);
     this.scene.environment = this.sky.environment;
+    this.light(weather.isNight ? 1 : 0, weather.wetRoad ? 1 : 0, weather.snowy ? 1 : 0, weather.precip === 'rain' ? 1 : 0);
+  }
+
+  /** Lets one weather go over into another, `t` from 0 to 1. The light from the sky takes some work, so it is renewed now and then. */
+  blendWeather(from: number, to: number, t: number, renew: boolean) {
+    const a = WEATHER_PRESETS[from], b = WEATHER_PRESETS[to];
+    const share = (is: (weather: Weather) => boolean) => lerp(is(a) ? 1 : 0, is(b) ? 1 : 0, t);
+    this.look = mixLooks(LOOKS[from], LOOKS[to], t, a.isNight, b.isNight);
+    this.sky.tint(this.look);
+    if (renew) {
+      this.sky.renewEnvironment();
+      this.scene.environment = this.sky.environment;
+    }
+    this.light(share((weather) => weather.isNight), share((weather) => weather.wetRoad), share((weather) => weather.snowy), share((weather) => weather.precip === 'rain'));
+  }
+
+  private light(night: number, wet: number, snow: number, rain: number) {
+    const { look } = this;
     this.scene.environmentIntensity = look.ambient;
     this.sun.position.copy(shared.uSunDir.value).multiplyScalar(100);
     this.sun.color.setRGB(...look.sunColor);
     this.sun.intensity = look.sunPower;
     shared.uSunlight.value.set(...look.sunColor).multiplyScalar(look.sunPower / Math.PI);
-    shared.uNight.value = weather.isNight ? 1 : 0;
-    shared.uWet.value = weather.wetRoad ? 1 : 0;
-    shared.uSnow.value = weather.snowy ? 1 : 0;
-    shared.uWind.value = weather.precip === 'rain' ? 1.8 : 1;
+    shared.uNight.value = night;
+    shared.uWet.value = wet;
+    shared.uSnow.value = snow;
+    shared.uWind.value = 1 + rain * 0.8;
     this.scene.updateMatrixWorld();
   }
 
   /** Starts over at the beginning of the road. */
   reset() {
+    this.planes.reset();
     for (const chunk of this.chunks.values()) chunk.dispose();
     this.chunks.clear();
     for (const block of this.blocks.values()) block.dispose();
     this.blocks.clear();
     this.unfinished = [];
+    this.unplanted.clear();
     this.waiting.length = 0;
     for (const roadside of this.roadsides.values()) roadside.dispose();
     this.roadsides.clear();
@@ -118,20 +149,43 @@ export class World {
     this.network.reset();
     this.origin.set(0, 0, 0);
     this.group.position.set(0, 0, 0);
-    if (!this.route.map) {
-      this.skyline?.dispose();
-      this.skyline = null;
+    const { map } = this.route;
+    for (const [raw, skyline] of this.skylines) {
+      if (map && (raw === map.raw || raw === map.where(-Infinity).raw)) continue;
+      skyline.dispose();
+      this.skylines.delete(raw);
     }
+  }
+
+  /** The road goes on as another one, or the player took the exit to one: its towers join those that are there already. */
+  private changeMap() {
+    const { map } = this.route;
+    this.land.map = map;
+    if (map) this.addSkyline(map.raw);
+  }
+
+  private addSkyline(raw: D100Map) {
+    if (this.skylines.has(raw)) return;
+    const skyline = new IstanbulSkyline(raw, new Strand(this.route.fork(null, raw), null, -Infinity, null, 0), this.materials);
+    this.group.add(skyline.group);
+    this.skylines.set(raw, skyline);
+  }
+
+  /** Draws those far things that are only drawn when they come near. Returns whether something is still missing. */
+  private updateSkylines(playerS: number, idle: boolean) {
+    const at = this.route.map?.where(playerS);
+    return (at && this.skylines.get(at.raw)?.update(at.s, idle)) ?? false;
   }
 
   /** Makes everything near the start at once. Yields between parts, so the page stays alive. */
   * prepare(playerS: number) {
     const { map } = this.route;
     this.land.map = map;
-    if (map && !this.skyline) {
-      this.boards ??= new IstanbulSigns(map);
-      this.skyline = new IstanbulSkyline(map, this.network.current, this.materials);
-      this.group.add(this.skyline.group);
+    if (map && !this.skylines.has(map.raw)) {
+      this.addSkyline(map.raw);
+      yield;
+      // Painted now, so that the picture does not stutter at the exit
+      for (const each of [map.raw, map.raw.partner]) if (each) this.signsOf(each, 1);
       yield;
     }
     this.network.update(playerS);
@@ -141,7 +195,7 @@ export class World {
     while (this.terrain.update(at.x, at.y, at.z, 14) > 0) yield;
     while (this.updateChunks(playerS, 3)) yield;
     while (this.forest.update(at, this.network.current, playerS, 24)) yield;
-    while (this.skyline?.update(playerS, true)) yield;
+    while (this.updateSkylines(playerS, true)) yield;
   }
 
   private updateLand(playerS: number) {
@@ -153,10 +207,19 @@ export class World {
     land.changes = [];
   }
 
+  /** The signs of a surveyed road, for one of the ways along it. */
+  private signsOf(raw: D100Map, way: Way) {
+    const boards = this.boards[way];
+    let signs = boards.get(raw);
+    if (!signs) boards.set(raw, signs = new IstanbulSigns(raw, way));
+    return signs;
+  }
+
   private build(key: string, strand: Strand, from: number, to: number) {
     const { map } = strand.route;
     if (map) {
-      const real = new IstanbulBlock(strand, map, this.land, this.boards!, from, to, this.materials);
+      const { raw, way } = map.where((from + to) / 2);
+      const real = new IstanbulBlock(strand, map, this.land, this.signsOf(raw, way), from, to, this.materials);
       this.blocks.set(key, real);
       this.group.add(real.group);
       this.unfinished.push(real);
@@ -175,10 +238,11 @@ export class World {
     const wanted: { key: string; strand: Strand; from: number; to: number; dist: number }[] = [];
     const keep = new Set<string>();
     network.strands.forEach((strand) => {
-      const start = Math.max(strand.from, playerS - BEHIND);
+      const start = Math.max(strand.from, strand.since, playerS - BEHIND);
       const index0 = Math.floor(start / CHUNK_LENGTH);
       for (let k = index0; k * CHUNK_LENGTH < strand.to; k++) {
         const from = Math.max(k * CHUNK_LENGTH, strand.from);
+        if (strand.hides(from)) continue;
         // Roads that have not begun are drawn by the one they split from
         const to = (k + 1) * CHUNK_LENGTH;
         const key = `${this.nameOf(strand)}/${k}`;
@@ -189,7 +253,7 @@ export class World {
     // Behind a fork the chunks still belong to the road the car came from
     for (const [key, chunk] of chunks) {
       if (keep.has(key)) continue;
-      const parentPart = chunk.strand === network.current.parent && chunk.from < network.current.from + CHUNK_LENGTH && chunk.to > playerS - BEHIND;
+      const parentPart = chunk.strand === network.current.parent && !chunk.strand.gone && chunk.from < network.current.from + CHUNK_LENGTH && chunk.to > playerS - BEHIND;
       if (parentPart) continue;
       chunk.dispose();
       chunks.delete(key);
@@ -198,6 +262,7 @@ export class World {
       const block = this.blocks.get(key);
       if (block) {
         this.blocks.delete(key);
+        this.unplanted.delete(block as IstanbulBlock);
         this.forest.plant(block, null);
         block.dispose();
         this.unfinished = this.unfinished.filter((other) => other !== block);
@@ -212,7 +277,8 @@ export class World {
     // Houses that were begun come first, a part at a time
     for (let i = 0; i < (budget > 1 ? 12 : 1) && this.unfinished.length; i++) if (this.unfinished[0].advance()) {
       const done = this.unfinished.shift()!;
-      this.forest.plant(done, done.trees);
+      if (done.from < done.strand.waits) this.forest.plant(done, done.trees);
+      else this.unplanted.add(done);
     }
     if (this.unfinished.length && budget === 1) return wanted.length + 1;
     for (const { key, strand, from, to } of wanted.slice(0, budget)) {
@@ -229,6 +295,19 @@ export class World {
     return Math.max(0, wanted.length - budget) + this.waiting.length + this.unfinished.length;
   }
 
+  /** Shows what was built in advance, once its road is there. */
+  private showWaiting() {
+    for (const [key, { strand, from, group }] of this.chunks) {
+      const shown = from < strand.waits;
+      if (group.visible === shown && shown) continue;
+      for (const part of [group, this.roadsides.get(key)?.group, this.blocks.get(key)?.group]) if (part) part.visible = shown;
+    }
+    for (const block of this.unplanted) if (block.from < block.strand.waits) {
+      this.unplanted.delete(block);
+      this.forest.plant(block, block.trees);
+    }
+  }
+
   private readonly names = new WeakMap<Strand, number>();
   private nameCount = 0;
   private nameOf(strand: Strand) {
@@ -241,6 +320,7 @@ export class World {
   update(dt: number, playerS: number, eye: Vector3) {
     const { network, origin, shift } = this;
     network.update(playerS);
+    if (this.land.map !== this.route.map) this.changeMap();
     this.updateLand(playerS);
 
     const at = network.current.path.point(playerS, 0, 0, new Vector3());
@@ -253,7 +333,9 @@ export class World {
     }
     this.terrain.update(at.x, at.y + 2, at.z, 0);
     const busy = this.updateChunks(playerS, 1) > 0;
-    this.skyline?.update(playerS, !busy);
+    network.settled = !busy;
+    this.showWaiting();
+    this.updateSkylines(playerS, !busy);
     this.forest.update(at, network.current, playerS, 1);
 
     this.water.mesh.position.set(at.x, this.water.mesh.position.y, at.z);
@@ -276,7 +358,7 @@ export class World {
     lamps.length = 0;
     if (night) {
       for (const chunk of this.chunks.values()) {
-        for (const lamp of chunk.lamps) {
+        if (chunk.group.visible) for (const lamp of chunk.lamps) {
           const dist = Math.hypot(lamp.x - origin.x - eye.x, lamp.z - origin.z - eye.z);
           if (dist < 130) lamps.push(lamp);
         }
@@ -290,6 +372,12 @@ export class World {
       shared.uLamps.value[i].set(lamp.x - origin.x, lamp.y, lamp.z - origin.z, lamp.power);
     }
     shared.uLampCount.value = count;
+  }
+
+  /** Opens the barriers of a toll plaza near the player, for whoever comes. */
+  moveBarriers(dt: number, playerS: number, others: Iterable<{ s: number; d: number }>, player: { s: number; d: number; speed: number }) {
+    const { current } = this.network, gate = current.route.gateNear(playerS, 900);
+    this.barriers.update(dt, gate, gate ? [...others, player] : [], (s, d, up, out) => this.toScene(current, s, d, up, out), gate ? current.route.getHeading(gate.s) : 0);
   }
 
   /** Turns a place on a road into one in the scene. */

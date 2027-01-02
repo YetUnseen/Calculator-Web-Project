@@ -1,16 +1,18 @@
 import { BufferAttribute, BufferGeometry } from 'three';
-import { Builder, type Finish, type Point2 } from '../render/Builder';
+import { Builder, type Finish } from '../render/Builder';
 
 /** What moves in the cabin. Everything is one mesh, drawn in one go: every point says which of these it hangs on. */
 export const BONE = {
-  still: 0, wheel: 1, leftPaddle: 2, rightPaddle: 3, leftHand: 4, leftArm: 5, leftShoulder: 6, rightHand: 7, rightArm: 8, rightShoulder: 9, lever: 10, handbrake: 11, leftWiper: 12, rightWiper: 13
+  still: 0, wheel: 1, leftPaddle: 2, rightPaddle: 3, leftHand: 4, leftArm: 5, leftShoulder: 6, rightHand: 7, rightArm: 8, rightShoulder: 9, lever: 10, handbrake: 11, leftWiper: 12, rightWiper: 13,
+  /** What is only there with a stick, and only without one. */
+  manual: 14, automatic: 15, clutch: 16
 } as const;
 export type Bone = (typeof BONE)[keyof typeof BONE];
-export const BONES = 14;
+export const BONES = 17;
 
 /**
- * Who sees what: only the driver, everybody if somebody drives, everybody, only others, and others if somebody drives.
- * In this order, so that each sees one piece: from `own` to `both`, from `hands` to `person`, or from `both` to `others`.
+ * Who sees what. In this order, so that what the driver sees, and what the others see with or without somebody at the
+ * wheel, each lies in one piece: from `own` to `both`, from `hands` to `person`, or from `both` to `others`.
  */
 export const SECTIONS = ['own', 'hands', 'both', 'others', 'person'] as const;
 export type Section = (typeof SECTIONS)[number];
@@ -50,14 +52,6 @@ export class CabinBuilder extends Builder {
     return super.vertex(x, y, z, nx, ny, nz);
   }
 
-  override box(w: number, h: number, d: number, bevel = 0) {
-    return super.box(w, h, d, this.fine ? bevel : 0);
-  }
-
-  override lathe(points: readonly Point2[], sides = 12, sharp = false) {
-    return super.lathe(points, this.fine ? sides : Math.max(7, Math.round(sides * 0.4)), sharp);
-  }
-
   /** Draws whatever `draw` adds in the space of something that moves. */
   on(bone: Bone, draw: () => void) {
     const before = this.bone;
@@ -85,17 +79,17 @@ export class CabinBuilder extends Builder {
     return this;
   }
 
-  /** Adds a part from Blender, made of these materials. */
-  part({ points, normals, roles, open, index }: Part, finishes: readonly Finish[]) {
-    const start = this.vertexCount, dim = this.dim;
+  /** Adds a part from Blender, made of these materials. `mirrored`: with left and right swapped. */
+  part({ points, normals, roles, open, index }: Part, finishes: readonly Finish[], mirrored = false) {
+    const start = this.vertexCount, dim = this.dim, x = mirrored ? -1 : 1;
     let role = -1;
     for (let i = 0; i < roles.length; i++) {
       if (roles[i] !== role) this.use(finishes[role = roles[i]]);
       this.dim = dim * open[i];
-      this.vertex(points[i * 3], points[i * 3 + 1], points[i * 3 + 2], normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
+      this.vertex(points[i * 3] * x, points[i * 3 + 1], points[i * 3 + 2], normals[i * 3] * x, normals[i * 3 + 1], normals[i * 3 + 2]);
     }
     this.dim = dim;
-    for (let i = 0; i < index.length; i += 3) this.triangle(start + index[i], start + index[i + 1], start + index[i + 2]);
+    for (let i = 0; i < index.length; i += 3) this.triangle(start + index[i], start + index[i + (mirrored ? 2 : 1)], start + index[i + (mirrored ? 1 : 2)]);
     return this;
   }
 

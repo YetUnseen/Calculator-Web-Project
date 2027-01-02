@@ -98,7 +98,7 @@ export class PlayerCar {
     this.plates = buildPlates(modelInfo(archetype)?.plates ?? {}, this.shape.z0, custom.plateText || plateNumber(archetype), custom);
     this.plates.matrixAutoUpdate = false;
     scene.add(this.model.mesh, this.wheels.mesh, this.cabin, this.plates);
-    this.cockpit = new Cockpit(this.model.lines, archetype, specs.name, mirrors, custom);
+    this.cockpit = new Cockpit(this.model.lines, archetype, mirrors, custom);
     this.cabin.add(this.cockpit.group);
     scene.add(...this.model.openWindows());
     this.model.mesh.castShadow = this.wheels.mesh.castShadow = false;

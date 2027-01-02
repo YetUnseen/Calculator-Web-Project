@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import sounds from '../../data/sounds/index.json' with { type: 'json' };
-import { VOICES } from '../../src/audio/voices';
+import { voiceOf } from '../../src/audio/voices';
 import { cabinOf } from '../../src/cockpit/cabins';
 import { ARCHETYPES } from '../../src/data/archetypes';
 import { PLAYER_CARS } from '../../src/data/cars';
@@ -65,7 +65,7 @@ test('mirrors, wings and pipes can be built for every car and every wing', () =>
 test('every engine has its recordings, from idle to the red line', () => {
   const banks = sounds.banks as Record<string, { file: string; rpm: number; loop: number[] }[]>;
   for (const { id } of PLAYER_CARS) {
-    const voice = VOICES[id];
+    const voice = voiceOf(id);
     assert.ok(voice, `${id} has a voice`);
     if (!voice.bank) continue;
     const loops = banks[voice.bank];

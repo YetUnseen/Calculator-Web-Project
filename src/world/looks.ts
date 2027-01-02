@@ -103,3 +103,29 @@ export function sunDirection({ sunHeight, sunTurn }: Look): [number, number, num
   const turn = (sunTurn * Math.PI) / 180;
   return [Math.sin(turn) * Math.cos(up), Math.sin(up), -Math.cos(turn) * Math.cos(up)];
 }
+
+const NUMBERS = ['sunTurn', 'glowAmount', 'skyFall', 'ambient', 'cloudCover', 'cloudDensity', 'stars', 'exposure', 'saturation', 'contrast', 'bloom', 'mist'] as const;
+const TRIPLES = ['zenith', 'horizon', 'glow', 'halo', 'ground', 'haze', 'cloudLight', 'cloudShade'] as const;
+
+/** The look between two others, `t` from 0 to 1. The sun sets before the moon comes up, and the other way round. */
+export function mixLooks(a: Look, b: Look, t: number, isNightA: boolean, isNightB: boolean): Look {
+  const mix = (p: number, q: number) => p + (q - p) * t;
+  const out = { ...b } as { -readonly [K in keyof Look]: Look[K] };
+  for (const key of NUMBERS) out[key] = mix(a[key], b[key]);
+  for (const key of TRIPLES) out[key] = a[key].map((value, i) => mix(value, b[key][i])) as [number, number, number];
+  // By how far one sees, not evenly in metres
+  out.sight = 1 / mix(1 / a.sight, 1 / b.sight);
+  if (isNightA === isNightB) {
+    out.sunHeight = mix(a.sunHeight, b.sunHeight);
+    out.sunPower = mix(a.sunPower, b.sunPower);
+    out.sunDisc = mix(a.sunDisc, b.sunDisc);
+    out.sunColor = a.sunColor.map((value, i) => mix(value, b.sunColor[i])) as [number, number, number];
+    return out;
+  }
+  const leaves = t < 0.5, one = leaves ? a : b, there = leaves ? 1 - t * 2 : t * 2 - 1, isMoon = leaves ? isNightA : isNightB;
+  out.sunColor = one.sunColor;
+  out.sunPower = one.sunPower * there;
+  out.sunDisc = one.sunDisc * there;
+  out.sunHeight = isMoon ? one.sunHeight : one.sunHeight * there + (1 - there) * 0.5;
+  return out;
+}

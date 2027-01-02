@@ -2,9 +2,12 @@ import { wide } from '../core/lanes';
 import { Color, Matrix4, Quaternion, Euler, Vector3, type Scene } from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
+import { BUS_LINES, busAt, lineOf } from '../data/buses';
 import { Glares, GroundPatches } from '../render/Glow';
-import type { HighwayTraffic } from '../sim/traffic';
-import type { HazardInfo, Npc, RoadBounds } from '../sim/types';
+import { ACROSS, LINK_ONE_WAY } from '../sim/d100';
+import { FORK_AFTER_EXIT, splitAt } from '../sim/route';
+import { PATROL_D, pickPaint, type HighwayTraffic } from '../sim/traffic';
+import type { HazardInfo, Npc, RadarInfo, RoadBounds } from '../sim/types';
 import { shared } from '../render/shared';
 import { CHUNK_LENGTH } from '../world/RoadChunk';
 import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
@@ -42,12 +45,9 @@ interface Extra {
   lane: number;
   /** Metres driven since it began to turn off. */
   away: number;
+  /** Whether it came towards us and now follows round a turning. */
+  follows?: boolean;
 }
-
-/** Metres along the D-100 where line 500T ends, at Cevizlibağ. West of there, buses are coaches again. */
-const END_500T = 51500;
-const YELLOW = new Color(0xf2b705);
-const is500T = (strand: Strand, s: number) => strand.route.map !== null && s < END_500T;
 
 interface Shown {
   npc: Npc;
@@ -64,6 +64,7 @@ const body = new Matrix4();
 const tilt = new Matrix4();
 const patch = new Matrix4();
 const point = new Vector3();
+const place = { u: 0, d: 0 };
 const turn = new Quaternion();
 const euler = new Euler(0, 0, 0, 'YXZ');
 const size = new Vector3();
@@ -72,9 +73,9 @@ const lights: Lights = { brake: 0, on: 0, left: 0, right: 0, beacon: 0 };
 
 /** Everything the lamps and the body of a car do to the road and the air around it. */
 export class CarGlow {
-  readonly shade = new GroundPatches(96, 'shade');
-  readonly light = new GroundPatches(72, 'light');
-  readonly glares = new Glares(360);
+  readonly shade = new GroundPatches(200, 'shade');
+  readonly light = new GroundPatches(150, 'light');
+  readonly glares = new Glares(900);
 
   constructor(scene: Scene) {
     scene.add(this.shade.mesh, this.light.mesh, this.glares.mesh);
@@ -169,6 +170,7 @@ export class TrafficView {
   private readonly oncoming: Extra[] = [];
   private readonly ghosts: Extra[] = [];
   private readonly hazard = {} as HazardInfo;
+  private readonly radar = {} as RadarInfo;
   private readonly bounds = {} as RoadBounds;
   private strand: Strand | null = null;
   private frame = 0;
@@ -186,44 +188,57 @@ export class TrafficView {
 
   /** The kinds of car that can turn up, so that they can be made before the drive starts. */
   static readonly types: ArchetypeId[] = [
-    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', 'city_bus', 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
+    'sedan', 'hatchback', 'suv', 'wagon', 'coupe', 'pickup', 'van', 'taxi', 'semi', 'bus', ...BUS_LINES.map(({ id }) => id), 'police', 'ev_hyper', 'drift_coupe', 'sport_suv', 'gt_v8'
   ];
 
   /** @param headlights how strongly other drivers' lamps shine in this weather */
   update(dt: number, alpha: number, playerS: number, headlights: number, night: number, eye: Vector3) {
     const { current } = this.world.network;
-    if (this.strand !== current) this.changeRoad(current, playerS);
+    if (this.strand !== current) this.changeRoad(current);
     this.frame++;
     this.nearCount = this.litCount = 0;
     this.drawTraffic(dt, alpha, playerS, headlights, night, eye);
     this.driveGhosts(dt, playerS, headlights, night, eye);
     this.driveOncoming(dt, playerS, headlights, night, eye);
     this.drawHazard(playerS, headlights, night, eye);
+    this.drawPatrol(playerS, headlights, night, eye);
     this.near.length = this.nearCount;
     this.lit.length = this.litCount;
+    this.near.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
     this.lit.sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead));
   }
 
-  /** The player took an exit: whoever stayed on the highway carries on there. */
-  private changeRoad(current: Strand, playerS: number) {
-    const before = this.strand;
-    this.strand = current;
-    if (!before || current.parent !== before) return;
-    const { vehicles } = this.traffic;
-    for (let i = vehicles.length - 1; i >= 0; i--) {
-      const npc = vehicles[i];
-      if (npc.d > wide(6.4) && npc.exitingState !== 'NONE') continue;
-      this.toGhost(npc, before);
-      this.traffic.removeNPCAt(i);
-      this.shown.delete(npc.id);
-    }
-    void playerS;
+  /** Everybody on the road, for what opens when someone comes. */
+  * everyone(): Generator<{ s: number; d: number }> {
+    yield* this.traffic.vehicles;
+    for (const car of this.oncoming) if (car.strand === this.strand) yield car;
+    for (const car of this.ghosts) if (car.strand === this.strand) yield car;
   }
 
-  private toGhost(npc: Npc, strand: Strand) {
+  /** The player took an exit: whoever stayed on the highway carries on there. */
+  private changeRoad(current: Strand) {
+    const before = this.strand, { traffic, ghosts } = this;
+    this.strand = current;
+    if (!before || current.parent !== before) return;
+    for (const npc of traffic.leftBehind) {
+      this.toGhost(npc, before);
+      this.shown.delete(npc.id);
+    }
+    traffic.leftBehind.length = 0;
+    // Whoever took the same exit before the player did is somebody to meet again
+    for (let i = ghosts.length - 1; i >= 0; i--) {
+      const { strand, type, s, d, v, paint, seed, roll } = ghosts[i];
+      if (strand !== current) continue;
+      const npc = traffic.adopt(type, s, d, v, paint.getHex());
+      if (npc) this.shown.set(npc.id, { npc, type, roll, brake: 0, seed, frame: 0, paint });
+      ghosts.splice(i, 1);
+    }
+  }
+
+  private toGhost(npc: Npc, strand: Strand, s = npc.s, d = npc.d, yaw = npc.yaw) {
     const entry = this.shown.get(npc.id);
     this.ghosts.push({
-      strand, type: entry?.type ?? npc.typeKey, s: npc.s, d: npc.d, v: npc.v, yaw: npc.yaw, way: 1, paint: entry?.paint ?? new Color(npc.paint),
+      strand, type: entry?.type ?? npc.typeKey, s, d, v: npc.v, yaw, way: 1, paint: entry?.paint ?? new Color(npc.paint),
       seed: entry?.seed ?? 0.4, roll: entry?.roll ?? 0, lane: 0, away: 0
     });
   }
@@ -236,10 +251,7 @@ export class TrafficView {
       const s = lerp(npc.prevS, npc.s, alpha);
       let entry = this.shown.get(npc.id);
       if (!entry) {
-        const city = npc.typeKey === 'bus' && is500T(strand, s);
-        entry = {
-          npc, type: city ? 'city_bus' : npc.typeKey, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: city ? YELLOW : new Color(npc.paint)
-        };
+        entry = { npc, type: npc.typeKey, roll: 0, brake: 0, seed: (npc.id * 0.618) % 1, frame: 0, paint: new Color(npc.paint) };
         this.shown.set(npc.id, entry);
       }
       entry.frame = this.frame;
@@ -251,14 +263,13 @@ export class TrafficView {
         && (npc.collisionTimer > 0 || npc.accel < -4.5 || npc.glareFlashTimer > 0));
       let lit = blinkOn;
       if (npc.glareFlashTimer > 0) lit = Math.floor(simTime * 5.2) % 2 === 0;
-      else if (npc.hazardFlashTimer > 0) lit = Math.floor(simTime * 4.2) % 2 === 0;
       const signal = hazards ? 2 : npc.blinkerDir;
       const thanks = npc.courtesyFlashTimer > 0 && Math.floor(simTime * 8) % 2 === 0;
       lights.brake = entry.brake;
       lights.on = thanks ? Math.max(headlights, 0.95) : headlights;
       lights.left = lit && (signal === -1 || signal === 2) ? 1 : 0;
       lights.right = lit && (signal === 1 || signal === 2) ? 1 : 0;
-      lights.beacon = npc.code3Active ? 1 : 0;
+      lights.beacon = npc.code3Active || npc.beaconTimer > 0 ? 1 : 0;
 
       entry.roll += (npc.v * dt) / ARCHETYPES[npc.typeKey].wheelRadius;
       this.world.carMatrix(strand, s, lerp(npc.prevD, npc.d, alpha), lerp(npc.prevYaw, npc.yaw, alpha), ground);
@@ -269,21 +280,26 @@ export class TrafficView {
       this.shown.delete(id);
       const { npc } = entry;
       if (npc.exitedExitS === null || npc.d < wide(7)) continue;
-      const ramp = this.world.network.strands.find(({ visit }) => visit && Math.abs(visit.exitS - (npc.exitedExitS as number)) < 5);
+      const ramp = this.world.network.strands.find(({ slot, from }) => slot !== null && Math.abs(from - FORK_AFTER_EXIT - (npc.exitedExitS as number)) < 5);
       if (ramp && ramp !== strand) {
         this.shown.set(id, entry);
-        this.toGhost(npc, ramp);
+        if (npc.s > ramp.from) {
+          const exit = strand.route.findNextExit(ramp.from - FORK_AFTER_EXIT - 5), turned = splitAt(exit).toRamp(npc.s - ramp.from, npc.d, place);
+          this.toGhost(npc, ramp, ramp.from + place.u, place.d, npc.yaw - turned);
+        } else this.toGhost(npc, ramp);
         this.shown.delete(id);
       }
     }
   }
 
   private driveGhosts(dt: number, playerS: number, headlights: number, night: number, eye: Vector3) {
-    const { ghosts, world } = this;
+    const { ghosts, world } = this, strand = this.strand as Strand, { joins } = strand;
     for (let i = ghosts.length - 1; i >= 0; i--) {
       const car = ghosts[i];
       car.s += car.v * dt;
-      if (car.s > car.strand.to - 30 || car.s < playerS - 420 || !world.network.strands.includes(car.strand)) {
+      // By then the road that is joined and the one that came to it are the same
+      if (joins && car.strand === joins.other && car.s > joins.turn.to - 60) car.strand = strand;
+      if (car.s > car.strand.to - 30 || car.s < playerS - 420 || (car.follows && car.s > playerS - 16) || !world.network.strands.includes(car.strand)) {
         ghosts.splice(i, 1);
         continue;
       }
@@ -301,29 +317,54 @@ export class TrafficView {
     const strand = this.strand as Strand;
     const fresh = oncoming.length === 0;
     this.laneTail.fill(playerS + (fresh ? -60 : ONCOMING_AHEAD - 260));
+    // Up to a turning there is another direction beside ours, and after it the next one
+    const turn = strand.route.map?.turnings.find(({ to }) => playerS < to), past = turn && playerS > turn.from + 150, end = turn && !past ? turn.from : Infinity;
+    if (past) this.laneTail.fill(Math.max(this.laneTail[0], turn.to));
     for (const car of oncoming) if (car.strand === strand) this.laneTail[car.lane] = Math.max(this.laneTail[car.lane], car.s);
     const { load, pace } = this.world.flow;
-    const wanted = Math.round(clamp(ONCOMING_COUNT * load, 6, 34));
+    const wanted = Math.round(clamp(ONCOMING_COUNT * load, 3, 34));
     while (oncoming.length < wanted) {
       const lane = this.laneTail.indexOf(Math.min(...this.laneTail));
-      const type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
+      let type = lane === 0 ? ONCOMING_TYPES[Math.floor(Math.random() * 8)] : strand.route.map && Math.random() < 0.08 ? 'bus' : ONCOMING_TYPES[Math.floor(Math.random() * ONCOMING_TYPES.length)];
       const s = this.laneTail[lane] + 24 + (14 + Math.random() ** 2 * 190) / load;
+      if (s > end - 6) break;
       this.laneTail[lane] = s;
-      const city = type === 'bus' && is500T(strand, s);
+      const at = type === 'bus' ? strand.route.map?.where(s) : null;
+      if (at && !at.raw.motorway) type = busAt(at.s, Math.random);
       oncoming.push({
-        strand, type: city ? 'city_bus' : type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
-        paint: city ? YELLOW : new Color(type === 'taxi' ? 0xf5b400 : PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
+        strand, type, s, d: OPPOSING_LANES[lane] + (Math.random() - 0.5) * 0.3, v: ONCOMING_SPEEDS[lane], yaw: Math.PI, way: -1,
+        paint: new Color(type === 'taxi' ? 0xf5b400 : lineOf(type)?.paint ?? PAINTS[Math.floor(Math.random() * PAINTS.length)]), seed: Math.random(), roll: 0, lane: lane, away: 0
       });
     }
     for (let i = oncoming.length - 1; i >= 0; i--) {
       const car = oncoming[i];
+      const { joins } = car.strand;
+      if (car.strand.gone) {
+        // The road it was on is now seen from its other side, and it goes the same way as we do
+        const at = car.strand.route.map!.where(car.s), { joins: to } = strand;
+        if (to && !at.turn) {
+          const { map } = to.other.route, { way } = map!.where(to.turn.to), s = map!.shift(at.raw.motorway, way) + way * at.s;
+          this.ghosts.push({ ...car, strand: s < to.turn.to ? to.other : strand, s, d: -car.d - ACROSS, yaw: 0, way: 1 });
+        }
+        oncoming.splice(i, 1);
+        continue;
+      }
+      if (turn && car.s < turn.to && car.s > turn.to - 60) {
+        // It drives on along the road that we come to, or round the turning after us
+        if (joins) car.strand = joins.other;
+        else {
+          oncoming.splice(i, 1);
+          this.ghosts.push({ ...car, s: turn.from + turn.to - car.s, d: -car.d - ACROSS, v: 14, yaw: 0, way: 1, follows: true });
+          continue;
+        }
+      }
       const zone = car.strand.route.getZoneInfo(car.s).zone;
       const town = zone === 'city' || zone === 'ramp_out';
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= car.v * (town ? 0.52 : (car.strand.route.map ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
-      const gone = car.s < playerS + BEHIND || car.d < -75 || !world.network.strands.includes(car.strand);
+      } else car.s -= this.atGate(car) * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
+      const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_ONE_WAY + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);
         continue;
@@ -333,8 +374,16 @@ export class TrafficView {
     }
   }
 
+  /** How fast someone who comes towards us drives, who has to slow down for a toll plaza too. */
+  private atGate({ strand, s, v }: Extra) {
+    const gate = strand.route.gateNear(s, 400);
+    return gate ? Math.min(v, Math.sqrt(169 + 2.4 * Math.max(0, Math.abs(s - gate.s) - 24))) : v;
+  }
+
   /** Where the other direction leaves a town, by the first street that crosses ours: beyond it there is only the ramp. */
-  private lastCorner({ visit }: Strand) {
+  private lastCorner({ route, slot }: Strand) {
+    if (slot === null || route.map) return -Infinity;
+    const visit = route.visits[route.visits.length - 1];
     if (!visit) return -Infinity;
     return Math.ceil((visit.rampInEndS + 14) / CHUNK_LENGTH - 0.5) * CHUNK_LENGTH + CHUNK_LENGTH / 2;
   }
@@ -373,6 +422,18 @@ export class TrafficView {
     this.draw(type, HAZARD_PAINTS[hazard.slot % 3], 0.3, 0, 0.12, 0, 0, 0.018, night, eye, hazard.distToHazard);
   }
 
+  /** The police car at the next speed trap. */
+  private drawPatrol(playerS: number, headlights: number, night: number, eye: Vector3) {
+    const strand = this.strand as Strand;
+    const { radarS } = strand.features.getRadarInfo(playerS - 60, this.radar);
+    if (!(radarS - playerS < AHEAD) || strand.route.getZoneInfo(radarS).zone !== 'highway') return;
+    lights.brake = lights.left = lights.right = 0;
+    lights.on = headlights * 0.6;
+    lights.beacon = this.traffic.patrolTimer > 0 ? 1 : 0;
+    this.world.carMatrix(strand, radarS, PATROL_D, 0, ground);
+    this.draw('police', POLICE_PAINT, 0.3, 0, 0, 0, 0, 0.012, night, eye, radarS - playerS);
+  }
+
   private draw(
     id: ArchetypeId, paint: Color, seed: number, roll: number, steer: number, speed: number, pitch: number, lean: number, night: number,
     eye: Vector3, ahead: number
@@ -405,4 +466,5 @@ export class TrafficView {
   }
 }
 
+const POLICE_PAINT = new Color(pickPaint('police', Math.random));
 const HAZARD_PAINTS = [new Color(0x7c8790), new Color(0x7a1f1f), new Color(0xd9dcd8)];

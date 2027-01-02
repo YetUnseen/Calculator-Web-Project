@@ -1,11 +1,13 @@
 import os,math,io,urllib.request,ssl,numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
-G='work/'
+import sys; sys.path.insert(0,'tools/d100')
+from road import HERE
+G='work/'; W0,S0,E0,N0=HERE['dem']
 Z=12;n=2**Z
 tx=lambda lon:(lon+180)/360*n
 ty=lambda lat:(1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n
-x0,x1=int(tx(28.0)),int(tx(29.55)); y0,y1=int(ty(41.25)),int(ty(40.68))
+x0,x1=int(tx(W0)),int(tx(E0)); y0,y1=int(ty(N0)),int(ty(S0))
 def get(a):
     x,y=a
     for t in range(4):

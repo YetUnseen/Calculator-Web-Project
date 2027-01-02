@@ -20,11 +20,12 @@ export const ACTIONS: readonly Action[] = [
   { id: 'brake', group: 'Driving & Shifting', label: 'Brake / Reverse', key: 'KeyS', alternates: ['ArrowDown'], held: true },
   { id: 'left', group: 'Driving & Shifting', label: 'Steer Left', key: 'KeyA', alternates: ['ArrowLeft'], held: true },
   { id: 'right', group: 'Driving & Shifting', label: 'Steer Right', key: 'KeyD', alternates: ['ArrowRight'], held: true },
+  { id: 'ignition', group: 'Driving & Shifting', label: 'Start / Stop the Engine', key: 'Enter' },
   { id: 'handbrake', group: 'Driving & Shifting', label: 'Handbrake', key: 'Space', held: true },
   { id: 'shiftUp', group: 'Driving & Shifting', label: 'Shift Up', key: 'KeyE' },
   { id: 'shiftDown', group: 'Driving & Shifting', label: 'Shift Down', key: 'KeyQ' },
   { id: 'clutch', group: 'Driving & Shifting', label: 'Clutch (Manual)', key: 'ShiftLeft', held: true },
-  { id: 'transmission', group: 'Driving & Shifting', label: 'Change Transmission', key: 'KeyM' },
+  { id: 'transmission', group: 'Driving & Shifting', label: 'Automatic, Paddles or Manual', key: 'KeyM' },
   { id: 'driveMode', group: 'Driving & Shifting', label: 'Drive Mode (Sport, Track ...)', key: 'Digit1' },
   { id: 'cruise', group: 'Driving & Shifting', label: 'Cruise Control', key: 'KeyU' },
   { id: 'limiter', group: 'Driving & Shifting', label: 'Speed Limiter', key: 'KeyY' },
@@ -44,15 +45,12 @@ export const ACTIONS: readonly Action[] = [
   { id: 'mirror', group: 'Cameras & Menus', label: 'Rearview Mirror', key: 'KeyN' },
   { id: 'weather', group: 'Cameras & Menus', label: 'Change Weather', key: 'KeyT' },
   { id: 'mute', group: 'Cameras & Menus', label: 'Mute Sound', key: 'KeyK' },
-  { id: 'radio', group: 'Cameras & Menus', label: 'Car Radio', key: 'KeyJ' },
-  { id: 'radioPrevious', group: 'Cameras & Menus', label: 'Previous Track', key: 'Comma' },
-  { id: 'radioNext', group: 'Cameras & Menus', label: 'Next Track', key: 'Period' },
   { id: 'setup', group: 'Cameras & Menus', label: 'Drive Setup', key: 'Tab' },
   { id: 'garage', group: 'Cameras & Menus', label: 'Garage', key: 'KeyG' },
   { id: 'rooms', group: 'Cameras & Menus', label: 'Online Rooms', key: 'KeyI' },
   { id: 'restart', group: 'Cameras & Menus', label: 'Restart Drive', key: 'KeyR' },
-  { id: 'pause', group: 'Cameras & Menus', label: 'Pause (Esc always works)', key: 'KeyP' },
-  { id: 'calculator', group: 'Cameras & Menus', label: 'Back to Calculator', key: 'Backquote' }
+  { id: 'photo', group: 'Cameras & Menus', label: 'Photo Mode', key: 'KeyO' },
+  { id: 'pause', group: 'Cameras & Menus', label: 'Pause (Esc always works)', key: 'KeyP' }
 ];
 
 export const DEFAULT_BINDINGS: Readonly<Bindings> = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));

@@ -120,8 +120,7 @@ export class TouchControls {
   private slide({ clientX }: { clientX: number }) {
     const { left, width } = this.pad.getBoundingClientRect();
     const offset = (clientX - left) / width - 0.5;
-    const full = clamp(STEER_FULL_AT / (this.settings?.sensitivity ?? 1), 0.12, 0.46);
-    const travel = clamp((Math.abs(offset) - STEER_DEAD_ZONE) / (full - STEER_DEAD_ZONE), 0, 1);
+    const travel = clamp((Math.abs(offset) - STEER_DEAD_ZONE) / (STEER_FULL_AT - STEER_DEAD_ZONE), 0, 1);
     this.knob.style.transform = `translateX(${(clamp(offset, -STEER_FULL_AT, STEER_FULL_AT) * this.pad.offsetWidth * 0.94).toFixed(0)}px)`;
     this.handlers.steer(Math.sign(offset) * travel ** STEER_CURVE);
   }
@@ -134,13 +133,12 @@ export class TouchControls {
 
   private turnWheel(event: PointerEvent) {
     const step = this.around(event) - this.wheelFrom - this.wheelTurn;
-    const lock = WHEEL_LOCK / (this.settings?.sensitivity ?? 1);
     const turned = this.wheelTurn + Math.atan2(Math.sin(step), Math.cos(step));
-    this.wheelTurn = clamp(turned, -lock, lock);
+    this.wheelTurn = clamp(turned, -WHEEL_LOCK, WHEEL_LOCK);
     // Turned past the lock, the finger slips, so that turning back works at once
     this.wheelFrom += turned - this.wheelTurn;
     this.wheel.style.setProperty('--turn', `${this.wheelTurn.toFixed(3)}rad`);
-    const share = this.wheelTurn / lock;
+    const share = this.wheelTurn / WHEEL_LOCK;
     this.handlers.steer(Math.sign(share) * Math.abs(share) ** 1.25);
   }
 
@@ -176,7 +174,6 @@ export class TouchControls {
     root.style.setProperty('--size', String(settings.size));
     root.style.setProperty('--opacity', String(settings.opacity));
     for (const control of root.querySelectorAll<HTMLElement>('[data-extra]')) control.hidden = settings.hidden.includes(control.dataset.extra as TouchExtra);
-    this.tilt.sensitivity = settings.sensitivity;
     if (settings.steering !== 'TILT') this.tilt.stop();
     this.place();
   }

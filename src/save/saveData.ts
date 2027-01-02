@@ -1,10 +1,12 @@
 import { clamp } from '../core/math';
 import {
-  PLAYER_CARS, UPGRADE_KEYS, MAX_UPGRADE_LEVEL, type UpgradeLevels
+  MANUAL_VERSIONS, MAX_UPGRADE_LEVEL, PLAYER_CARS, UPGRADE_DEFS, UPGRADE_KEYS, type UpgradeLevels
 } from '../data/cars';
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
 import { DRIVE_MODES, type DriveMode } from '../data/driveModes';
+import { isDay, type DailyState } from '../data/daily';
+import { GOAL_IDS, goalOf, type GoalId, type GoalState } from '../data/goals';
 import type { TransmissionMode } from '../sim/types';
 import { makeDefaultTouch, sanitizeTouch, type TouchSettings } from './touch';
 
@@ -33,13 +35,20 @@ export interface SeatConfig {
 export const ROADS = ['D100', 'COAST'] as const;
 export type RoadChoice = (typeof ROADS)[number];
 
+/** What the slider for the steering allows. */
+export const STEERING_RANGE = [0.5, 2] as const;
+
 export interface Settings {
   metric: boolean;
   camera: number;
   mirror: boolean;
   /** The map in the corner. */
   minimap: boolean;
+  /** Whether the display shows how fast the game is drawn. */
+  frameRate: boolean;
   weather: number;
+  /** Whether the day goes by and the weather changes while one drives. */
+  weatherChanges: boolean;
   quality: QualityMode;
   road: RoadChoice;
   /** Which place on the D-100 a drive starts from. */
@@ -48,13 +57,19 @@ export interface Settings {
   traffic: number;
   motionBlur: boolean;
   muted: boolean;
+  /** How sensitive the steering is, 1 as usual. See `STEERING_RANGE`. */
+  steering: number;
   driveMode: DriveMode;
   touch: TouchSettings;
   bindings: Bindings;
 }
 
+/** Goes up when a save has to be read in another way than before. Saves from before there was a number have none. */
+const SAVE_VERSION = 2;
+
 /** Everything that is remembered between visits. */
 export interface SaveState {
+  version: number;
   bank: number;
   activeCarId: string;
   ownedCars: string[];
@@ -67,6 +82,8 @@ export interface SaveState {
   totalDistanceKm: number;
   crashStreak: number;
   stats: { citiesVisited: number };
+  goals: Record<GoalId, GoalState>;
+  daily: DailyState;
   settings: Settings;
 }
 
@@ -87,13 +104,16 @@ function makeDefaultSettings(): Settings {
     camera: 0,
     mirror: true,
     minimap: true,
+    frameRate: false,
     weather: 0,
+    weatherChanges: true,
     quality: 'AUTO',
     road: 'D100',
     start: 0,
     traffic: 1,
     motionBlur: true,
     muted: false,
+    steering: 1,
     driveMode: 'NORMAL',
     touch: makeDefaultTouch(),
     bindings: { ...DEFAULT_BINDINGS }
@@ -103,6 +123,7 @@ function makeDefaultSettings(): Settings {
 export function createDefaultState(): SaveState {
   const starter = PLAYER_CARS[0];
   return {
+    version: SAVE_VERSION,
     bank: 0,
     activeCarId: starter.id,
     ownedCars: [starter.id],
@@ -115,8 +136,26 @@ export function createDefaultState(): SaveState {
     totalDistanceKm: 0,
     crashStreak: 0,
     stats: { citiesVisited: 0 },
+    goals: sanitizeGoals(null, 0),
+    daily: sanitizeDaily(null),
     settings: makeDefaultSettings()
   };
+}
+
+function sanitizeDaily(raw: unknown): DailyState {
+  if (!isObject(raw) || !isDay(raw.day)) return { day: '', row: 0 };
+  return { day: raw.day, row: clamp(Math.floor(finite(raw.row, 1)), 1, 100000) };
+}
+
+/** @param km what was driven before there were goals, which counts too */
+function sanitizeGoals(raw: unknown, km: number) {
+  return Object.fromEntries(GOAL_IDS.map((id): [GoalId, GoalState] => {
+    const one = isObject(raw) && isObject(raw[id]) ? raw[id] : {};
+    return [id, {
+      have: Math.max(0, finite(one.have, id === 'distance' ? km : 0)),
+      paid: clamp(Math.floor(finite(one.paid, 0)), 0, goalOf(id).steps.length)
+    }];
+  })) as Record<GoalId, GoalState>;
 }
 
 export function sanitizeUpgrades(raw: unknown) {
@@ -159,7 +198,7 @@ function sanitizeSettings(raw: unknown): Settings {
       if (typeof code === 'string' && /^[A-Za-z0-9]{1,24}$/.test(code)) bindings[action] = code;
     }
     // These came later: a player who already uses their keys for something else keeps that
-    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2']]) {
+    for (const [late, spare] of [['handbrake', 'KeyO'], ['rooms', 'F2'], ['photo', 'F9'], ['ignition', 'F4']]) {
       const taken = Object.keys(bindings).some((action) => action !== late && bindings[action] === bindings[late]);
       if (taken && raw.bindings[late] === undefined) bindings[late] = spare;
     }
@@ -169,23 +208,59 @@ function sanitizeSettings(raw: unknown): Settings {
     camera: clamp(Math.floor(finite(raw.camera, 0)), 0, CAMERA_COUNT - 1),
     mirror: bool(raw.mirror, def.mirror),
     minimap: bool(raw.minimap, def.minimap),
+    frameRate: bool(raw.frameRate, def.frameRate),
     weather: clamp(Math.floor(finite(raw.weather, 0)), 0, WEATHER_COUNT - 1),
+    // Before there was this choice, whoever had picked a weather wanted that one
+    weatherChanges: bool(raw.weatherChanges, finite(raw.weather, 0) === 0),
     // An early version had a second name for low
     quality: oneOf(raw.quality === 'I5_FAST' ? 'LOW' : raw.quality, QUALITY_MODES, def.quality),
     road: oneOf(raw.road, ROADS, def.road),
     start: clamp(Math.floor(finite(raw.start, 0)), 0, 60),
-    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 3),
+    traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 5),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
     driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
+    // This used to be a setting of the touch screen alone
+    steering: clamp(finite(raw.steering, isObject(raw.touch) ? finite(raw.touch.sensitivity, 1) : 1), ...STEERING_RANGE),
     touch: sanitizeTouch(raw.touch),
     bindings
   };
 }
 
+const part = (raw: unknown): Unknown => (isObject(raw) ? raw : {});
+
+/**
+ * For a while some cars were always manual, and five were also sold as a manual that was a car of its own. Whoever bought one of those
+ * keeps the car with everything done to it. Who had both keeps the one driven last, and gets back what the other one cost.
+ */
+function withoutManualVersions(save: Unknown): Unknown {
+  const owned: unknown[] = Array.isArray(save.ownedCars) ? save.ownedCars : [];
+  const next: Unknown = { ...save, ownedCars: [...owned], carUpgrades: { ...part(save.carUpgrades) }, carPaints: { ...part(save.carPaints) }, carCustom: { ...part(save.carCustom) } };
+  const cars = next.ownedCars as unknown[], parts = [next.carUpgrades, next.carPaints, next.carCustom] as Unknown[];
+  for (const [id, { car, price }] of Object.entries(MANUAL_VERSIONS)) {
+    if (!owned.includes(id)) continue;
+    const both = owned.includes(car), driven = save.activeCarId === id, kept = both && !driven ? car : id;
+    if (both) {
+      const levels = sanitizeUpgrades(part(save.carUpgrades)[kept === id ? car : id]);
+      const spent = UPGRADE_KEYS.reduce((sum, key) => sum + UPGRADE_DEFS[key].costs.slice(0, levels[key] + 1).reduce((a, b) => a + b, 0), 0);
+      next.bank = finite(next.bank, 0) + spent + (kept === id ? PLAYER_CARS.find((one) => one.id === car)?.price ?? price : price);
+    }
+    for (const of of parts) {
+      if (kept === id) of[car] = of[id];
+      delete of[id];
+    }
+    cars.splice(cars.indexOf(id), 1, ...(both ? [] : [car]));
+    if (driven) next.activeCarId = car;
+  }
+  // What was chosen before was not used any more, so nobody is to find a stick in the car now without having asked for it
+  if (part(part(save.settings).bindings).ignition !== undefined && save.transmissionMode === 'MANUAL') next.transmissionMode = 'AUTO';
+  return next;
+}
+
 /** Turns whatever was stored, by any version of the game, into a complete and valid state. */
-export function migrateSave(parsed: unknown): SaveState {
-  if (!isObject(parsed)) return createDefaultState();
+export function migrateSave(stored: unknown): SaveState {
+  if (!isObject(stored)) return createDefaultState();
+  const parsed = finite(stored.version, 1) < 2 ? withoutManualVersions(stored) : stored;
   const def = createDefaultState();
   const validIds = new Set(PLAYER_CARS.map((car) => car.id));
   const owned = Array.isArray(parsed.ownedCars) ? parsed.ownedCars.filter((id: string) => validIds.has(id)) : [];
@@ -213,6 +288,7 @@ export function migrateSave(parsed: unknown): SaveState {
 
   return {
     ...parsed, // anything a newer version stored is kept
+    version: Math.max(SAVE_VERSION, finite(parsed.version, 1)),
     bank: Math.max(0, finite(parsed.bank, 0)),
     activeCarId: oneOf(parsed.activeCarId, ownedCars, ownedCars[0]),
     ownedCars,
@@ -228,6 +304,8 @@ export function migrateSave(parsed: unknown): SaveState {
       ...(isObject(parsed.stats) ? parsed.stats : {}),
       citiesVisited: Math.max(0, Math.floor(finite(isObject(parsed.stats) ? parsed.stats.citiesVisited : 0, 0)))
     },
+    goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
+    daily: sanitizeDaily(parsed.daily),
     settings: sanitizeSettings(parsed.settings)
   };
 }

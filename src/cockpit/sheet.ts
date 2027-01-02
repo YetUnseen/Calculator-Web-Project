@@ -1,21 +1,10 @@
 import type { Builder } from '../render/Builder';
 
 export type P3 = readonly [number, number, number];
-/** A builder that may be told to leave out small things. */
-type Drawer = Builder & { readonly fine?: boolean };
 
-/** Which of so many lines of points are drawn: every second one, or fewer, where a rough shape will do. */
-function picked(count: number, fine: boolean) {
-  const step = fine || count < 7 ? 1 : count < 24 ? 2 : 3, out: number[] = [];
-  for (let i = 0; i < count - 1; i += step) out.push(i);
-  return [...out, count - 1];
-}
-
-/** A smooth surface through a grid of points. @param exact none of them may be left out */
-export function sheet(b: Drawer, rows: number, cols: number, at: (i: number, j: number) => P3, exact = false) {
-  const across = picked(cols, exact || b.fine !== false), grid = picked(rows, exact || b.fine !== false).map((i) => across.map((j) => at(i, j)));
-  rows = grid.length;
-  cols = across.length;
+/** A smooth surface through a grid of points. */
+export function sheet(b: Builder, rows: number, cols: number, at: (i: number, j: number) => P3) {
+  const grid = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => at(i, j)));
   const start = b.vertexCount;
   for (let i = 0; i < rows; i++) {
     for (let j = 0; j < cols; j++) {
@@ -58,7 +47,7 @@ export function rounded(points: readonly (readonly [number, number, number?])[],
 }
 
 /** A tube with an oval cross-section along a path. */
-export function tube(b: Drawer, path: readonly P3[], rx: number, ry: number, sides = 12) {
+export function tube(b: Builder, path: readonly P3[], rx: number, ry: number, sides = 12) {
   sheet(b, path.length, sides + 1, (i, j) => {
     const [x, y, z] = path[i];
     const a = (j / sides) * Math.PI * 2;
@@ -77,8 +66,7 @@ export const roundRect = (w: number, h: number, r: number, steps = 4): [number, 
   roundedLoop([[-w / 2, -h / 2, r * 1.3], [w / 2, -h / 2, r * 1.3], [w / 2, h / 2, r * 1.3], [-w / 2, h / 2, r * 1.3]], steps);
 
 /** A plate of any outline, counter-clockwise, with its front at z = 0 and the front's edge softened. */
-export function slab(b: Drawer, outline: readonly (readonly [number, number])[], depth: number, bevel = 0.0015, dome = 0) {
-  if (b.fine === false && outline.length > 10) outline = outline.filter((_, i) => i % 2 === 0);
+export function slab(b: Builder, outline: readonly (readonly [number, number])[], depth: number, bevel = 0.0015, dome = 0) {
   const n = outline.length;
   const out = outline.map((_, i) => {
     const [px, py] = outline[(i + n - 1) % n], [qx, qy] = outline[(i + 1) % n];
@@ -98,11 +86,8 @@ export function slab(b: Drawer, outline: readonly (readonly [number, number])[],
     }
   };
   const back = ring(0, -depth, 0), edge = ring(0, -bevel, 0), front = ring(bevel, 0, 0.94);
-  if (b.fine === false) join(back, front);
-  else {
-    join(back, edge);
-    join(edge, front);
-  }
+  join(back, edge);
+  join(edge, front);
   const middle = b.vertex(outline.reduce((sum, [x]) => sum + x, 0) / n, outline.reduce((sum, [, y]) => sum + y, 0) / n, dome, 0, 0, 1);
   const flat = ring(bevel, 0, dome ? 0.94 : 1);
   for (let i = 0; i < n; i++) b.triangle(middle, flat + i, flat + ((i + 1) % n));

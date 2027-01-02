@@ -3,46 +3,25 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#dcd9d2" />
-  <title>Calculator</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232b2c2e'/%3E%3Crect x='6' y='6' width='20' height='6' rx='1.5' fill='%23c9d2c0'/%3E%3Cpath d='M6 15h5v5H6zm7.5 0h5v5h-5zM6 22h5v4H6zm7.5 0h5v4h-5z' fill='%23817e78'/%3E%3Cpath d='M21 15h5v11h-5z' fill='%23d9652b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=6" />
+  <meta name="theme-color" content="#15181a" />
+  <title>Highway Drive</title>
+  <meta name="description" content="Drive the real D-100 through Istanbul and the O-7 motorway to Akyazı, in the browser." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b5a40'/%3E%3Cpath d='M12.6 5h6.8L27 27H5z' fill='%2315181a'/%3E%3Cpath d='M12.6 5L5 27h1.9l6.6-22zM19.4 5L27 27h-1.9l-6.6-22z' fill='%23f3f1ea'/%3E%3Cpath d='M15.5 7h1l.25 4h-1.5zM15.1 13.5h1.8l.3 5h-2.4zM14.6 21h2.8l.35 6h-3.5z' fill='%23ffb81c'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data/site/icon.png" />
+  <!-- What a shared link shows. The picture needs a whole address, and the page does not know its own, so it comes from the repository -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Highway Drive" />
+  <meta property="og:description" content="Drive the real D-100 through Istanbul and the O-7 motorway to Akyazı, in the browser." />
+  <meta property="og:image" content="https://raw.githubusercontent.com/YetUnseen/Calculator-Web-Project/main/data/site/preview.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="stylesheet" href="css/style.css?v=8" />
 </head>
 <body>
-  <svg width="0" height="0" class="sprite" aria-hidden="true"><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.600c2 .8 3.200 2.600 3.500 5.400"/></symbol><symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16.500h10"/></symbol><symbol id="i-radio" viewBox="0 0 24 24"><path d="M4 9h16v11H4zM7 9l9-5M8 16.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM14 13h3M14 16h3"/></symbol><symbol id="i-calc" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></symbol><symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.3-5.200M5 4v4h4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path class="fill" d="M3 12l8-7v4h10v6H11v4z"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path class="fill" d="M21 12l-8-7v4H3v6h10v4z"/></symbol><symbol id="i-hazard" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 9.500L8 17h8z"/></symbol><symbol id="i-beam-low" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7l-7 2.500M10 12l-7 2.500M10 17l-7 2.5"/></symbol><symbol id="i-beam-high" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7H3M10 12H3M10 17H3"/></symbol><symbol id="i-horn" viewBox="0 0 24 24"><path d="M4 10v4h4l8 5V5l-8 5zM19 9.500v5"/></symbol><symbol id="i-handbrake" viewBox="0 0 24 24"><path d="M12 5.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10.200 15.500v-7h2.300a2.200 2.200 0 0 1 0 4.400h-2.300M4.700 5.500a9.800 9.800 0 0 0 0 13M19.300 5.500a9.800 9.800 0 0 1 0 13"/></symbol><symbol id="i-wipers" viewBox="0 0 24 24"><path d="M3 11a13 13 0 0 1 18 0l-4.500 5a6.500 6.500 0 0 0-9 0zM12 18L7 9"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.500a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol><symbol id="i-prev" viewBox="0 0 24 24"><path class="fill" d="M19 5v14L8 12zM5 5h2v14H5z"/></symbol><symbol id="i-next" viewBox="0 0 24 24"><path class="fill" d="M5 5v14l11-7zM17 5h2v14h-2z"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/></symbol></svg>
+  <svg width="0" height="0" class="sprite" aria-hidden="true"><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol><symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.600c2 .8 3.200 2.600 3.500 5.400"/></symbol><symbol id="i-garage" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11M7 20v-7h10v7M7 16.500h10"/></symbol><symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.3-5.200M5 4v4h4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path class="fill" d="M3 12l8-7v4h10v6H11v4z"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path class="fill" d="M21 12l-8-7v4H3v6h10v4z"/></symbol><symbol id="i-hazard" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 9.500L8 17h8z"/></symbol><symbol id="i-beam-low" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7l-7 2.500M10 12l-7 2.500M10 17l-7 2.5"/></symbol><symbol id="i-beam-high" viewBox="0 0 24 24"><path class="fill" d="M13 5c5 0 8 3.5 8 7s-3 7-8 7z"/><path d="M10 7H3M10 12H3M10 17H3"/></symbol><symbol id="i-horn" viewBox="0 0 24 24"><path d="M4 10v4h4l8 5V5l-8 5zM19 9.500v5"/></symbol><symbol id="i-handbrake" viewBox="0 0 24 24"><path d="M12 5.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10.200 15.500v-7h2.300a2.200 2.200 0 0 1 0 4.400h-2.300M4.700 5.500a9.800 9.800 0 0 0 0 13M19.300 5.500a9.800 9.800 0 0 1 0 13"/></symbol><symbol id="i-battery" viewBox="0 0 24 24"><path d="M3.500 8h17v11h-17zM6.500 8V5.500h3V8M14.500 8V5.500h3V8M6.500 13h4M14 13h4M16 11v4"/></symbol><symbol id="i-oil" viewBox="0 0 24 24"><path d="M3 10h9l3 2 6-3.500-5 8.500H6v-5H3zM9 10V7M7 7h4"/></symbol><symbol id="i-engine" viewBox="0 0 24 24"><path d="M6 9h2.500l2-2.500H16L17.500 9H20v8h-2l-2 2H8l-2-2zM6 11H3.500v5M9 4.500h6M12 4.500v2"/></symbol><symbol id="i-wipers" viewBox="0 0 24 24"><path d="M3 11a13 13 0 0 1 18 0l-4.500 5a6.500 6.500 0 0 0-9 0zM12 18L7 9"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3zM12 16.500a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></symbol></svg>
 
-  <!-- The calculator. 190311 = opens the game -->
-  <div id="calculator-layer" class="calc" role="application" aria-label="Calculator" tabindex="-1">
-    <div class="calc-body">
-      <div class="calc-screen">
-        <div class="calc-history" id="calc-history"></div>
-        <div class="calc-display" id="calc-display" role="status">0</div>
-      </div>
-      <div class="calc-keypad">
-        <button type="button" class="calc-key fn" data-calc="AC" aria-label="All clear">AC</button>
-        <button type="button" class="calc-key fn" data-calc="SIGN" aria-label="Change sign">±</button>
-        <button type="button" class="calc-key fn" data-calc="%" aria-label="Percent">%</button>
-        <button type="button" class="calc-key op" data-calc="/" aria-label="Divide">÷</button>
-        <button type="button" class="calc-key num" data-calc="7">7</button>
-        <button type="button" class="calc-key num" data-calc="8">8</button>
-        <button type="button" class="calc-key num" data-calc="9">9</button>
-        <button type="button" class="calc-key op" data-calc="*" aria-label="Multiply">×</button>
-        <button type="button" class="calc-key num" data-calc="4">4</button>
-        <button type="button" class="calc-key num" data-calc="5">5</button>
-        <button type="button" class="calc-key num" data-calc="6">6</button>
-        <button type="button" class="calc-key op" data-calc="-" aria-label="Subtract">−</button>
-        <button type="button" class="calc-key num" data-calc="1">1</button>
-        <button type="button" class="calc-key num" data-calc="2">2</button>
-        <button type="button" class="calc-key num" data-calc="3">3</button>
-        <button type="button" class="calc-key op" data-calc="+" aria-label="Add">+</button>
-        <button type="button" class="calc-key num zero" data-calc="0">0</button>
-        <button type="button" class="calc-key num" data-calc="." aria-label="Decimal point">.</button>
-        <button type="button" class="calc-key eq" data-calc="=" aria-label="Equals">=</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="loading-screen" class="loading hidden">
+  <div id="loading-screen" class="loading">
     <div class="loading-sign">
       <span class="shield" aria-hidden="true">101</span>
       <h1>Highway Drive</h1>
@@ -54,7 +33,6 @@
       <p></p>
       <div class="row">
         <button type="button" class="btn primary" id="btn-loading-retry">Try again</button>
-        <button type="button" class="btn" id="btn-loading-back">Back</button>
       </div>
     </div>
   </div>
@@ -73,8 +51,6 @@
         <button type="button" class="tool" id="btn-pause"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span><kbd>Esc</kbd></button>
         <button type="button" class="tool" id="btn-open-garage"><svg class="icon" aria-hidden="true"><use href="#i-garage"/></svg><span class="bank" id="hud-bank">$0</span><kbd data-key-for="garage">G</kbd></button>
         <button type="button" class="tool" id="btn-rooms"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>Online</span><kbd data-key-for="rooms">O</kbd></button>
-        <button type="button" class="tool" id="btn-radio" aria-label="Radio"><svg class="icon" aria-hidden="true"><use href="#i-radio"/></svg><i class="radio-dot" id="hud-radio-dot"></i><kbd data-key-for="radio">J</kbd></button>
-        <button type="button" class="tool" id="btn-lock-calc" aria-label="Back to the calculator"><svg class="icon" aria-hidden="true"><use href="#i-calc"/></svg><kbd data-key-for="calculator">`</kbd></button>
       </nav>
       <nav class="hud-tools hud-tools-right" aria-label="Drive">
         <button type="button" class="tool" id="btn-drive-setup" aria-expanded="false" aria-controls="drive-setup-drawer"><svg class="icon" aria-hidden="true"><use href="#i-setup"/></svg><span id="hud-status-summary">Setup</span><kbd data-key-for="setup">Tab</kbd></button>
@@ -95,34 +71,8 @@
           <span class="note caution hidden" id="hud-caution"></span>
           <span class="note hidden" id="hud-slipstream">Slipstream</span>
         </div>
+        <p class="rate" id="hud-rate" hidden></p>
       </div>
-
-      <!-- Car radio. The video is YouTube's own player -->
-      <section class="radio hidden" id="hud-radio-dock" aria-label="Car radio">
-        <header>
-          <div class="radio-title"><strong id="radio-now-playing">No station loaded</strong><span role="status" id="radio-status">Paste a YouTube link or ID</span></div>
-          <button type="button" class="icon-btn" id="btn-radio-compact" aria-label="Show or hide stations">▾</button>
-          <button type="button" class="icon-btn" id="btn-radio-close" aria-label="Pause and close the radio"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
-        </header>
-        <div class="radio-video" id="radio-yt-wrap">
-          <div id="radio-yt-mount"></div>
-          <p id="radio-empty-hint">Paste a YouTube or YouTube Music link below to listen while you drive.</p>
-        </div>
-        <div class="radio-controls">
-          <button type="button" class="icon-btn" id="btn-radio-prev" aria-label="Previous"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
-          <button type="button" class="icon-btn" id="btn-radio-play" aria-label="Play or pause">▶</button>
-          <button type="button" class="icon-btn" id="btn-radio-next" aria-label="Next"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
-          <input type="range" id="radio-volume" min="0" max="100" value="60" aria-label="Radio volume" />
-          <button type="button" class="icon-btn" id="btn-radio-save" aria-label="Save this station"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
-        </div>
-        <div id="radio-setup-body">
-          <div class="radio-url">
-            <input type="text" id="radio-url-input" aria-label="YouTube link" placeholder="youtube.com/…" autocomplete="off" spellcheck="false" />
-            <button type="button" class="btn small" id="btn-radio-load">Load</button>
-          </div>
-          <div class="radio-presets" id="radio-presets-list"></div>
-        </div>
-      </section>
 
       <section id="drive-setup-drawer" class="drawer" aria-labelledby="setup-title">
         <header><h2 id="setup-title">Drive setup</h2>
@@ -139,6 +89,9 @@
         <span><kbd data-key-for="garage">G</kbd> garage</span>
         <span><kbd>Mouse</kbd> drag to look around</span>
       </div>
+
+      <!-- What to do now, such as starting the engine -->
+      <p class="tip hidden" id="hud-tip" role="status"><svg class="icon" aria-hidden="true"><use href="#i-engine"/></svg><span id="hud-tip-text"></span></p>
 
       <!-- Cruise control and speed limiter, while one is on -->
       <div class="assist hidden" id="hud-assist-controls">
@@ -157,8 +110,10 @@
           <span class="lamp green" id="sig-lowbeam"><svg class="icon" aria-hidden="true"><use href="#i-beam-low"/></svg></span>
           <span class="lamp blue" id="sig-highbeam"><svg class="icon" aria-hidden="true"><use href="#i-beam-high"/></svg></span>
           <span class="lamp red hidden" id="sig-handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></span>
+          <span class="lamp red on hidden" id="sig-battery"><svg class="icon" aria-hidden="true"><use href="#i-battery"/></svg></span>
+          <span class="lamp red on hidden" id="sig-oil"><svg class="icon" aria-hidden="true"><use href="#i-oil"/></svg></span>
+          <span class="lamp amber on hidden" id="sig-engine"><svg class="icon" aria-hidden="true"><use href="#i-engine"/></svg></span>
           <span class="lamp amber hidden" id="sig-horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></span>
-          <span class="clutch hidden" id="hud-clutch-pill">Clutch <kbd data-key-for="clutch">L-Shift</kbd></span>
         </div>
         <div class="dash-main">
           <div class="limit" id="hud-limit" title="Speed limit"><span id="hud-limit-num">110</span></div>
@@ -171,18 +126,32 @@
         <div class="revs" id="hud-revs" aria-hidden="true"><i id="hud-rpm-bar"></i></div>
         <div class="dash-foot">
           <button type="button" class="mode" id="hud-mode" title="Change the drive mode">Normal</button>
-          <span id="hud-radar-text"></span>
+          <span id="hud-note"></span>
           <span id="hud-distance">0.00 km</span>
           <span class="streak hidden" id="hud-streak">1.0x</span>
           <span class="condition hidden" id="hud-condition">Condition 100%</span>
         </div>
       </div>
 
+      <!-- Only for a driver who wants a manual gearbox: the three pedals and the stick. On a touch screen they are among the controls -->
+      <section class="manual-panel" id="hud-manual" aria-label="Pedals and gear stick">
+        <div class="manual-pedals">
+          <div class="pedal" id="pedal-clutch"><i></i><span>Clutch</span><kbd data-key-for="clutch">L-Shift</kbd></div>
+          <div class="pedal" id="pedal-brake"><i></i><span>Brake</span><kbd data-key-for="brake">S</kbd></div>
+          <div class="pedal pedal-gas" id="pedal-gas"><i></i><span>Gas</span><kbd data-key-for="throttle">W</kbd></div>
+        </div>
+        <div class="manual-stick">
+          <div class="stick" id="hud-stick" title="Hold the clutch and press a gear"></div>
+          <p><kbd data-key-for="shiftDown">Q</kbd> down <kbd data-key-for="shiftUp">E</kbd> up</p>
+        </div>
+      </section>
+
       <!-- On-screen controls for touch screens -->
       <!-- Controls for fingers. Every data-group can be moved by the player -->
       <div id="touch-controls" class="pads">
         <div class="touch-side touch-left">
-          <div class="row" data-group="clutch"><button type="button" class="touch-btn touch-clutch" data-touch="clutch">Clutch</button></div>
+          <!-- Whoever starts an automatic has the other thumb on the brake, and in a manual on the clutch: the third pedal, on the left -->
+          <div class="row" data-group="clutch"><button type="button" class="touch-btn touch-pedal touch-clutch" data-touch="clutch">Clutch</button><button type="button" class="touch-btn touch-start" data-touch="ignition">Start</button></div>
           <div class="row" data-group="signals" data-extra="signals">
             <button type="button" class="touch-btn" id="touch-left" data-touch="signalLeft" aria-label="Left signal"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
             <button type="button" class="touch-btn" id="touch-hazards" data-touch="hazards" aria-label="Hazard lights"><svg class="icon" aria-hidden="true"><use href="#i-hazard"/></svg></button>
@@ -201,8 +170,10 @@
         </div>
         <div class="touch-side touch-right">
           <div class="row touch-gears" data-group="gears">
-            <button type="button" class="touch-btn" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
-            <button type="button" class="touch-btn" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
+            <button type="button" class="touch-btn touch-start" data-touch="ignition">Start</button>
+            <button type="button" class="touch-btn touch-paddle" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
+            <button type="button" class="touch-btn touch-paddle" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
+            <div class="stick" id="touch-stick" aria-label="Gear stick"></div>
           </div>
           <div class="row touch-extras" data-group="extras">
             <button type="button" class="touch-btn" id="touch-handbrake" data-touch="handbrake" data-extra="handbrake" aria-label="Handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></button>
@@ -233,6 +204,7 @@
           <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-vehicles">Cars</button>
           <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-upgrades">Upgrades</button>
           <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-custom">Style</button>
+          <button type="button" class="shop-tab-btn" role="tab" data-shop-tab="tab-goals">Goals</button>
         </div>
         <strong class="garage-bank" id="garage-bank">$0</strong>
         <button type="button" class="btn" id="btn-close-garage">Close <kbd>Esc</kbd></button>
@@ -255,6 +227,7 @@
           <div id="garage-styles"></div>
           <button type="button" class="btn small" id="btn-style-reset">Back to factory look</button>
         </div>
+        <div class="shop-pane" role="tabpanel" id="tab-goals"><p class="goals-sum" id="garage-goals-sum"></p><div id="garage-goals"></div></div>
       </div>
       <div class="garage-car">
         <span class="garage-class" id="garage-class"></span>
@@ -337,8 +310,8 @@
         <button type="button" class="menu-item" id="btn-resume">Resume <kbd>Esc</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-garage">Garage <kbd data-key-for="garage">G</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-rooms">Online rooms <kbd data-key-for="rooms">I</kbd></button>
+        <button type="button" class="menu-item" id="btn-pause-photo">Photo mode <kbd data-key-for="photo">O</kbd></button>
         <button type="button" class="menu-item" id="btn-pause-restart">Restart drive <kbd data-key-for="restart">R</kbd></button>
-        <button type="button" class="menu-item" id="btn-pause-calc">Back to calculator <kbd data-key-for="calculator">`</kbd></button>
         <dl class="tally">
           <div><dt>Balance</dt><dd id="pause-stat-bank"></dd></div>
           <div><dt>Distance</dt><dd id="pause-stat-dist"></dd></div>
@@ -376,11 +349,25 @@
         <button type="button" class="menu-item" id="btn-crash-restart">Drive again <kbd data-key-for="restart">R</kbd></button>
         <button type="button" class="menu-item gift hidden" id="btn-crash-drive-truck">Drive the truck</button>
         <button type="button" class="menu-item" id="btn-crash-garage">Garage <kbd data-key-for="garage">G</kbd></button>
-        <button type="button" class="menu-item" id="btn-crash-calc">Back to calculator <kbd data-key-for="calculator">`</kbd></button>
       </div>
     </div>
 
     <!-- Messages, above everything so they also show over the garage -->
+    <div class="photo-bar" id="photo-bar" role="group" aria-label="Photo mode">
+      <div class="photo-sliders">
+        <label class="slider"><span>Lens</span><output></output><input type="range" data-photo="lens" min="12" max="80" step="1" /></label>
+        <label class="slider"><span>Left and right</span><output></output><input type="range" data-photo="across" min="-6" max="6" step="0.1" /></label>
+        <label class="slider"><span>Up and down</span><output></output><input type="range" data-photo="up" min="-1" max="6" step="0.1" /></label>
+        <label class="slider"><span>Tilt</span><output></output><input type="range" data-photo="tilt" min="-45" max="45" step="1" /></label>
+      </div>
+      <div class="seg photo-weather"><button type="button" data-photo-weather="0">Afternoon</button><button type="button" data-photo-weather="1">Sunset</button><button type="button" data-photo-weather="2">Night</button><button type="button" data-photo-weather="3">Rain</button><button type="button" data-photo-weather="4">Night rain</button><button type="button" data-photo-weather="5">Snow</button></div>
+      <div class="photo-foot">
+        <p><span class="photo-help">Drag to turn, wheel or two fingers to come closer</span> <span id="photo-note" role="status"></span></p>
+        <button type="button" class="btn" id="btn-photo-done">Done</button>
+        <button type="button" class="btn primary" id="btn-photo-save">Save picture</button>
+      </div>
+    </div>
+
     <div class="alerts" id="hud-center-alerts" role="status">
       <div id="hud-bonus-pill" class="bonus hidden"></div>
       <div id="hud-toast" class="toast hidden"></div>
@@ -393,8 +380,7 @@
       <button type="button" class="toggle" data-touch-toggle="autoGas">Gas<span></span></button>
       <button type="button" class="toggle" data-touch-toggle="swapped">Steering side<span></span></button>
       <button type="button" class="toggle" data-touch-toggle="vibration">Vibration<span></span></button>
-      <label class="slider first"><span>Steering sensitivity</span><output></output><input type="range" data-touch-slider="sensitivity" min="50" max="200" step="5" /></label>
-      <label class="slider"><span>Button size</span><output></output><input type="range" data-touch-slider="size" min="80" max="130" step="5" /></label>
+      <label class="slider first"><span>Button size</span><output></output><input type="range" data-touch-slider="size" min="80" max="130" step="5" /></label>
       <label class="slider"><span>Button visibility</span><output></output><input type="range" data-touch-slider="opacity" min="30" max="100" step="5" /></label>
       <p class="sub">Buttons shown</p>
       <div class="seg seg-3"><button type="button" data-touch-extra="signals">Signals</button><button type="button" data-touch-extra="handbrake">Handbrake</button><button type="button" data-touch-extra="mode">Drive mode</button><button type="button" data-touch-extra="wipers">Wipers</button><button type="button" data-touch-extra="camera">Camera</button><button type="button" data-touch-extra="horn">Horn</button><button type="button" data-touch-extra="headlights">Headlights</button></div>
@@ -403,15 +389,20 @@
   </template>
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
-    <fieldset><legend>Gearbox</legend><div class="seg"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset><legend>Gearbox</legend><div class="seg seg-3"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
+    <fieldset><legend>Steering</legend>
+      <label class="slider"><span>Sensitivity</span><output data-steering-value></output><input type="range" data-steering min="50" max="200" step="5" /></label>
+    </fieldset>
     <fieldset><legend>Drive mode</legend><div class="seg seg-modes"><button type="button" data-set-mode="COMFORT">Comfort</button><button type="button" data-set-mode="NORMAL">Normal</button><button type="button" data-set-mode="SPORT">Sport</button><button type="button" data-set-mode="TRACK">Track</button><button type="button" data-set-mode="DRIFT">Drift</button></div></fieldset>
     <fieldset data-road-choice><legend>Road</legend>
       <div class="seg"><button type="button" data-set-road="D100">D-100 Istanbul</button><button type="button" data-set-road="COAST">Coast highway</button></div>
       <label class="pick"><span>Start from</span><select data-start></select></label>
       <p class="credit">Map data © OpenStreetMap contributors, Overture Maps Foundation</p>
     </fieldset>
-    <fieldset><legend>Traffic</legend><div class="seg"><button type="button" data-set-traffic="0">Light</button><button type="button" data-set-traffic="1">Normal</button><button type="button" data-set-traffic="2">Heavy</button><button type="button" data-set-traffic="3">Rush hour</button></div></fieldset>
-    <fieldset><legend>Weather</legend><div class="seg seg-3"><button type="button" data-set-weather="0">Afternoon</button><button type="button" data-set-weather="1">Sunset</button><button type="button" data-set-weather="2">Night</button><button type="button" data-set-weather="3">Rain</button><button type="button" data-set-weather="4">Night rain</button><button type="button" data-set-weather="5">Snow</button></div></fieldset>
+    <fieldset><legend>Traffic</legend><div class="seg seg-3"><button type="button" data-set-traffic="4">Empty</button><button type="button" data-set-traffic="0">Light</button><button type="button" data-set-traffic="1">Normal</button><button type="button" data-set-traffic="2">Heavy</button><button type="button" data-set-traffic="3">Rush hour</button><button type="button" data-set-traffic="5">Live</button></div>
+      <p class="credit" data-live-traffic hidden></p>
+    </fieldset>
+    <fieldset><legend>Weather</legend><div class="seg seg-3"><button type="button" class="whole" data-set-weather="-1">Changes by itself</button><button type="button" data-set-weather="0">Afternoon</button><button type="button" data-set-weather="1">Sunset</button><button type="button" data-set-weather="2">Night</button><button type="button" data-set-weather="3">Rain</button><button type="button" data-set-weather="4">Night rain</button><button type="button" data-set-weather="5">Snow</button></div></fieldset>
     <fieldset><legend>Speed assist</legend>
       <div class="seg"><button type="button" data-set-assist="off">Off</button><button type="button" data-set-assist="cruise">Cruise</button><button type="button" data-set-assist="limit">Limiter</button></div>
       <div class="stepper"><button type="button" data-assist-step="-5" aria-label="Lower target speed">−</button><output data-assist-readout></output><button type="button" data-assist-step="5" aria-label="Raise target speed">+</button></div>
@@ -424,6 +415,7 @@
       <button type="button" class="toggle" data-toggle="mute">Sound<span></span></button>
       <button type="button" class="toggle" data-toggle="quality">Graphics<span></span></button>
       <button type="button" class="toggle" data-toggle="blur">Motion blur<span></span></button>
+      <button type="button" class="toggle" data-toggle="rate">Frame rate<span></span></button>
     </fieldset>
     <fieldset><legend>Driver's seat</legend>
         <label class="slider"><span>Height</span><output data-seat-val="y"></output>
@@ -438,6 +430,6 @@
     </fieldset>
   </template>
 
-  <script src="dist/calculator.js?v=4"></script>
+  <script src="dist/start.js?v=1"></script>
 </body>
 </html>

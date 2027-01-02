@@ -15,15 +15,16 @@ const SEAT_FIELDS: Record<keyof SeatConfig, { scale: number; text(value: number)
   fov: { scale: 1, text: (v) => `${v}°` }
 };
 
-export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur';
+export type Toggle = 'gauges' | 'units' | 'mirror' | 'minimap' | 'mute' | 'quality' | 'blur' | 'rate';
 
 /** What each control does. */
 export interface SettingsActions {
   setCamera(index: number): void;
   setTransmission(mode: TransmissionMode): void;
   setDriveMode(mode: DriveMode): void;
+  setSteering(sensitivity: number): void;
   setWeather(index: number): void;
-  /** The places on the D-100 that a drive can start from. */
+  /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
   setTraffic(level: number): void;
   setRoad(road: RoadChoice): void;
@@ -38,9 +39,13 @@ export interface SettingsActions {
 export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
+  /** What the car has, whichever way it is used. */
   driveMode: DriveMode;
+  steering: number;
   weather: number;
   traffic: number;
+  /** How busy the real road is, for the level that follows it, or null for the other levels. */
+  live: string | null;
   road: RoadChoice;
   start: number;
   assist: SpeedAssist;
@@ -50,6 +55,7 @@ export interface SettingsState {
   minimap: boolean;
   muted: boolean;
   motionBlur: boolean;
+  frameRate: boolean;
   quality: string;
   seat: SeatConfig;
 }
@@ -88,6 +94,7 @@ export class SettingsPanels {
     choose('data-assist-step', (value) => actions.adjustAssist(Number(value)));
     choose('data-toggle', (value) => actions.toggle(value as Toggle));
     choose('data-seat-reset', () => actions.resetSeat());
+    for (const slider of all<HTMLInputElement>('[data-steering]')) slider.addEventListener('input', () => actions.setSteering(Number(slider.value) / 100));
     for (const slider of all<HTMLInputElement>('[data-seat-field]')) {
       const field = slider.dataset.seatField as keyof SeatConfig;
       slider.addEventListener('input', () => actions.setSeat({ [field]: Number(slider.value) / SEAT_FIELDS[field].scale }));
@@ -103,12 +110,18 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, driveMode, weather, traffic, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, steering, weather, traffic, live, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-mode', driveMode);
+    for (const slider of all<HTMLInputElement>('[data-steering]')) slider.value = String(Math.round(steering * 100));
+    for (const output of all('[data-steering-value]')) output.textContent = `${Math.round(steering * 100)}%`;
     this.mark('data-set-weather', weather);
     this.mark('data-set-traffic', traffic);
+    for (const note of all('[data-live-traffic]')) {
+      note.hidden = live === null;
+      note.textContent = live;
+    }
     this.mark('data-set-road', road);
     for (const list of all<HTMLSelectElement>('[data-start]')) {
       list.value = String(start);
@@ -124,6 +137,7 @@ export class SettingsPanels {
       minimap: minimap ? 'On' : 'Off',
       mute: muted ? 'Off' : 'On',
       blur: motionBlur ? 'On' : 'Off',
+      rate: frameRate ? 'On' : 'Off',
       quality
     };
     for (const button of all('[data-toggle]')) {

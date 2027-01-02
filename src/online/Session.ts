@@ -1,7 +1,6 @@
 import { clamp } from '../core/math';
 import { PLAYER_CARS } from '../data/cars';
 import { ARCHETYPES, type ArchetypeId } from '../data/archetypes';
-import { LANE_CENTERS } from '../sim/traffic';
 import type { Drive } from '../sim/Drive';
 import type { Npc } from '../sim/types';
 import type { Connection } from './Connection';
@@ -12,7 +11,8 @@ import { Track } from './Track';
 
 const TYPES = Object.keys(ARCHETYPES) as ArchetypeId[];
 const SEND_SECONDS = 0.1;
-const TRAFFIC_SECONDS = 0.2;
+/** How often the others hear of the traffic: less often in a jam, where there is a lot to tell and nobody moves far. */
+const trafficSeconds = (cars: number) => (cars > 80 ? 0.35 : 0.2);
 /** While the menu is open the others only hear now and then that this driver is still in the room. */
 const AWAY_SECONDS = 2;
 const round = (value: number, by = 100) => Math.round(value * by) / by;
@@ -43,7 +43,7 @@ export class Session {
   /** Whose traffic is shown, 0 for our own. */
   private lead = 0;
   private followers = 0;
-  private readonly led = new Map<number, { npc: Npc; track: Track }>();
+  private readonly led = new Map<number, { npc: Npc; track: Track; shift: number }>();
   private sinceState = 0;
   private sinceTraffic = 0;
   private readonly timer: ReturnType<typeof setInterval>;
@@ -168,7 +168,8 @@ export class Session {
   private showTraffic(t: number, cars: TrafficState[]) {
     const { traffic, player } = this.drive;
     // Whoever leads has just gone somewhere else, which the server has yet to notice: the cars here stay
-    if (this.led.size && !cars.some(([, , , s]) => Math.abs(s - player.s) < 700)) return;
+    const { shift } = this;
+    if (this.led.size && !cars.some(([, , , s]) => Math.abs(s + shift - player.s) < 700)) return;
     if (!traffic.led) {
       traffic.led = true;
       traffic.vehicles.length = 0;
@@ -178,14 +179,14 @@ export class Session {
       seen.add(id);
       let car = this.led.get(id);
       if (!car) {
-        const lane = LANE_CENTERS.reduce((best, at, i) => (Math.abs(at - d) < Math.abs(LANE_CENTERS[best] - d) ? i : best), 0);
-        const npc = traffic.createNPC(s, lane, v, TYPES[type] ?? 'sedan');
+        const npc = traffic.createNPC(s + shift, traffic.laneAt(d), v, TYPES[type] ?? 'sedan');
         npc.paint = paint;
         npc.d = npc.prevD = d;
-        car = { npc, track: new Track() };
+        car = { npc, track: new Track(), shift };
         this.led.set(id, car);
       }
       const { npc, track } = car;
+      car.shift = shift;
       track.tell(t, s, d, v, v * Math.sin(yaw), yaw);
       npc.braking = (flags & TRAFFIC_FLAG.brake) > 0;
       const left = flags & TRAFFIC_FLAG.left, right = flags & TRAFFIC_FLAG.right;
@@ -201,20 +202,27 @@ export class Session {
     }
   }
 
+  /** What the metres that drivers on this road tell each other lack to this drive's own. */
+  private get shift() {
+    const { route, player } = this.drive;
+    return route.sharedShift(route.roadAt(player.s)) || 0;
+  }
+
   /** Call before every step of the drive. */
   before(dt: number) {
     const { player, route, traffic } = this.drive;
     const { now } = this.line;
     const { others } = traffic;
     others.length = 0;
-    const visit = route.activeVisit?.slot ?? -1;
     for (const other of this.others.values()) {
       const { npc, track } = other;
+      // Where that is on this drive's road, if it is part of it
+      const shift = route.sharedShift(other.visit), here = Number.isFinite(shift);
       npc.prevS = npc.s;
       npc.prevD = npc.d;
       npc.prevYaw = npc.yaw;
       const heard = track.advance(dt, now);
-      npc.s = track.s;
+      npc.s = track.s + (here ? shift : 0);
       npc.d = track.d;
       npc.accel = clamp((track.v - npc.v) / dt, -12, 12);
       npc.v = track.v;
@@ -224,7 +232,7 @@ export class Session {
         npc.prevS = npc.s;
         npc.prevD = npc.d;
       }
-      other.here = other.placed && heard && !(other.flags & FLAG.away) && other.visit === visit;
+      other.here = other.placed && heard && !(other.flags & FLAG.away) && here;
       if (!other.here) {
         other.ghost = true;
         continue;
@@ -237,17 +245,17 @@ export class Session {
       if (Math.abs(npc.s - player.s) < 1500) others.push(npc);
     }
     if (!traffic.led) return;
-    for (const { npc, track } of this.led.values()) {
+    for (const { npc, track, shift } of this.led.values()) {
       npc.prevS = npc.s;
       npc.prevD = npc.d;
       npc.prevYaw = npc.yaw;
       track.advance(dt, now);
-      npc.s = track.s;
+      npc.s = track.s + shift;
       npc.d = track.d;
       npc.v = track.v;
       npc.yaw = track.yaw;
       npc.hazardFlashTimer = Math.max(0, npc.hazardFlashTimer - dt);
-      npc.lane = LANE_CENTERS.reduce((best, at, i) => (Math.abs(at - npc.d) < Math.abs(LANE_CENTERS[best] - npc.d) ? i : best), 0);
+      npc.lane = traffic.laneAt(npc.d);
       npc.targetLane = npc.lane;
     }
   }
@@ -261,9 +269,11 @@ export class Session {
     }
     if (!this.followers || this.drive.traffic.led) return;
     this.sinceTraffic += dt;
-    if (this.sinceTraffic < TRAFFIC_SECONDS) return;
-    this.sinceTraffic %= TRAFFIC_SECONDS;
-    this.line.send({ k: 'n', t: round(this.line.now, 1000), n: this.drive.traffic.vehicles.map(pack) });
+    const { vehicles } = this.drive.traffic, pause = trafficSeconds(vehicles.length);
+    if (this.sinceTraffic < pause) return;
+    this.sinceTraffic %= pause;
+    const { shift } = this;
+    this.line.send({ k: 'n', t: round(this.line.now, 1000), n: vehicles.map((npc) => pack(npc, shift)) });
   }
 
   /** Tells the others at once that the player went into a menu, or came back. */
@@ -284,18 +294,18 @@ export class Session {
     this.line.send({
       k: 's',
       s: [
-        round(this.line.now, 1000), round(player.s), round(player.d), round(player.speed * Math.cos(player.yawRel)), round(player.chassis.acrossSpeed(player)),
-        round(player.yawRel, 1000), round(player.view.frontWheelAngle ?? 0), flags, drive.route.activeVisit?.slot ?? -1
+        round(this.line.now, 1000), round(player.s - this.shift), round(player.d), round(player.speed * Math.cos(player.yawRel)), round(player.chassis.acrossSpeed(player)),
+        round(player.yawRel, 1000), round(player.view.frontWheelAngle ?? 0), flags, drive.route.roadAt(player.s)
       ]
     });
   }
 }
 
-function pack(npc: Npc): TrafficState {
+function pack(npc: Npc, shift: number): TrafficState {
   let flags = npc.braking ? TRAFFIC_FLAG.brake : 0;
   const all = npc.hazardFlashTimer > 0 || npc.collisionTimer > 0;
   if (all || npc.blinkerDir === -1) flags |= TRAFFIC_FLAG.left;
   if (all || npc.blinkerDir === 1) flags |= TRAFFIC_FLAG.right;
-  if (npc.code3Active) flags |= TRAFFIC_FLAG.beacon;
-  return [npc.id, TYPES.indexOf(npc.typeKey), npc.paint, round(npc.s), round(npc.d), round(npc.v), round(npc.yaw, 1000), flags];
+  if (npc.code3Active || npc.beaconTimer > 0) flags |= TRAFFIC_FLAG.beacon;
+  return [npc.id, TYPES.indexOf(npc.typeKey), npc.paint, round(npc.s - shift), round(npc.d), round(npc.v), round(npc.yaw, 1000), flags];
 }

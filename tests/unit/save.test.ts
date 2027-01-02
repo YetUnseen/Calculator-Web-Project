@@ -20,6 +20,15 @@ test('a save comes back the way it was stored', () => {
   assert.deepEqual(file.load(), state);
 });
 
+test('a key for something that is gone does not touch the rest of a save', () => {
+  const stored = createDefaultState();
+  stored.bank = 52000;
+  stored.settings.bindings.horn = 'KeyO';
+  stored.settings.camera = 2;
+  const old = { ...stored, settings: { ...stored.settings, bindings: { ...stored.settings.bindings, calculator: 'Backquote' } } };
+  assert.deepEqual(new SaveFile(memory({ [STORAGE_KEY]: JSON.stringify(old) })).load(), stored);
+});
+
 test('a save from the original game keeps everything and gains the new settings', () => {
   const old = {
     bank: 9100, activeCarId: 'sport_sedan', ownedCars: ['starter_hatch', 'sport_sedan'],

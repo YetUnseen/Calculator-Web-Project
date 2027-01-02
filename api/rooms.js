@@ -36,9 +36,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/ws/lib/constants.js
+// ../../../node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports, module) {
+  "../../../node_modules/ws/lib/constants.js"(exports, module) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -59,9 +59,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ws/lib/buffer-util.js
+// ../../../node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports, module) {
+  "../../../node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { websocketMask, websocketUnmask } = __require("http");
     var {
@@ -169,9 +169,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/ws/lib/limiter.js
+// ../../../node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports, module) {
+  "../../../node_modules/ws/lib/limiter.js"(exports, module) {
     "use strict";
     var kDone = /* @__PURE__ */ Symbol("kDone");
     var kRun = /* @__PURE__ */ Symbol("kRun");
@@ -219,9 +219,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/ws/lib/permessage-deflate.js
+// ../../../node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
+  "../../../node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
@@ -607,9 +607,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/ws/lib/validation.js
+// ../../../node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports, module) {
+  "../../../node_modules/ws/lib/validation.js"(exports, module) {
     "use strict";
     var { isUtf8 } = __require("buffer");
     var { hasBlob } = require_constants();
@@ -808,9 +808,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ws/lib/receiver.js
+// ../../../node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports, module) {
+  "../../../node_modules/ws/lib/receiver.js"(exports, module) {
     "use strict";
     var { Writable } = __require("stream");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -1477,9 +1477,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/ws/lib/sender.js
+// ../../../node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports, module) {
+  "../../../node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
     var { Duplex } = __require("stream");
     var { randomFillSync } = __require("crypto");
@@ -1973,9 +1973,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/ws/lib/event-target.js
+// ../../../node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports, module) {
+  "../../../node_modules/ws/lib/event-target.js"(exports, module) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = /* @__PURE__ */ Symbol("kCode");
@@ -2202,9 +2202,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/ws/lib/extension.js
+// ../../../node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports, module) {
+  "../../../node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -2355,9 +2355,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket.js
+// ../../../node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports, module) {
+  "../../../node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var https = __require("https");
@@ -3307,9 +3307,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/ws/lib/stream.js
+// ../../../node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports, module) {
+  "../../../node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket2 = require_websocket();
     var { Duplex } = __require("stream");
@@ -3405,9 +3405,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/ws/lib/subprotocol.js
+// ../../../node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports, module) {
+  "../../../node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse(header) {
@@ -3450,9 +3450,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket-server.js
+// ../../../node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports, module) {
+  "../../../node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var http2 = __require("http");
@@ -3861,7 +3861,7 @@ var require_websocket_server = __commonJS({
 // server/http.ts
 import { createServer } from "node:http";
 
-// node_modules/ws/wrapper.mjs
+// ../../../node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
 var import_extension = __toESM(require_extension(), 1);
 var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
@@ -3872,7 +3872,7 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 
 // server/Lobby.ts
-import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, randomInt, timingSafeEqual, createHash } from "node:crypto";
 
 // src/core/math.ts
 function clamp(v, lo, hi) {
@@ -4326,6 +4326,13 @@ var PLAYER_CARS = [
     desc: "15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes."
   }
 ];
+var MANUAL_VERSIONS = {
+  jdm_coupe_manual: { car: "jdm_coupe", price: 9800 },
+  m_coupe_manual: { car: "m_coupe", price: 13e3 },
+  drift_s15_manual: { car: "drift_s15", price: 14100 },
+  celestia_turbo_manual: { car: "celestia_turbo", price: 19500 },
+  m5_v8_manual: { car: "m5_v8", price: 22800 }
+};
 
 // src/data/weather.ts
 var WEATHER_PRESETS = [
@@ -4338,7 +4345,7 @@ var WEATHER_PRESETS = [
 ];
 
 // src/sim/flow.ts
-var TRAFFIC_LEVELS = ["Light", "Normal", "Heavy", "Rush hour"];
+var TRAFFIC_LEVELS = ["Light", "Normal", "Heavy", "Rush hour", "Empty", "Live"];
 
 // src/data/styling.ts
 var FACTORY = { id: "stock", label: "Factory" };
@@ -4605,11 +4612,13 @@ var ACTIONS = [
   { id: "brake", group: "Driving & Shifting", label: "Brake / Reverse", key: "KeyS", alternates: ["ArrowDown"], held: true },
   { id: "left", group: "Driving & Shifting", label: "Steer Left", key: "KeyA", alternates: ["ArrowLeft"], held: true },
   { id: "right", group: "Driving & Shifting", label: "Steer Right", key: "KeyD", alternates: ["ArrowRight"], held: true },
+  { id: "ignition", group: "Driving & Shifting", label: "Start / Stop the Engine", key: "Enter" },
   { id: "handbrake", group: "Driving & Shifting", label: "Handbrake", key: "Space", held: true },
   { id: "shiftUp", group: "Driving & Shifting", label: "Shift Up", key: "KeyE" },
   { id: "shiftDown", group: "Driving & Shifting", label: "Shift Down", key: "KeyQ" },
   { id: "clutch", group: "Driving & Shifting", label: "Clutch (Manual)", key: "ShiftLeft", held: true },
-  { id: "transmission", group: "Driving & Shifting", label: "Change Transmission", key: "KeyM" },
+  { id: "transmission", group: "Driving & Shifting", label: "Automatic, Paddles or Manual", key: "KeyM" },
+  { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
   { id: "assistDown", group: "Driving & Shifting", label: "Cruise / Limit \u22125", key: "Minus", alternates: ["BracketLeft", "NumpadSubtract"], repeat: true },
@@ -4626,17 +4635,45 @@ var ACTIONS = [
   { id: "mirror", group: "Cameras & Menus", label: "Rearview Mirror", key: "KeyN" },
   { id: "weather", group: "Cameras & Menus", label: "Change Weather", key: "KeyT" },
   { id: "mute", group: "Cameras & Menus", label: "Mute Sound", key: "KeyK" },
-  { id: "radio", group: "Cameras & Menus", label: "Car Radio", key: "KeyJ" },
-  { id: "radioPrevious", group: "Cameras & Menus", label: "Previous Track", key: "Comma" },
-  { id: "radioNext", group: "Cameras & Menus", label: "Next Track", key: "Period" },
   { id: "setup", group: "Cameras & Menus", label: "Drive Setup", key: "Tab" },
   { id: "garage", group: "Cameras & Menus", label: "Garage", key: "KeyG" },
   { id: "rooms", group: "Cameras & Menus", label: "Online Rooms", key: "KeyI" },
   { id: "restart", group: "Cameras & Menus", label: "Restart Drive", key: "KeyR" },
-  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" },
-  { id: "calculator", group: "Cameras & Menus", label: "Back to Calculator", key: "Backquote" }
+  { id: "photo", group: "Cameras & Menus", label: "Photo Mode", key: "KeyO" },
+  { id: "pause", group: "Cameras & Menus", label: "Pause (Esc always works)", key: "KeyP" }
 ];
 var DEFAULT_BINDINGS = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));
+
+// src/data/driveModes.ts
+var NORMAL = {
+  name: "Normal",
+  power: 1,
+  pedalRate: Infinity,
+  pedalCurve: 1,
+  up: 0.66,
+  late: 0.25,
+  down: 0.35,
+  shiftTime: 1,
+  steering: 1,
+  grip: 1,
+  springs: 1,
+  slide: 1,
+  loose: 0,
+  rearHold: 1,
+  rearOnly: false,
+  pops: 0,
+  noise: 0
+};
+var DRIVE_MODE_TUNING = {
+  // Shifts early, pulls gently and floats over the road
+  COMFORT: { ...NORMAL, name: "Comfort", power: 0.84, pedalRate: 2.2, pedalCurve: 1.35, up: 0.52, late: 0.3, down: 0.29, shiftTime: 1.35, steering: 0.84, springs: 0.72, slide: 0.8 },
+  NORMAL,
+  // Holds its gears and answers at once
+  SPORT: { ...NORMAL, name: "Sport", power: 1.06, pedalCurve: 0.75, up: 0.73, late: 0.2, down: 0.45, shiftTime: 0.7, steering: 1.14, grip: 1.02, springs: 1.25, slide: 1.3, pops: 0.6, noise: 1 },
+  TRACK: { ...NORMAL, name: "Track", power: 1.1, pedalCurve: 0.65, up: 0.8, late: 0.14, down: 0.5, shiftTime: 0.5, steering: 1.25, grip: 1.05, springs: 1.55, slide: 1.8, loose: 0.2, pops: 1, noise: 2 },
+  // The tail comes round under power and stays there
+  DRIFT: { ...NORMAL, name: "Drift", power: 1.12, pedalCurve: 0.7, up: 0.8, late: 0.14, down: 0.42, shiftTime: 0.6, steering: 1.3, springs: 1.15, slide: 2, loose: 0.75, rearHold: 0.86, rearOnly: true, pops: 0.8, noise: 1 }
+};
 
 // src/save/saveData.ts
 var STORAGE_KEY = "highway_drive_save_v1";
@@ -4663,7 +4700,7 @@ var GEARBOXES = ["ANY", "SHIFT", "MANUAL"];
 var DAMAGES = [0, 50, 100, 150];
 var CHANGES = [0, 3, 5, 10, 20, 30];
 var FLAG = { brake: 1, left: 2, right: 4, lights: 8, highBeams: 16, crashed: 32, away: 64 };
-var MAX_TRAFFIC = 90;
+var MAX_TRAFFIC = 200;
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 var whole = (value, from, to, fallback) => isNumber(value) ? clamp(Math.round(value), from, to) : fallback;
@@ -4692,10 +4729,11 @@ var DEFAULT_ROOM = {
   tuned: true,
   cars: []
 };
+var carOf = (id) => PLAYER_CARS.find((car) => car.id === (MANUAL_VERSIONS[String(id)]?.car ?? id));
 function cleanRoom(raw) {
   const def = DEFAULT_ROOM;
   const from = isObject2(raw) ? raw : {};
-  const cars = Array.isArray(from.cars) ? PLAYER_CARS.filter(({ id }) => from.cars.includes(id)).map(({ id }) => id) : [];
+  const picked = Array.isArray(from.cars) ? from.cars.slice(0, 200).map(carOf) : [], cars = PLAYER_CARS.filter((car) => picked.includes(car)).map(({ id }) => id);
   return {
     name: cleanText(from.name, ROOM_NAME_LENGTH) || "Open road",
     about: cleanText(from.about, ABOUT_LENGTH),
@@ -4718,7 +4756,7 @@ function cleanRoom(raw) {
 }
 function cleanDriver(raw) {
   const from = isObject2(raw) ? raw : {};
-  const car = PLAYER_CARS.find(({ id }) => id === from.car) ?? PLAYER_CARS[0];
+  const car = carOf(from.car) ?? PLAYER_CARS[0];
   return {
     name: cleanText(from.name, NAME_LENGTH) || "Driver",
     car: car.id,
@@ -4761,6 +4799,7 @@ var Room = class {
     this.host = 0;
     this.nextId = 1;
     this.ticks = 0;
+    this.seed = randomInt(2 ** 31);
     this.removed = /* @__PURE__ */ new Set();
     this.config = config;
     this.id = id || randomBytes(6).toString("hex");
@@ -4769,7 +4808,7 @@ var Room = class {
   }
   get info() {
     const { password, ...open } = this.config;
-    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host };
+    return { ...open, id: this.id, locked: password !== "", drivers: this.clients.length, host: this.host, seed: this.seed };
   }
   send(message, except) {
     for (const client of this.clients) if (client !== except) client.send(message);
@@ -4827,6 +4866,7 @@ var Room = class {
     const at = this.clients.indexOf(client);
     if (at < 0) return;
     this.clients.splice(at, 1);
+    if (!this.clients.length) this.seed = randomInt(2 ** 31);
     client.room = null;
     client.driver = null;
     this.send({ k: "out", id: client.id });

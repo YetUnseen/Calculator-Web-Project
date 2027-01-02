@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { build, context } from 'esbuild';
 
 const options = {
-  entryPoints: { calculator: 'src/calculator/index.ts', game: 'src/game/index.ts' },
+  entryPoints: { start: 'src/start/index.ts', game: 'src/game/index.ts' },
   outdir: 'dist',
   bundle: true,
   format: 'iife',
@@ -17,8 +17,10 @@ const options = {
 };
 
 // The map of the real road travels as text in a script of its own, because a page opened from disk may not read files
-const packed = ['d100', 'streets'].map((name) => readFileSync(`data/${name}.bin`).toString('base64'));
-writeFileSync('dist/d100.js', `window.HIGHWAY_D100=${JSON.stringify(packed)};\n`);
+for (const [file, name, parts] of [['d100', 'HIGHWAY_D100', ['d100', 'streets']], ['nma', 'HIGHWAY_NMA', ['nma', 'nma_streets']]]) {
+  const packed = parts.map((part) => readFileSync(`data/${part}.bin`).toString('base64'));
+  writeFileSync(`dist/${file}.js`, `window.${name}=${JSON.stringify(packed)};\n`);
+}
 
 // The cars modelled in Blender. Their simple versions travel together, and each full one in a script of its own, fetched when needed
 mkdirSync('dist/cars', { recursive: true });
@@ -31,7 +33,8 @@ for (const file of readdirSync('data/cars').filter((name) => name.endsWith('.bin
   full.add(`${name}.js`);
 }
 for (const file of readdirSync('dist/cars')) if (!full.has(file)) rmSync(`dist/cars/${file}`);
-writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\n`);
+// With them come the driver's hands and sleeves
+writeFileSync('dist/cars.js', `window.HIGHWAY_CARS=${JSON.stringify(cars)};\nwindow.HIGHWAY_CABIN=${JSON.stringify(readFileSync('data/cabin.bin').toString('base64'))};\n`);
 
 // So do the recorded sounds
 const sounds = Object.fromEntries(readdirSync('data/sounds').filter((name) => name.endsWith('.mp3')).map((name) => [name, readFileSync(`data/sounds/${name}`).toString('base64')]));
@@ -44,6 +47,8 @@ await build({
   ...server, entryPoints: ['server/vercel.ts'], outfile: 'api/rooms.js', format: 'esm',
   banner: { js: "import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);" }
 });
+
+await build({ ...server, entryPoints: ['server/traffic.ts'], outfile: 'api/traffic.js', format: 'esm' });
 
 if (process.argv.includes('--watch')) {
   const ctx = await context({ ...options, sourcemap: 'inline' });
