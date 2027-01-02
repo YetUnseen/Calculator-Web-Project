@@ -36,9 +36,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/ws/lib/constants.js
+// ../../../node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports, module) {
+  "../../../node_modules/ws/lib/constants.js"(exports, module) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -59,9 +59,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ws/lib/buffer-util.js
+// ../../../node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports, module) {
+  "../../../node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { websocketMask, websocketUnmask } = __require("http");
     var {
@@ -169,9 +169,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/ws/lib/limiter.js
+// ../../../node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports, module) {
+  "../../../node_modules/ws/lib/limiter.js"(exports, module) {
     "use strict";
     var kDone = /* @__PURE__ */ Symbol("kDone");
     var kRun = /* @__PURE__ */ Symbol("kRun");
@@ -219,9 +219,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/ws/lib/permessage-deflate.js
+// ../../../node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
+  "../../../node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
@@ -607,9 +607,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/ws/lib/validation.js
+// ../../../node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports, module) {
+  "../../../node_modules/ws/lib/validation.js"(exports, module) {
     "use strict";
     var { isUtf8 } = __require("buffer");
     var { hasBlob } = require_constants();
@@ -808,9 +808,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ws/lib/receiver.js
+// ../../../node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports, module) {
+  "../../../node_modules/ws/lib/receiver.js"(exports, module) {
     "use strict";
     var { Writable } = __require("stream");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -1477,9 +1477,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/ws/lib/sender.js
+// ../../../node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports, module) {
+  "../../../node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
     var { Duplex } = __require("stream");
     var { randomFillSync } = __require("crypto");
@@ -1973,9 +1973,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/ws/lib/event-target.js
+// ../../../node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports, module) {
+  "../../../node_modules/ws/lib/event-target.js"(exports, module) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = /* @__PURE__ */ Symbol("kCode");
@@ -2202,9 +2202,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/ws/lib/extension.js
+// ../../../node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports, module) {
+  "../../../node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -2355,9 +2355,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket.js
+// ../../../node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports, module) {
+  "../../../node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var https = __require("https");
@@ -3307,9 +3307,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/ws/lib/stream.js
+// ../../../node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports, module) {
+  "../../../node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket2 = require_websocket();
     var { Duplex } = __require("stream");
@@ -3405,9 +3405,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/ws/lib/subprotocol.js
+// ../../../node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports, module) {
+  "../../../node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse(header) {
@@ -3450,9 +3450,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket-server.js
+// ../../../node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports, module) {
+  "../../../node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var http2 = __require("http");
@@ -3861,7 +3861,7 @@ var require_websocket_server = __commonJS({
 // server/http.ts
 import { createServer } from "node:http";
 
-// node_modules/ws/wrapper.mjs
+// ../../../node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
 var import_extension = __toESM(require_extension(), 1);
 var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
@@ -3880,14 +3880,13 @@ function clamp(v, lo, hi) {
 }
 
 // src/data/cars.ts
-var MODELS = [
+var PLAYER_CARS = [
   {
     id: "starter_hatch",
     name: "Corolla Touring",
     category: "Compact",
     group: "street",
     price: 0,
-    gearbox: "MANUAL",
     archetype: "corolla",
     baseTopSpeedKmh: 192,
     baseAccel: 5.5,
@@ -3907,7 +3906,6 @@ var MODELS = [
     category: "Old Saloon",
     group: "street",
     price: 1400,
-    gearbox: "MANUAL",
     archetype: "sahin",
     baseTopSpeedKmh: 165,
     baseAccel: 4.4,
@@ -3928,7 +3926,6 @@ var MODELS = [
     category: "Sport Sedan",
     group: "street",
     price: 3500,
-    gearbox: "MANUAL",
     archetype: "player_gt",
     baseTopSpeedKmh: 215,
     baseAccel: 6.5,
@@ -3948,7 +3945,6 @@ var MODELS = [
     category: "Rally Spec",
     group: "street",
     price: 5200,
-    gearbox: "MANUAL",
     archetype: "rally_hatch",
     baseTopSpeedKmh: 222,
     baseAccel: 7.1,
@@ -3968,7 +3964,6 @@ var MODELS = [
     category: "All-Weather AWD",
     group: "street",
     price: 7500,
-    gearbox: "MANUAL",
     archetype: "wagon",
     baseTopSpeedKmh: 230,
     baseAccel: 7.3,
@@ -3988,8 +3983,6 @@ var MODELS = [
     category: "Turbo Tuner",
     group: "sport",
     price: 10500,
-    manual: 9800,
-    gearbox: "AUTO",
     archetype: "jdm_coupe",
     baseTopSpeedKmh: 245,
     baseAccel: 8.1,
@@ -4009,7 +4002,6 @@ var MODELS = [
     category: "Sport Truck",
     group: "special",
     price: 12e3,
-    gearbox: "PADDLES",
     archetype: "sport_pickup",
     baseTopSpeedKmh: 242,
     baseAccel: 8.2,
@@ -4029,8 +4021,6 @@ var MODELS = [
     category: "Performance Coupe",
     group: "sport",
     price: 14e3,
-    manual: 13e3,
-    gearbox: "PADDLES",
     archetype: "coupe",
     baseTopSpeedKmh: 258,
     baseAccel: 8.6,
@@ -4050,8 +4040,6 @@ var MODELS = [
     category: "Drift Tuner",
     group: "sport",
     price: 15200,
-    manual: 14100,
-    gearbox: "AUTO",
     archetype: "drift_coupe",
     baseTopSpeedKmh: 260,
     baseAccel: 8.8,
@@ -4071,7 +4059,6 @@ var MODELS = [
     category: "Performance SUV",
     group: "special",
     price: 16500,
-    gearbox: "PADDLES",
     archetype: "sport_suv",
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -4091,7 +4078,6 @@ var MODELS = [
     category: "Sport Saloon",
     group: "sport",
     price: 17500,
-    gearbox: "PADDLES",
     archetype: "sport_saloon",
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -4111,7 +4097,6 @@ var MODELS = [
     category: "Muscle V8",
     group: "sport",
     price: 19500,
-    gearbox: "PADDLES",
     archetype: "muscle",
     baseTopSpeedKmh: 268,
     baseAccel: 9.2,
@@ -4131,8 +4116,6 @@ var MODELS = [
     category: "Turbo Coupe",
     group: "sport",
     price: 21e3,
-    manual: 19500,
-    gearbox: "PADDLES",
     archetype: "supra",
     baseTopSpeedKmh: 276,
     baseAccel: 9.5,
@@ -4152,7 +4135,6 @@ var MODELS = [
     category: "V8 Coupe",
     group: "sport",
     price: 22500,
-    gearbox: "PADDLES",
     archetype: "stern_coupe",
     baseTopSpeedKmh: 282,
     baseAccel: 9.6,
@@ -4172,8 +4154,6 @@ var MODELS = [
     category: "Super Saloon",
     group: "sport",
     price: 24500,
-    manual: 22800,
-    gearbox: "PADDLES",
     archetype: "super_saloon",
     baseTopSpeedKmh: 285,
     baseAccel: 9.7,
@@ -4193,7 +4173,6 @@ var MODELS = [
     category: "Grand Tourer",
     group: "sport",
     price: 26e3,
-    gearbox: "PADDLES",
     archetype: "gt_v8",
     baseTopSpeedKmh: 282,
     baseAccel: 9.8,
@@ -4213,7 +4192,6 @@ var MODELS = [
     category: "Pursuit Unit",
     group: "special",
     price: 32e3,
-    gearbox: "AUTO",
     archetype: "police",
     baseTopSpeedKmh: 290,
     baseAccel: 10.1,
@@ -4233,7 +4211,6 @@ var MODELS = [
     category: "Supercar",
     group: "super",
     price: 48e3,
-    gearbox: "PADDLES",
     archetype: "supercar",
     baseTopSpeedKmh: 315,
     baseAccel: 11.2,
@@ -4253,7 +4230,6 @@ var MODELS = [
     category: "Electric Hyper-Sedan",
     group: "super",
     price: 56e3,
-    gearbox: "AUTO",
     archetype: "ev_hyper",
     baseTopSpeedKmh: 322,
     baseAccel: 12.6,
@@ -4273,7 +4249,6 @@ var MODELS = [
     category: "Track Special",
     group: "super",
     price: 64e3,
-    gearbox: "PADDLES",
     archetype: "gt3",
     baseTopSpeedKmh: 326,
     baseAccel: 11.7,
@@ -4294,7 +4269,6 @@ var MODELS = [
     category: "Hypercar",
     group: "super",
     price: 85e3,
-    gearbox: "PADDLES",
     archetype: "hypercar",
     baseTopSpeedKmh: 341,
     baseAccel: 12.2,
@@ -4314,7 +4288,6 @@ var MODELS = [
     category: "Hyper Prototype",
     group: "super",
     price: 125e3,
-    gearbox: "PADDLES",
     archetype: "prototype",
     baseTopSpeedKmh: 360,
     baseAccel: 13,
@@ -4335,7 +4308,6 @@ var MODELS = [
     category: "Secret Heavy Rig",
     group: "special",
     price: 0,
-    gearbox: "AUTO",
     secretUnlock: "crash_streak_3",
     unlockHint: "Crash 3 times in a row to unlock",
     archetype: "big_rig",
@@ -4354,10 +4326,13 @@ var MODELS = [
     desc: "15.4-meter armored freight juggernaut with twin smoke stacks and thunderous air horn. Earned only by surviving 3 straight crashes."
   }
 ];
-var PLAYER_CARS = MODELS.flatMap(({ manual, ...car }) => {
-  const own = { ...car, model: car.id };
-  return manual ? [own, { ...own, id: `${car.id}_manual`, name: `${car.name} Manual`, price: manual, gearbox: "MANUAL", desc: `${car.desc} With a clutch and a six-speed stick.` }] : [own];
-});
+var MANUAL_VERSIONS = {
+  jdm_coupe_manual: { car: "jdm_coupe", price: 9800 },
+  m_coupe_manual: { car: "m_coupe", price: 13e3 },
+  drift_s15_manual: { car: "drift_s15", price: 14100 },
+  celestia_turbo_manual: { car: "celestia_turbo", price: 19500 },
+  m5_v8_manual: { car: "m5_v8", price: 22800 }
+};
 
 // src/data/weather.ts
 var WEATHER_PRESETS = [
@@ -4642,7 +4617,7 @@ var ACTIONS = [
   { id: "shiftUp", group: "Driving & Shifting", label: "Shift Up", key: "KeyE" },
   { id: "shiftDown", group: "Driving & Shifting", label: "Shift Down", key: "KeyQ" },
   { id: "clutch", group: "Driving & Shifting", label: "Clutch (Manual)", key: "ShiftLeft", held: true },
-  { id: "transmission", group: "Driving & Shifting", label: "Automatic or Paddles", key: "KeyM" },
+  { id: "transmission", group: "Driving & Shifting", label: "Automatic, Paddles or Manual", key: "KeyM" },
   { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
@@ -4754,17 +4729,11 @@ var DEFAULT_ROOM = {
   tuned: true,
   cars: []
 };
-function roomCars({ cars, gearbox }) {
-  if (gearbox === "ANY") return cars;
-  const suits = (car) => car.gearbox === "MANUAL" || gearbox === "SHIFT" && car.gearbox === "PADDLES";
-  const picked = PLAYER_CARS.filter(({ id }) => !cars.length || cars.includes(id)), models = picked.map(({ model }) => model);
-  const fit = [picked, PLAYER_CARS.filter(({ model }) => models.includes(model))].map((list) => list.filter(suits)).find((list) => list.length);
-  return fit?.map(({ id }) => id) ?? cars;
-}
+var carOf = (id) => PLAYER_CARS.find((car) => car.id === (MANUAL_VERSIONS[String(id)]?.car ?? id));
 function cleanRoom(raw) {
   const def = DEFAULT_ROOM;
   const from = isObject2(raw) ? raw : {};
-  const cars = Array.isArray(from.cars) ? PLAYER_CARS.filter(({ id }) => from.cars.includes(id)).map(({ id }) => id) : [];
+  const picked = Array.isArray(from.cars) ? from.cars.slice(0, 200).map(carOf) : [], cars = PLAYER_CARS.filter((car) => picked.includes(car)).map(({ id }) => id);
   return {
     name: cleanText(from.name, ROOM_NAME_LENGTH) || "Open road",
     about: cleanText(from.about, ABOUT_LENGTH),
@@ -4787,7 +4756,7 @@ function cleanRoom(raw) {
 }
 function cleanDriver(raw) {
   const from = isObject2(raw) ? raw : {};
-  const car = PLAYER_CARS.find(({ id }) => id === from.car) ?? PLAYER_CARS[0];
+  const car = carOf(from.car) ?? PLAYER_CARS[0];
   return {
     name: cleanText(from.name, NAME_LENGTH) || "Driver",
     car: car.id,
@@ -4886,7 +4855,7 @@ var Room = class {
   /** What a driver says about themselves, under a name nobody else here has. */
   driver(raw, self) {
     const driver = cleanDriver(raw);
-    const cars = roomCars(this.config);
+    const { cars } = this.config;
     if (cars.length && !cars.includes(driver.car)) driver.car = cars[0];
     const taken = new Set(this.clients.filter((other) => other !== self).map((other) => other.driver?.name));
     const { name } = driver;
