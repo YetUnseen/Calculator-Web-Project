@@ -185,20 +185,32 @@ export class Cluster extends Screen {
    * enough: in most cars the rim of the wheel hides the upper quarter.
    */
   private lamps(dash: Dashboard, at: Places) {
-    const { g } = this, { limit: [x, y, r] } = at;
     this.arrow(...at.left, -1, dash.leftLit);
     this.arrow(...at.right, 1, dash.rightLit);
     if (dash.beamMode !== 'off') this.beam(...at.beam, dash.beamMode === 'long' ? 0 : 7, dash.beamMode === 'long' ? BLUE : GREEN);
     if (dash.handbrakeOn) this.parked(...at.parked);
     if (dash.checkLit) this.checks();
+    this.limit(dash, ...at.limit);
+  }
+
+  /** The speed limit, as on the signs. Whoever is too fast sees another ring round it. */
+  private limit({ limit, speeding }: Dashboard, x: number, y: number, r: number) {
+    const { g } = this;
     g.beginPath();
     g.arc(x, y, r, 0, 7);
     g.fillStyle = '#f4f4f2';
     g.fill();
     g.lineWidth = r * 0.24;
-    g.strokeStyle = dash.speeding ? RED : '#c62a22';
+    g.strokeStyle = '#c62a22';
     g.stroke();
-    this.text(String(dash.limit), x, y + r * 0.4, r * (dash.limit > 99 ? 1.02 : 1.2), '#111', 'center', 700);
+    if (speeding) {
+      g.beginPath();
+      g.arc(x, y, r * 1.27, 0, 7);
+      g.lineWidth = r * 0.12;
+      g.strokeStyle = RED;
+      g.stroke();
+    }
+    this.text(String(limit), x, y + r * 0.4, r * (limit > 99 ? 1.02 : 1.2), '#111', 'center', 700);
   }
 
   /** The line at the foot of the instruments: a fine, or the speed that is kept. */
@@ -270,13 +282,16 @@ export class Cluster extends Screen {
     this.dial(190, dash.rpm / 8000, (dash.rpm / 1000).toFixed(1), 'x1000 rpm', ['0', '1', '2', '3', '4', '5', '6', '7', '8'], 0.82);
     const step = dash.dialMax / 8;
     this.dial(834, dash.speed / dash.dialMax, String(dash.speed), dash.unit.toLowerCase(), Array.from({ length: 9 }, (_, i) => String(Math.round(i * step))), 1);
-    this.text(dash.gear, 512, 214, 118, dash.redline ? RED : WHITE, 'center', 700);
-    this.note(dash, 252);
     if (this.bare) {
-      this.text(dash.distanceText, 512, 310, 28, GREY);
-      this.text(dash.bankText, 512, 346, 30, WHITE);
+      this.limit(dash, 512, 94, 70);
+      this.text(dash.gear, 512, 272, 100, dash.redline ? RED : WHITE, 'center', 700);
+      this.note(dash, 308);
+      this.text(dash.distanceText, 512, 350, 28, GREY);
+      this.text(dash.bankText, 512, 384, 30, WHITE);
       return;
     }
+    this.text(dash.gear, 512, 214, 118, dash.redline ? RED : WHITE, 'center', 700);
+    this.note(dash, 252);
     if (!dash.checkLit) this.text(dash.distanceText, 512, 366, 28, GREY);
     this.lamps(dash, DIALS);
     this.foot(dash);

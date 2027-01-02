@@ -241,6 +241,7 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 .dash-foot #hud-note { margin-right: auto; font-weight: 600; color: var(--amber); }
 .dash-foot .alarm { color: #ff7a6e; }
 .streak { color: var(--green); font-weight: 600; }
+/* The dials have the sign between them */
 .condition { color: var(--amber); }
 .dash-analog { width: 372px; height: auto; margin: 0 -6px 4px -8px; }
 html.analog .limit { display: none; }
@@ -590,6 +591,19 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .menu-side { width: 290px; }
   .garage-car p { display: none; }
   .garage-car h3 { font-size: 30px; }
+html.touch.analog .tip { bottom: calc(var(--safe-b) + 152px); }
+@media (min-width: 1000px) and (min-height: 600px) {
+  html.touch .dash-analog { width: 340px; }
+  html.touch.analog .tip { bottom: calc(var(--safe-b) + 184px); }
+}
+/* On a tablet held upright the dials go above the buttons on the right, which reach under them */
+@media (min-width: 721px) and (max-width: 999px) and (orientation: portrait) {
+  html.touch .dash { bottom: calc(var(--safe-b) + 260px); }
+  html.touch .tip, html.touch.analog .tip { bottom: calc(var(--safe-b) + 440px); }
+}
+@media (max-width: 860px) and (orientation: landscape) {
+  html.touch .dash-analog { width: 220px; }
+}
   .garage-panel { width: 300px; }
   .garage::before { width: 316px; }
   .garage-car { left: 336px; column-gap: 20px; grid-template-columns: 1fr minmax(190px, 220px); }
