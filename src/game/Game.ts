@@ -21,7 +21,7 @@ import { Session } from '../online/Session';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
-import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
+import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig, type SoundGroup } from '../save/saveData';
 import { makeDefaultTouch, type TouchSettings } from '../save/touch';
 import type { CheckPhase } from '../sim/policeStop';
 import { Drive } from '../sim/Drive';
@@ -55,6 +55,8 @@ const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
 /** How long it takes until the picture is dark when the player changes cars on the road. */
 const SWAP_SECONDS = 0.4;
+/** For how long the sound is heard in the menu after a slider for it was moved. */
+const SAMPLE_MS = 1100;
 /** On touch screens the picture moves up by this share, so the car is not behind the controls. */
 const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
@@ -133,6 +135,7 @@ export class Game {
   /** Whether the last thing pressed was on a gamepad. */
   private usesPad = false;
   private editsTouch = false;
+  private soundTimer = 0;
   private keySteer = 0;
   private touchSteer = 0;
   private padSteer = 0;
@@ -199,7 +202,7 @@ export class Game {
 
   private buildDrive() {
     const { economy, view } = this;
-    this.audio = new GameAudio({ muted: economy.settings.muted });
+    this.audio = new GameAudio(economy.settings.sound, economy.settings.muted);
     this.toasts = new Toasts();
     this.hud = new Hud((gear) => {
       if (this.state !== 'driving') return false;
@@ -886,6 +889,7 @@ export class Game {
       setTransmission: (mode) => this.setTransmission(mode),
       setDriveMode: (mode) => this.setDriveMode(mode),
       setSteering: (sensitivity) => { economy.changeSetting('steering', sensitivity); this.syncSettings(); },
+      setSound: (group, level) => this.setSound(group, level),
       setWeather: (index) => this.setWeather(index),
       setTraffic: (level) => this.setTraffic(level),
       places: this.placeNames(),
@@ -1504,6 +1508,22 @@ export class Game {
     }
   }
 
+  /** Whoever moves a slider wants to hear what it does, also in the menu, where the sound rests. */
+  private setSound(group: SoundGroup, level: number) {
+    const { audio, economy } = this, { settings } = economy;
+    economy.changeSetting('sound', { ...settings.sound, [group]: level });
+    if (settings.muted) {
+      economy.changeSetting('muted', false);
+      audio.setMuted(false);
+    }
+    audio.setLevels(settings.sound);
+    this.startAudio();
+    audio.playSample(group, this.drive.player.hornType);
+    clearTimeout(this.soundTimer);
+    this.soundTimer = window.setTimeout(() => this.updateRunning(), SAMPLE_MS);
+    this.syncSettings();
+  }
+
   private setDriveMode(mode: DriveMode) {
     this.drive.setDriveMode(mode);
     this.changed(`${DRIVE_MODE_TUNING[mode].name} mode`);
@@ -1550,6 +1570,7 @@ export class Game {
       mirror: settings.mirror,
       minimap: settings.minimap,
       muted: settings.muted,
+      sound: settings.sound,
       motionBlur: settings.motionBlur && view.quality.tier.motionBlur > 0,
       frameRate: settings.frameRate,
       quality: view.quality.label,

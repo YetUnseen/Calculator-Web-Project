@@ -37,6 +37,14 @@ test('a car that the police have is remembered, and nonsense about one is not', 
   for (const wrong of [undefined, null, 'x', { car: 'not mine', metres: 100 }, { car, metres: -4 }, { car, metres: 'far' }]) assert.equal(load(wrong), null);
 });
 
+test('how loud each sound is gets remembered, and a save from before there was that stays as loud as it was', () => {
+  const load = (sound: unknown) => migrateSave({ settings: { sound } }).settings.sound;
+  const usual = { all: 1, engine: 1, traffic: 1, road: 1, effects: 1 };
+  assert.deepEqual(load(undefined), usual);
+  assert.deepEqual(load({ ...usual, all: 0, road: 1.35 }), { ...usual, all: 0, road: 1.35 });
+  assert.deepEqual(load({ all: 'loud', engine: -3, traffic: 90, road: NaN }), { ...usual, engine: 0, traffic: 1.5 });
+});
+
 test('a save from the original game keeps everything and gains the new settings', () => {
   const old = {
     bank: 9100, activeCarId: 'sport_sedan', ownedCars: ['starter_hatch', 'sport_sedan'],
