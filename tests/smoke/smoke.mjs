@@ -773,6 +773,37 @@ check('pauses when left, holds no keys, and remembers settings', async (page) =>
   assert.equal(await game(page, 'g => g.drive.input.horn'), false);
 });
 
+check('sets how loud each sound is, while driving and in the menu, and keeps it', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const levels = () => game(page, 'g => [g.audio._master, ...Object.values(g.audio._parts)].map(({ gain }) => Math.round(gain.value * 100) / 100)');
+  const slide = (place, group, value) => page.locator(`${place} [data-sound="${group}"]`).fill(String(value));
+  const become = async (wanted) => {
+    for (let i = 0; i < 40 && String(await levels()) !== String(wanted); i++) await page.waitForTimeout(50);
+    assert.deepEqual(await levels(), wanted);
+  };
+  await become([0.42, 1, 1, 1, 1]);
+  await page.locator('#btn-drive-setup').click();
+  await slide('#drive-setup-drawer', 'engine', 50);
+  await slide('#drive-setup-drawer', 'traffic', 0);
+  await slide('#drive-setup-drawer', 'road', 150);
+  await become([0.42, 0.25, 0, 1.5, 1]);
+  // The first press only closes the drawer
+  for (let i = 0; i < 2; i++) await page.keyboard.press('p');
+  await inState(page, 'paused');
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.audio.ctx.state === 'suspended');
+  // In the menu one hears it for a moment, also where the sound was off
+  await page.locator('#pause-tab-settings [data-toggle="mute"]').click();
+  await slide('#pause-tab-settings', 'all', 70);
+  assert.equal(await text(page, '#pause-tab-settings label:has([data-sound="all"]) output'), '70%');
+  await become([0.21, 0.25, 0, 1.5, 1]);
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.audio.ctx.state === 'suspended');
+  await page.reload();
+  await begin(page);
+  await become([0.21, 0.25, 0, 1.5, 1]);
+  assert.equal(await page.locator('#drive-setup-drawer [data-sound="engine"]').inputValue(), '50');
+});
+
 check('fits every window size', async (page) => {
   await page.goto(HOME);
   await begin(page);

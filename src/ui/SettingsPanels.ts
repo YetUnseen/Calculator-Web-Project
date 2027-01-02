@@ -1,5 +1,5 @@
 import type { DriveMode } from '../data/driveModes';
-import type { RoadChoice, SeatConfig } from '../save/saveData';
+import type { RoadChoice, SeatConfig, SoundGroup, SoundLevels } from '../save/saveData';
 import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
 import type { TransmissionMode } from '../sim/types';
 import { all, byId } from './dom';
@@ -23,6 +23,7 @@ export interface SettingsActions {
   setTransmission(mode: TransmissionMode): void;
   setDriveMode(mode: DriveMode): void;
   setSteering(sensitivity: number): void;
+  setSound(group: SoundGroup, level: number): void;
   setWeather(index: number): void;
   /** The places on the D-100 and the motorway that a drive can start from. */
   readonly places: readonly string[];
@@ -54,6 +55,7 @@ export interface SettingsState {
   mirror: boolean;
   minimap: boolean;
   muted: boolean;
+  sound: SoundLevels;
   motionBlur: boolean;
   frameRate: boolean;
   quality: string;
@@ -95,6 +97,7 @@ export class SettingsPanels {
     choose('data-toggle', (value) => actions.toggle(value as Toggle));
     choose('data-seat-reset', () => actions.resetSeat());
     for (const slider of all<HTMLInputElement>('[data-steering]')) slider.addEventListener('input', () => actions.setSteering(Number(slider.value) / 100));
+    for (const slider of all<HTMLInputElement>('[data-sound]')) slider.addEventListener('input', () => actions.setSound(slider.dataset.sound as SoundGroup, Number(slider.value) / 100));
     for (const slider of all<HTMLInputElement>('[data-seat-field]')) {
       const field = slider.dataset.seatField as keyof SeatConfig;
       slider.addEventListener('input', () => actions.setSeat({ [field]: Number(slider.value) / SEAT_FIELDS[field].scale }));
@@ -110,12 +113,17 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, driveMode, steering, weather, traffic, live, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, steering, weather, traffic, live, road, start, assist, metric, analog, mirror, minimap, muted, sound, motionBlur, frameRate, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
     this.mark('data-set-mode', driveMode);
     for (const slider of all<HTMLInputElement>('[data-steering]')) slider.value = String(Math.round(steering * 100));
     for (const output of all('[data-steering-value]')) output.textContent = `${Math.round(steering * 100)}%`;
+    for (const slider of all<HTMLInputElement>('[data-sound]')) {
+      const percent = Math.round(sound[slider.dataset.sound as SoundGroup] * 100);
+      slider.value = String(percent);
+      (slider.previousElementSibling as HTMLElement).textContent = `${percent}%`;
+    }
     this.mark('data-set-weather', weather);
     this.mark('data-set-traffic', traffic);
     for (const note of all('[data-live-traffic]')) {

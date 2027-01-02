@@ -38,6 +38,12 @@ export type RoadChoice = (typeof ROADS)[number];
 /** What the slider for the steering allows. */
 export const STEERING_RANGE = [0.5, 2] as const;
 
+/** How loud everything is, and what can be turned up and down by itself: 1 as usual, up to `SOUND_MOST`. */
+export const SOUND_GROUPS = ['all', 'engine', 'traffic', 'road', 'effects'] as const;
+export type SoundGroup = (typeof SOUND_GROUPS)[number];
+export type SoundLevels = Record<SoundGroup, number>;
+export const SOUND_MOST = 1.5;
+
 export interface Settings {
   metric: boolean;
   camera: number;
@@ -57,6 +63,7 @@ export interface Settings {
   traffic: number;
   motionBlur: boolean;
   muted: boolean;
+  sound: SoundLevels;
   /** How sensitive the steering is, 1 as usual. See `STEERING_RANGE`. */
   steering: number;
   driveMode: DriveMode;
@@ -102,6 +109,11 @@ export function makeDefaultUpgrades(): UpgradeLevels {
   return Object.fromEntries(UPGRADE_KEYS.map((key) => [key, 0])) as UpgradeLevels;
 }
 
+const soundLevels = (raw: unknown) => {
+  const levels = isObject(raw) ? raw : {};
+  return Object.fromEntries(SOUND_GROUPS.map((group) => [group, clamp(finite(levels[group], 1), 0, SOUND_MOST)])) as SoundLevels;
+};
+
 function makeDefaultSettings(): Settings {
   return {
     metric: true,
@@ -117,6 +129,7 @@ function makeDefaultSettings(): Settings {
     traffic: 1,
     motionBlur: true,
     muted: false,
+    sound: soundLevels(null),
     steering: 1,
     driveMode: 'NORMAL',
     touch: makeDefaultTouch(),
@@ -234,6 +247,7 @@ function sanitizeSettings(raw: unknown): Settings {
     traffic: clamp(Math.floor(finite(raw.traffic, 1)), 0, 5),
     motionBlur: bool(raw.motionBlur, def.motionBlur),
     muted: bool(raw.muted, def.muted),
+    sound: soundLevels(raw.sound),
     driveMode: oneOf(raw.driveMode, DRIVE_MODES, def.driveMode),
     // This used to be a setting of the touch screen alone
     steering: clamp(finite(raw.steering, isObject(raw.touch) ? finite(raw.touch.sensitivity, 1) : 1), ...STEERING_RANGE),

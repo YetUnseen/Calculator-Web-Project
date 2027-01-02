@@ -159,7 +159,8 @@ and sleeves come from `python tools/blender/cabin_hand.py` (`1 bare` makes a han
 Engines are recordings, looped at several engine speeds and blended while driving. They come from the same or a closely
 related engine, not always from the very model. `src/audio/voices.ts` says which car uses which; authors and licences of
 the recordings are in `data/sounds/CREDITS.md`. `tools/sounds/build.py` cut the loops, and `npm run build` packs them
-into `dist/sounds.js`. Without that file the game makes its engine sounds itself. From the driver's seat all engines are about
+into `dist/sounds.js`. Without that file the game makes its engine sounds itself. Settings has a slider for everything together, and
+one each for the engine, the other cars, the road and the weather, and the horn and effects. From the driver's seat all engines are about
 8 dB quieter than from outside (`CABIN_LEVEL` in `src/audio/audio.ts`).
 
 The scripts in `tools/blender/` build those with Blender's Python module: `python tools/blender/build.py` writes the

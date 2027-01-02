@@ -432,12 +432,19 @@
       <div class="seg"><button type="button" data-set-assist="off">Off</button><button type="button" data-set-assist="cruise">Cruise</button><button type="button" data-set-assist="limit">Limiter</button></div>
       <div class="stepper"><button type="button" data-assist-step="-5" aria-label="Lower target speed">−</button><output data-assist-readout></output><button type="button" data-assist-step="5" aria-label="Raise target speed">+</button></div>
     </fieldset>
-    <fieldset><legend>Display and sound</legend>
+    <fieldset><legend>Sound</legend>
+      <button type="button" class="toggle" data-toggle="mute">Sound<span></span></button>
+      <label class="slider first"><span>Volume</span><output></output><input type="range" data-sound="all" min="0" max="150" step="5" /></label>
+      <label class="slider"><span>Engine</span><output></output><input type="range" data-sound="engine" min="0" max="150" step="5" /></label>
+      <label class="slider"><span>Other cars</span><output></output><input type="range" data-sound="traffic" min="0" max="150" step="5" /></label>
+      <label class="slider"><span>Road and weather</span><output></output><input type="range" data-sound="road" min="0" max="150" step="5" /></label>
+      <label class="slider"><span>Horn and effects</span><output></output><input type="range" data-sound="effects" min="0" max="150" step="5" /></label>
+    </fieldset>
+    <fieldset><legend>Display</legend>
       <button type="button" class="toggle" data-toggle="gauges">Gauges<span></span></button>
       <button type="button" class="toggle" data-toggle="units">Units<span></span></button>
       <button type="button" class="toggle" data-toggle="mirror">Mirror<span></span></button>
       <button type="button" class="toggle" data-toggle="minimap">Map<span></span></button>
-      <button type="button" class="toggle" data-toggle="mute">Sound<span></span></button>
       <button type="button" class="toggle" data-toggle="quality">Graphics<span></span></button>
       <button type="button" class="toggle" data-toggle="blur">Motion blur<span></span></button>
       <button type="button" class="toggle" data-toggle="rate">Frame rate<span></span></button>

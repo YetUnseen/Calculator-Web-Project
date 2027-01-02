@@ -5,6 +5,7 @@ import { Recordings, type ShotKind } from './recordings';
 import { TrafficSound, type CarAround } from './TrafficSound';
 import { voiceOf, type Voice } from './voices';
 import type { HighwayPlayer } from '../sim/player';
+import type { SoundGroup, SoundLevels } from '../save/saveData';
 
 interface Tone {
   baseScale: number;
@@ -39,6 +40,11 @@ const MASTER_VOLUME = 0.42;
 /** How much of the engine is heard in the driver's seat. The bass that the cabin adds makes up for some of it. */
 const CABIN_LEVEL = 0.35;
 const FADE_OUT_MS = 140;
+/** The parts of the sound that can be turned up and down by themselves. */
+const PARTS = ['engine', 'traffic', 'road', 'effects'] as const;
+type Part = (typeof PARTS)[number];
+/** Ears take half the power for only a little quieter, so that the lower half of a slider does as much as the upper one. */
+const loudness = (level: number) => Math.min(level, level * level);
 const UPDATE_SECONDS = 1 / 30;
 const QUIET = 0.001;
 
@@ -86,6 +92,7 @@ interface Bed {
 type VolumePoint = [number, number, boolean?];
 
 interface ToneOptions {
+  part?: Part;
   type?: OscillatorType;
   at?: number;
   frequency: number;
@@ -96,6 +103,7 @@ interface ToneOptions {
 }
 
 interface BurstOptions {
+  part?: Part;
   at?: number;
   filter?: BiquadFilterType;
   frequency: number;
@@ -150,7 +158,11 @@ export class GameAudio {
   /** 1 from outside, less from the driver's seat. */
   _engineLevel: number;
   _effectNoise: AudioBuffer;
-  _effects: GainNode | null;
+  /** Short sounds of each part. They go when the sound stops. */
+  _effects: Record<Part, GainNode> | null;
+  /** As loud as the player wants each part, and the same for its echo in a tunnel. */
+  _parts: Record<Part, GainNode>;
+  _echoes: Record<Part, GainNode>;
   _master: GainNode;
   /** Sends sound through a tunnel's echo. */
   _echo: GainNode;
@@ -173,10 +185,12 @@ export class GameAudio {
   _running: boolean;
   engineTone: EngineTone;
   muted: boolean;
+  levels: SoundLevels;
   ctx: AudioContext;
 
-  constructor({ muted = false } = {}) {
+  constructor(levels: SoundLevels, muted = false) {
     this.muted = muted;
+    this.levels = levels;
     this.engineTone = 'i4';
     this._engineLevel = 1;
     this._voice = null;
@@ -200,9 +214,7 @@ export class GameAudio {
     clearTimeout(this._suspendTimer);
     if (!this.ctx && !this._build()) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    if (!this._effects) {
-      this._effects = this._gain(1, this._master);
-    }
+    this._effects ??= this._each((part) => this._gain(1, this._parts[part]));
     this._applyVolume(0.04);
   }
 
@@ -215,7 +227,7 @@ export class GameAudio {
     clearTimeout(this._suspendTimer);
     this._suspendTimer = window.setTimeout(() => {
       // Drop effects that were still sounding, or their tails would play on resuming
-      if (this._effects) this._effects.disconnect();
+      for (const part of PARTS) this._effects?.[part].disconnect();
       this._effects = null;
       this.ctx.suspend().catch(() => {});
     }, FADE_OUT_MS);
@@ -227,9 +239,31 @@ export class GameAudio {
     if (this.ctx) this._applyVolume(0.03);
   }
 
+  setLevels(levels: SoundLevels) {
+    this.levels = levels;
+    if (!this.ctx) return;
+    this._applyVolume(0.03);
+    for (const part of PARTS) for (const { gain } of [this._parts[part], this._echoes[part]]) gain.setTargetAtTime(loudness(levels[part]), this.ctx.currentTime, 0.03);
+  }
+
   _applyVolume(timeConstant: number) {
-    const volume = this.muted || !this._running ? 0 : MASTER_VOLUME;
+    const volume = this.muted || !this._running ? 0 : MASTER_VOLUME * loudness(this.levels.all);
     this._master.gain.setTargetAtTime(volume, this.ctx.currentTime, timeConstant);
+  }
+
+  /** Lets something be heard of what is being turned up or down, where the road is too quiet to judge it. */
+  playSample(group: SoundGroup, horn = 'standard') {
+    const runs = this._engine === 'ON';
+    if (group === 'traffic') this.playAngryHorn(false);
+    else if (group === 'effects' || (group === 'all' && !runs)) {
+      if (!this._mayPlay('sample', 0.45)) return;
+      const { low, high, gain } = HORNS[horn] ?? HORNS.standard;
+      for (const frequency of [low, high]) this._tone({ type: 'sawtooth', frequency, volume: [[0, QUIET], [0.015, gain * 0.35], [0.2, gain * 0.35]], length: 0.24 });
+    } else if (group === 'engine' && !runs) {
+      if (this._mayPlay('sample', 0.9) && !ENGINE_TONES[this.engineTone].isElectric) this._shot(this._voiceSpec.diesel ? 'startDiesel' : 'start', 0.42);
+    } else if (group === 'road' && this._road.gain.value < 0.03) {
+      if (this._mayPlay('sample', 0.5)) this._burst({ part: 'road', filter: 'lowpass', frequency: 420, q: 0.5, volume: [[0, QUIET], [0.12, 0.12], [0.45, 0.12]], length: 0.7 });
+    }
   }
 
   // --- Building the running mix -------------------------------------------------------------
@@ -239,6 +273,10 @@ export class GameAudio {
     node.gain.value = value;
     node.connect(output);
     return node;
+  }
+
+  _each(make: (part: Part) => GainNode) {
+    return Object.fromEntries(PARTS.map((part) => [part, make(part)])) as Record<Part, GainNode>;
   }
 
   _filter(type: BiquadFilterType, frequency: number, q: number, output: AudioNode) {
@@ -269,7 +307,7 @@ export class GameAudio {
   }
 
   /** A looping, filtered noise that starts silent. */
-  _bed(buffer: AudioBuffer, offset: number, type: BiquadFilterType, frequency: number, q: number, output: AudioNode = this._master): Bed {
+  _bed(buffer: AudioBuffer, offset: number, type: BiquadFilterType, frequency: number, q: number, output: AudioNode = this._parts.road): Bed {
     const gain = this._gain(0, output);
     const filter = this._filter(type, frequency, q, gain);
     const source = this.ctx.createBufferSource();
@@ -297,6 +335,8 @@ export class GameAudio {
     hall.buffer = this._tunnel();
     hall.connect(this._master);
     this._echo = this._gain(0, hall);
+    this._parts = this._each((part) => this._gain(loudness(this.levels[part]), this._master));
+    this._echoes = this._each((part) => this._gain(loudness(this.levels[part]), this._echo));
     this._recordings = new Recordings(this.ctx);
 
     // Separate recordings, because layering one with itself makes a hollow, phasing sound
@@ -305,8 +345,8 @@ export class GameAudio {
     const rainNoise = this._noise(4, fillPinkNoise);
     this._effectNoise = this._noise(1.5, fillPinkNoise);
 
-    this._engineOut = this._gain(1, this._master);
-    this._engineEcho = this._gain(1, this._echo);
+    this._engineOut = this._gain(1, this._parts.engine);
+    this._engineEcho = this._gain(1, this._echoes.engine);
     this._engineGain = this._gain(0.08, this._engineOut);
     const warmth = this._filter('lowpass', 1400, 0.55, this._engineGain);
     this._engineFilter = this._filter('lowpass', 320, 0.95, warmth);
@@ -324,15 +364,15 @@ export class GameAudio {
     this._city = this._bed(roadNoise, 0.55, 'bandpass', 310, 0.8);
     this._rain = this._bed(rainNoise, 0, 'bandpass', 1350, 0.5);
     this._scrub = this._bed(windNoise, 0.73, 'bandpass', 880, 1.8);
-    this._rumbleGain = this._gain(0, this._master);
+    this._rumbleGain = this._gain(0, this._parts.road);
     this._oscillator('triangle', 54, this._rumbleGain);
 
-    this._hornGain = this._gain(0, this._master);
+    this._hornGain = this._gain(0, this._parts.effects);
     this._hornFilter = this._filter('lowpass', 1650, 0.8, this._hornGain);
     this._hornLow = this._oscillator('sawtooth', 405, this._gain(0.5, this._hornFilter));
     this._hornHigh = this._oscillator('sawtooth', 505, this._gain(0.5, this._hornFilter));
 
-    this._traffic = new TrafficSound(this.ctx, this._recordings, windNoise, [this._master, this._echo]);
+    this._traffic = new TrafficSound(this.ctx, this._recordings, windNoise, [this._parts.traffic, this._echoes.traffic]);
 
     this.setCar(this._wanted, this.engineTone);
     this._loadExtras().catch(() => {});
@@ -360,7 +400,7 @@ export class GameAudio {
     const { _recordings: recordings, ctx } = this;
     const bed = async (kind: 'squeal' | 'rain') => {
       const { buffer, loop } = await recordings.bed(kind);
-      const gain = this._gain(0, this._master);
+      const gain = this._gain(0, this._parts.road);
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
@@ -373,15 +413,15 @@ export class GameAudio {
     for (const kind of ['blowoff', 'backfire', 'overrun'] as const) this._shots[kind] = await recordings.shots(kind);
   }
 
-  /** Plays one of the takes of a recorded effect. Tells whether there was one. */
+  /** Plays one of the takes of a recorded effect, all of which come from the engine. Tells whether there was one. */
   _shot(kind: ShotKind, volume: number, rate = 1, at = 0) {
     const takes = this._shots[kind];
     if (!takes?.length || !this._effects) return false;
     const source = this.ctx.createBufferSource();
     source.buffer = takes[Math.floor(Math.random() * takes.length)];
     source.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
-    source.connect(this._gain(volume, this._effects));
-    if (this._echo.gain.value > 0.01) source.connect(this._gain(volume, this._echo));
+    source.connect(this._gain(volume, this._effects.engine));
+    if (this._echo.gain.value > 0.01) source.connect(this._gain(volume, this._echoes.engine));
     source.start(this.ctx.currentTime + at);
     return true;
   }
@@ -549,8 +589,8 @@ export class GameAudio {
   }
 
   /** Volume curve given as [seconds, level, isStep] points, ending in a smooth fade to silence. */
-  _envelope(start: number, points: VolumePoint[], end: number) {
-    const gain = this._gain(QUIET, this._effects ?? this._master);
+  _envelope(part: Part, start: number, points: VolumePoint[], end: number) {
+    const gain = this._gain(QUIET, (this._effects ?? this._parts)[part]);
     gain.gain.setValueAtTime(points[0][1], start + points[0][0]);
     for (let i = 1; i < points.length; i++) {
       const [at, level, isStep] = points[i];
@@ -562,25 +602,25 @@ export class GameAudio {
   }
 
   /** A beep or thump. `slideTo` bends the pitch to [frequency, seconds]; `steps` jumps it. */
-  _tone({ type = 'triangle', at = 0, frequency, slideTo, steps = [], volume, length }: ToneOptions) {
+  _tone({ part = 'effects', type = 'triangle', at = 0, frequency, slideTo, steps = [], volume, length }: ToneOptions) {
     const start = this.ctx.currentTime + at;
     const osc = this.ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(frequency, start);
     if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo[0], start + slideTo[1]);
     for (const [hz, when] of steps) osc.frequency.setValueAtTime(hz, start + when);
-    osc.connect(this._envelope(start, Array.isArray(volume) ? volume : [[0, volume]], length));
+    osc.connect(this._envelope(part, start, Array.isArray(volume) ? volume : [[0, volume]], length));
     osc.start(start);
     osc.stop(start + length + 0.02);
   }
 
   /** A burst of filtered noise. */
-  _burst({ at = 0, filter = 'bandpass', frequency, slideTo, q = 1, volume, length, loop = false }: BurstOptions) {
+  _burst({ part = 'effects', at = 0, filter = 'bandpass', frequency, slideTo, q = 1, volume, length, loop = false }: BurstOptions) {
     const start = this.ctx.currentTime + at;
     const source = this.ctx.createBufferSource();
     source.buffer = this._effectNoise;
     source.loop = loop;
-    const node = this._filter(filter, frequency, q, this._envelope(start, Array.isArray(volume) ? volume : [[0, volume]], length));
+    const node = this._filter(filter, frequency, q, this._envelope(part, start, Array.isArray(volume) ? volume : [[0, volume]], length));
     if (slideTo) {
       node.frequency.setValueAtTime(frequency, start);
       node.frequency.exponentialRampToValueAtTime(slideTo[0], start + slideTo[1]);
@@ -597,15 +637,15 @@ export class GameAudio {
     if (this._shot('blowoff', (0.1 + b * 0.24) * this._engineLevel, 1.05)) return;
     const peak = b * 0.095 * this._engineLevel;
     this._burst({
-      frequency: 2700 + b * 500, slideTo: [850, length], q: 2.4, length,
+      part: 'engine', frequency: 2700 + b * 500, slideTo: [850, length], q: 2.4, length,
       volume: [[0, QUIET], [0.015, peak], [0.055, peak * 0.45], [0.09, peak * 0.72], [0.13, peak * 0.25]]
     });
   }
 
   playGearGrind() {
     if (!this._mayPlay('grind', 0.14)) return;
-    this._tone({ frequency: 165, steps: [[125, 0.035], [155, 0.07], [110, 0.10]], volume: 0.055, length: 0.14 });
-    this._burst({ frequency: 520, q: 1.6, volume: 0.065, length: 0.12 });
+    this._tone({ part: 'engine', frequency: 165, steps: [[125, 0.035], [155, 0.07], [110, 0.10]], volume: 0.055, length: 0.14 });
+    this._burst({ part: 'engine', frequency: 520, q: 1.6, volume: 0.065, length: 0.12 });
   }
 
   playShift(mode: string, dir: number) {
@@ -613,15 +653,15 @@ export class GameAudio {
     const down = dir < 0;
     if (mode === 'SEMI') {
       this._tone({
-        type: down ? 'triangle' : 'sawtooth', frequency: down ? 250 : 205,
+        part: 'engine', type: down ? 'triangle' : 'sawtooth', frequency: down ? 250 : 205,
         slideTo: [down ? 145 : 62, 0.055], volume: 0.068, length: 0.06
       });
-      if (!down) this._burst({ frequency: 340, q: 1.3, volume: 0.065, length: 0.06 });
+      if (!down) this._burst({ part: 'engine', frequency: 340, q: 1.3, volume: 0.065, length: 0.06 });
       return;
     }
     const manual = mode === 'MANUAL';
     this._tone({
-      frequency: manual ? 185 : 140, slideTo: [down ? 145 : 62, 0.08], volume: manual ? 0.055 : 0.035, length: 0.085
+      part: 'engine', frequency: manual ? 185 : 140, slideTo: [down ? 145 : 62, 0.08], volume: manual ? 0.055 : 0.035, length: 0.085
     });
   }
 
@@ -667,8 +707,8 @@ export class GameAudio {
     for (let i = 0; i < pops; i++) {
       const at = i * 0.055;
       const volume = strength * (i === 0 ? 1 : 0.65) * this._engineLevel;
-      this._tone({ at, frequency: 125 - i * 18, slideTo: [36, 0.085], volume: 0.11 * volume, length: 0.09 });
-      this._burst({ at, frequency: 520 + i * 110, q: 1.4, volume: 0.085 * volume, length: 0.075 });
+      this._tone({ part: 'engine', at, frequency: 125 - i * 18, slideTo: [36, 0.085], volume: 0.11 * volume, length: 0.09 });
+      this._burst({ part: 'engine', at, frequency: 520 + i * 110, q: 1.4, volume: 0.085 * volume, length: 0.075 });
     }
   }
 
@@ -676,7 +716,7 @@ export class GameAudio {
     if (!this._mayPlay('whoosh', 0.2)) return;
     const strength = clamp(intensity, 0.2, 1);
     this._burst({
-      frequency: 1050 + strength * 350, slideTo: [240, 0.26], q: 1.15,
+      part: 'traffic', frequency: 1050 + strength * 350, slideTo: [240, 0.26], q: 1.15,
       volume: [[0, QUIET], [0.065, 0.062 * strength]], length: 0.26
     });
   }
@@ -685,8 +725,8 @@ export class GameAudio {
   playPlane(strength: number) {
     if (!this._mayPlay('plane', 8)) return;
     const k = clamp(strength, 0.02, 1);
-    this._burst({ filter: 'lowpass', frequency: 1500, slideTo: [170, 6.5], q: 0.5, loop: true, length: 9, volume: [[0, QUIET], [1.4, 0.05 * k], [2.6, 0.34 * k], [3.6, 0.26 * k], [5.5, 0.08 * k]] });
-    this._burst({ frequency: 3100, slideTo: [900, 4.2], q: 5, loop: true, length: 4.6, volume: [[0, QUIET], [1.6, 0.02 * k], [2.5, 0.07 * k], [3.1, 0.02 * k]] });
+    this._burst({ part: 'road', filter: 'lowpass', frequency: 1500, slideTo: [170, 6.5], q: 0.5, loop: true, length: 9, volume: [[0, QUIET], [1.4, 0.05 * k], [2.6, 0.34 * k], [3.6, 0.26 * k], [5.5, 0.08 * k]] });
+    this._burst({ part: 'road', frequency: 3100, slideTo: [900, 4.2], q: 5, loop: true, length: 4.6, volume: [[0, QUIET], [1.6, 0.02 * k], [2.5, 0.07 * k], [3.1, 0.02 * k]] });
   }
 
   playHeadlights(on: boolean) {
@@ -716,7 +756,7 @@ export class GameAudio {
   /** Two short howls of a police car close by. */
   playSiren() {
     if (!this._mayPlay('siren', 2)) return;
-    for (const at of [0.25, 1.15]) this._tone({ type: 'sawtooth', at, frequency: 620, steps: [[980, 0.2], [1320, 0.45], [980, 0.65]], volume: 0.022, length: 0.9 });
+    for (const at of [0.25, 1.15]) this._tone({ part: 'traffic', type: 'sawtooth', at, frequency: 620, steps: [[980, 0.2], [1320, 0.45], [980, 0.65]], volume: 0.022, length: 0.9 });
   }
 
   /** An officer whistles for the player to pull over. */
@@ -741,7 +781,7 @@ export class GameAudio {
   playAngryHorn(angry: boolean, near = 1) {
     if (!this._mayPlay('angryHorn', 1.2)) return;
     for (const [at, length] of angry ? [[0.1, 0.2], [0.36, 0.2], [0.62, 0.85]] : [[0.12, 0.3]]) {
-      for (const frequency of [372, 468]) this._tone({ type: 'sawtooth', at, frequency, volume: [[0, QUIET], [0.015, 0.03 * near], [length - 0.05, 0.03 * near]], length });
+      for (const frequency of [372, 468]) this._tone({ part: 'traffic', type: 'sawtooth', at, frequency, volume: [[0, QUIET], [0.015, 0.03 * near], [length - 0.05, 0.03 * near]], length });
     }
   }
 
