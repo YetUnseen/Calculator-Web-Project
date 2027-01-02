@@ -211,6 +211,11 @@ export class View {
     return this.fullRatio() * quality.sharpness;
   }
 
+  /** Traffic less than `reach` metres along the road from a place. */
+  * carsAround(s: number, reach: number) {
+    if (this.traffic) yield* this.traffic.around(s, reach);
+  }
+
   /** The barrier of a toll gate was driven through, in the lane at `d`. */
   breakBarrier(d: number, speed: number) {
     return this.world.barriers.break(d, speed);

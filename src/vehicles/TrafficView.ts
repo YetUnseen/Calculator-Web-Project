@@ -45,6 +45,8 @@ interface Extra {
   lane: number;
   /** Metres driven since it began to turn off. */
   away: number;
+  /** How fast it drives now, if that is less than it would like to. */
+  pace?: number;
   /** Whether it came towards us and now follows round a turning. */
   follows?: boolean;
 }
@@ -215,6 +217,14 @@ export class TrafficView {
     for (const car of this.ghosts) if (car.strand === this.strand) yield car;
   }
 
+  /** The cars less than `reach` metres along the road from a place, with their speed along it: negative for those that come towards it. */
+  * around(s: number, reach: number): Generator<{ key: object; type: ArchetypeId; s: number; d: number; v: number; accel: number }> {
+    for (const npc of this.traffic.vehicles) if (Math.abs(npc.s - s) < reach) yield { key: npc, type: npc.typeKey, s: npc.s, d: npc.d, v: npc.v, accel: npc.accel };
+    for (const extras of [this.oncoming, this.ghosts]) for (const car of extras) {
+      if (car.strand === this.strand && Math.abs(car.s - s) < reach) yield { key: car, type: car.type, s: car.s, d: car.d, v: car.way * (car.pace ?? car.v), accel: 0 };
+    }
+  }
+
   /** The player took an exit: whoever stayed on the highway carries on there. */
   private changeRoad(current: Strand) {
     const before = this.strand, { traffic, ghosts } = this;
@@ -344,7 +354,7 @@ export class TrafficView {
         const at = car.strand.route.map!.where(car.s), { joins: to } = strand;
         if (to && !at.turn) {
           const { map } = to.other.route, { way } = map!.where(to.turn.to), s = map!.shift(at.raw.motorway, way) + way * at.s;
-          this.ghosts.push({ ...car, strand: s < to.turn.to ? to.other : strand, s, d: -car.d - ACROSS, yaw: 0, way: 1 });
+          this.ghosts.push({ ...car, strand: s < to.turn.to ? to.other : strand, s, d: -car.d - ACROSS, pace: undefined, yaw: 0, way: 1 });
         }
         oncoming.splice(i, 1);
         continue;
@@ -354,7 +364,7 @@ export class TrafficView {
         if (joins) car.strand = joins.other;
         else {
           oncoming.splice(i, 1);
-          this.ghosts.push({ ...car, s: turn.from + turn.to - car.s, d: -car.d - ACROSS, v: 14, yaw: 0, way: 1, follows: true });
+          this.ghosts.push({ ...car, s: turn.from + turn.to - car.s, d: -car.d - ACROSS, v: 14, pace: undefined, yaw: 0, way: 1, follows: true });
           continue;
         }
       }
@@ -363,7 +373,7 @@ export class TrafficView {
       const corner = this.lastCorner(car.strand);
       if (car.s < corner + TURN + 60 || car.away > 0) {
         this.turnOff(car, corner, dt);
-      } else car.s -= this.atGate(car) * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace)) * dt;
+      } else car.s -= (car.pace = this.atGate(car) * (town ? 0.52 : (car.strand.route.map && !car.strand.route.map.where(car.s).raw.motorway ? 0.78 : 1) * (0.4 + 0.6 * pace))) * dt;
       const gone = car.s < playerS + BEHIND || car.s < (car.strand.route.map?.forkS ?? -Infinity) + LINK_ONE_WAY + 12 || car.d < -75 || !world.network.strands.includes(car.strand);
       if (gone) {
         oncoming.splice(i, 1);
@@ -390,7 +400,7 @@ export class TrafficView {
 
   private turnOff(car: Extra, corner: number, dt: number) {
     const before = corner + TURN - car.s;
-    if (car.away === 0) car.s -= Math.min(car.v * 0.52, 8 + Math.max(0, -before) * 0.18) * dt;
+    if (car.away === 0) car.s -= (car.pace = Math.min(car.v * 0.52, 8 + Math.max(0, -before) * 0.18)) * dt;
     if (car.away === 0 && before < 0) return;
     const start = OPPOSING_LANES[car.lane];
     car.away += 8 * dt;

@@ -2,6 +2,7 @@ import { clamp } from '../core/math';
 import type { EngineTone } from '../data/cars';
 import { EngineVoice } from './EngineVoice';
 import { Recordings, type ShotKind } from './recordings';
+import { TrafficSound, type CarAround } from './TrafficSound';
 import { voiceOf, type Voice } from './voices';
 import type { HighwayPlayer } from '../sim/player';
 
@@ -113,6 +114,10 @@ export interface AudioScene {
   inCity: boolean;
   /** Heard from the driver's seat. */
   inside: boolean;
+  /** How far the player looks to the right, in radians. */
+  turned: number;
+  /** The cars near the player. */
+  around(): Iterable<CarAround>;
 }
 
 /**
@@ -150,6 +155,7 @@ export class GameAudio {
   /** Sends sound through a tunnel's echo. */
   _echo: GainNode;
   _recordings: Recordings;
+  _traffic: TrafficSound;
   _voice: EngineVoice | null;
   _voiceSpec: Voice;
   /** Which car's sound was asked for last; earlier ones that arrive late are dropped. */
@@ -326,6 +332,8 @@ export class GameAudio {
     this._hornLow = this._oscillator('sawtooth', 405, this._gain(0.5, this._hornFilter));
     this._hornHigh = this._oscillator('sawtooth', 505, this._gain(0.5, this._hornFilter));
 
+    this._traffic = new TrafficSound(this.ctx, this._recordings, windNoise, [this._master, this._echo]);
+
     this.setCar(this._wanted, this.engineTone);
     this._loadExtras().catch(() => {});
     return true;
@@ -427,7 +435,7 @@ export class GameAudio {
    * Follows the car. Call every frame.
    * @param {object} car speed, rpm, turboBoost, turboLevel, exhaustLevel, onShoulder, lateralSlip,
    *   hitRevLimiter and slipstream
-   * @param {object} scene throttle, raining, inTunnel, inCity, inside
+   * @param {object} scene throttle, raining, inTunnel, inCity, inside, turned and the cars around
    */
   update(dt: number, car: HighwayPlayer, scene: AudioScene) {
     this._sinceUpdate += dt;
@@ -476,6 +484,7 @@ export class GameAudio {
       }
       volume = 0;
     }
+    if (!this.muted) this._traffic.update(scene.around(), car.speed, scene.turned, inside);
     glide(this._echo.gain, inTunnel ? (inside ? 0.3 : 0.6) : 0, 0.15);
 
     glide(this._engineMain.frequency, pitch, 0.04);

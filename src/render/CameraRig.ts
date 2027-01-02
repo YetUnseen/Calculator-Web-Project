@@ -117,6 +117,11 @@ export class CameraRig implements Turnable {
     this.distance += (look.zoom - this.distance) * k;
   }
 
+  /** How far the player looks to the right of the road, in radians. */
+  get turned() {
+    return this.yaw;
+  }
+
   /** @param lift how far to move the picture up, as a share of the height, to leave room for controls at the bottom */
   setFrame(width: number, height: number, lift: number) {
     const { camera } = this;

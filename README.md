@@ -47,6 +47,9 @@ third pedal on the left of a touch screen) and shift with `E` and `Q`, or move t
 Saves with one of the manual versions that used to be for sale have the car itself instead, with its upgrades and paint; whoever owned
 both has got the money for one of them back (`withoutManualVersions` in `src/save/saveData.ts`).
 
+The other cars can be heard too (`src/audio/TrafficSound.ts`): the noise of their tyres as they go by, louder the faster they pass, and
+the engine of whoever drives flat out. Each comes from its side, and the six loudest are heard at once.
+
 Whoever comes to a toll gate at more than 70 km/h breaks the barrier, which flies the higher the faster the car is (`src/sim/fling.ts`).
 
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer

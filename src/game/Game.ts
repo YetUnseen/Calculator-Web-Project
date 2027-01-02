@@ -1,4 +1,5 @@
 import { GameAudio, type AudioScene } from '../audio/audio';
+import { HEARD_WITHIN, type CarAround } from '../audio/TrafficSound';
 import { GameLoop } from '../core/loop';
 import { SECRET_TRUCK_ID, type CarDef } from '../data/cars';
 import { CHANGE_SECONDS, WEATHER_PRESETS, WeatherCycle } from '../data/weather';
@@ -140,7 +141,7 @@ export class Game {
   private readonly map: D100Map | null;
   /** The drive reached the end of the road, and starts over once this step is done. */
   private readonly hudOptions: HudOptions = { inside: false, mirror: true, status: '', tip: '' };
-  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false };
+  private readonly audioScene: AudioScene = { throttle: 0, raining: false, inTunnel: false, inCity: false, inside: false, turned: 0, around: () => this.carsAround() };
 
   /** @throws when the browser cannot show 3D graphics */
   constructor() {
@@ -505,6 +506,7 @@ export class Game {
     scene.inTunnel = drive.zone.inTunnel;
     scene.inCity = drive.zone.zone === 'city';
     scene.inside = economy.settings.camera === CAMERA_INTERIOR;
+    scene.turned = view.rig.turned;
     this.audio.update(dt, drive.player, scene);
     const { overhead } = view.world.planes;
     if (overhead > 0) this.audio.playPlane(overhead * (scene.inTunnel ? 0.12 : scene.inside ? 0.6 : 1));
@@ -517,6 +519,15 @@ export class Game {
     if (this.sinceSave >= AUTOSAVE_SECONDS) {
       this.sinceSave = 0;
       economy.saveIfChanged();
+    }
+  }
+
+  /** The cars that may be heard: traffic, the other direction, and other players. */
+  private* carsAround(): Generator<CarAround> {
+    const { player } = this.drive;
+    for (const { s, d, ...car } of this.view.carsAround(player.s, HEARD_WITHIN)) yield { ...car, ahead: s - player.s, right: d - player.d };
+    for (const { here, npc, type, info } of this.session?.others.values() ?? []) {
+      if (here) yield { key: npc, type, ahead: npc.s - player.s, right: npc.d - player.d, v: npc.v, accel: npc.accel, carId: info.car };
     }
   }
 
