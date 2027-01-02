@@ -211,7 +211,8 @@ round on the toll road pays for both ways at the gate.
 
 Two toll plazas stand on the motorway, in both directions (`src/sim/tolls.ts`, `src/world/tollPlaza.ts`). One comes onto the toll road at
 the first and pays at the second, by the distance driven: 600 for the whole way, which is what a car paid in lira from Kurnaköy to Akyazı
-in July 2026 according to news sites; the official table was not checked. Above 70 km/h the barrier is not open in time, it breaks and
+in July 2026 according to news sites; the official table was not checked. Whoever starts between the two owes the way there as well, and
+whoever leaves the toll road by starting somewhere else pays for it then; the bill is kept in the save. Above 70 km/h the barrier is not open in time, it breaks and
 costs 250. The real plazas are on the junctions beside the road; these were moved onto it. Traffic slows down for them and keeps its lane.
 
 Beside both real roads stand posts with the kilometre of the map and a sign wherever the speed limit changes. The motorway also has

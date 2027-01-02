@@ -86,6 +86,8 @@ export interface SaveState {
   daily: DailyState;
   /** The car that the police keep, and how many metres to drive until the player has the keys back. */
   impound: { car: string; metres: number } | null;
+  /** What the way on the toll road costs so far, for a player who has not come to the gate where one pays. */
+  toll: number;
   settings: Settings;
 }
 
@@ -141,6 +143,7 @@ export function createDefaultState(): SaveState {
     goals: sanitizeGoals(null, 0),
     daily: sanitizeDaily(null),
     impound: null,
+    toll: 0,
     settings: makeDefaultSettings()
   };
 }
@@ -319,6 +322,7 @@ export function migrateSave(stored: unknown): SaveState {
     goals: sanitizeGoals(parsed.goals, Math.max(0, finite(parsed.totalDistanceKm, 0))),
     daily: sanitizeDaily(parsed.daily),
     impound: sanitizeImpound(parsed.impound, ownedCars),
+    toll: clamp(finite(parsed.toll, 0), 0, 5000),
     settings: sanitizeSettings(parsed.settings)
   };
 }

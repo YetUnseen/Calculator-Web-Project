@@ -4,7 +4,7 @@ import { clamp, hash01 } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
 import { flightOf } from './fling';
-import { BARRIER, BARRIER_COST, BARRIER_KMH, BARRIER_UP, isTolled, tollBetween } from './tolls';
+import { BARRIER, BARRIER_COST, BARRIER_KMH, BARRIER_UP, isTolled, tollBetween, tollUpTo } from './tolls';
 import { DAILY_METRES, dayOf } from '../data/daily';
 import type { DriveMode } from '../data/driveModes';
 import type { Goal, GoalId } from '../data/goals';
@@ -153,6 +153,8 @@ export class Drive {
   /** What the way up to there cost, for those who turned round on the toll road, and which way they go now. */
   private _tollSoFar = 0;
   private _tollWay = 1;
+  /** What the toll road had to do with this start: what the way there costs, which is paid on leaving, or what was paid for the last way on it. */
+  tollAtStart: { due: number; paid: number | null } | null = null;
   /** How much traffic the player wants, see `TRAFFIC_LEVELS`. */
   trafficLevel = 1;
   /** How busy the real road is at the moment, in per cent, for the level that follows it. */
@@ -274,8 +276,6 @@ export class Drive {
 
     this.blindSpot = NO_BLIND_SPOT;
     this._blindSpotPause = 0;
-    this._tollFrom = null;
-    this._tollSoFar = 0;
     this._driven = 0;
     this._cleanKm = 0;
     this._paidMeters = 0;
@@ -315,10 +315,10 @@ export class Drive {
     return Math.floor((this._seed === undefined ? Math.random() : hash01(this._seed * 7.13 + ++this._drives)) * 2 ** 31);
   }
 
-  /** Starts over from the beginning of the highway. */
   /** Starts over, with the engine running if it was a crash that stopped it. */
   restart() {
-    if (this.player.crashed) this.player.ignition = 'ON';
+    const { crashed } = this.player;
+    if (crashed) this.player.ignition = 'ON';
     else this.economy.resetCrashStreak();
     this.releaseControls();
     this._leaveRing();
@@ -327,6 +327,7 @@ export class Drive {
     this.player.reset();
     this.fitCar();
     this._resetState();
+    this._startTolls(crashed);
     this._updateBeams();
     this.economy.resetSession();
     this._seenLevel = this.trafficLevel;
@@ -896,6 +897,30 @@ export class Drive {
     }
   }
 
+  /**
+   * Nobody gets around the toll by starting somewhere else. Whoever starts on the toll road owes the way there from its first gate, as if they
+   * had driven it, and whoever leaves it by starting elsewhere pays what the way so far costs.
+   */
+  private _startTolls(crashed: boolean) {
+    const { economy, route, player } = this, place = route.map?.where(player.s), { state } = economy;
+    let owed = state.toll;
+    this.tollAtStart = null;
+    if (place?.raw.motorway && isTolled(place.s)) {
+      // What has to be driven once more after a crash costs nothing more
+      if (crashed && this._tollFrom !== null && this._tollWay === place.way) owed = Math.min(owed, this._tollSoFar + tollBetween(this._tollFrom, place.s));
+      // Where a room starts is not everybody's own choice
+      if (this.roomRadars === null) owed = Math.max(owed, tollUpTo(place.s, place.way));
+      this._tollFrom = place.s;
+      this._tollWay = place.way;
+      if (owed > 0) this.tollAtStart = { due: owed, paid: null };
+    } else {
+      if (owed > 0) this.tollAtStart = { due: owed, paid: economy.payToll(owed) };
+      this._tollFrom = null;
+      owed = 0;
+    }
+    this._tollSoFar = state.toll = owed;
+  }
+
   /** Gates the car went through since `fromS`. */
   _checkTolls(fromS: number) {
     const { player, economy } = this, { map } = this.route;
@@ -918,8 +943,10 @@ export class Drive {
       this._tollFrom = entry ? gate : null;
       if (broken) this._count('barrier', Math.round(flightOf(BARRIER_UP, player.speed)));
       else this._count('tolls');
+      economy.state.toll = 0;
       this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d, speed: player.speed });
     }
+    economy.state.toll = this._tollFrom !== null && raw.motorway ? this._tollSoFar + tollBetween(this._tollFrom, at) : 0;
   }
 
   _warnAboutBlindSpot(dt: number) {

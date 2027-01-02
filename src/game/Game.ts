@@ -411,7 +411,16 @@ export class Game {
     this.crashedFor = 0;
     this.alpha = 1;
     this.toasts.clear();
+    const { tollAtStart } = this.drive;
+    if (tollAtStart?.paid) this.toasts.fine(`Toll for the O-7 −${formatMoney(tollAtStart.paid)}`);
+    else if (this.tollSoFar) this.toasts.message(this.tollSoFar, 2.6);
     this.dashboard.refresh();
+  }
+
+  /** For whoever starts on the toll road, which is no way around the toll. */
+  private get tollSoFar() {
+    const { tollAtStart } = this.drive;
+    return tollAtStart && tollAtStart.paid === null ? `Toll up to here ${formatMoney(tollAtStart.due)}, you pay when you leave` : '';
   }
 
   /** Puts the chosen road under the car. The drive has to start over afterwards. */
@@ -494,7 +503,8 @@ export class Game {
     this.setState('driving');
     this.syncSettings();
     this._redraw();
-    this.toasts.message(message || 'Back at the start', 1.8);
+    const { tollSoFar } = this;
+    this.toasts.message([message || 'Back at the start', tollSoFar].filter(Boolean).join('. '), tollSoFar ? 3.4 : 1.8);
   }
 
   // --- Running ------------------------------------------------------------------------------
