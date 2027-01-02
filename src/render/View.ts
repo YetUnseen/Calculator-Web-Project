@@ -212,8 +212,8 @@ export class View {
   }
 
   /** The barrier of a toll gate was driven through, in the lane at `d`. */
-  breakBarrier(d: number) {
-    this.world.barriers.break(d);
+  breakBarrier(d: number, speed: number) {
+    return this.world.barriers.break(d, speed);
   }
 
   /** Shows a drive. The road it uses must be this view's `route` and `features`. */

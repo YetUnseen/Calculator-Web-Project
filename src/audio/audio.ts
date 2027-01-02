@@ -633,6 +633,20 @@ export class GameAudio {
     this._burst({ frequency: barrier ? 1100 : 680, q: 1.2, volume: volume * 0.65, length: length * 0.85 });
   }
 
+  /** The barrier of a toll gate snaps off, whirls away and clatters down after `airtime` seconds. */
+  playBarrierBreak(airtime: number) {
+    if (!this._mayPlay('crash', 0.18)) return;
+    this._tone({ type: 'sine', frequency: 130, slideTo: [34, 0.2], volume: 0.34, length: 0.24 });
+    this._burst({ frequency: 2300, slideTo: [900, 0.08], q: 0.8, volume: 0.34, length: 0.1 });
+    this._burst({ at: 0.03, frequency: 1300, q: 1.6, volume: 0.2, length: 0.2 });
+    if (!airtime) return;
+    for (let at = 0.16, k = 0; at < airtime * 0.8; at += 0.17, k++) this._burst({ at, frequency: 620, slideTo: [330, 0.1], q: 1.4, volume: 0.035 / (1 + k * 0.25), length: 0.12 });
+    for (const [later, volume] of [[0, 0.13], [0.42, 0.07], [0.6, 0.045]]) {
+      this._tone({ at: airtime + later, type: 'triangle', frequency: 410, slideTo: [290, 0.07], volume: volume * 0.5, length: 0.09 });
+      this._burst({ at: airtime + later, frequency: 1700, q: 1.3, volume, length: 0.1 });
+    }
+  }
+
   playBackfire(intensity: number) {
     if (!this._mayPlay('backfire', 0.1)) return;
     const strength = clamp(intensity, 0.3, 1);

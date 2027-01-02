@@ -1,7 +1,8 @@
 import { InstancedMesh, Matrix4, type Material, Vector3 } from 'three';
 import { narrow, wide } from '../core/lanes';
-import { smoothstep } from '../core/math';
+import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
+import { Flung } from '../sim/fling';
 import { BARRIER, BARRIER_KMH, ISLAND, ISLAND_HALF, ISLANDS_D, LAST_ISLAND, type TollGate } from '../sim/tolls';
 import type { StopSite } from './busStop';
 import { OPPOSING_LANES } from './RoadNetwork';
@@ -140,9 +141,20 @@ export function drawToll(gate: TollGate, signs: TollSigns, { props, small, board
   }
 }
 
-const arm = new Matrix4(), step = new Matrix4(), spot = new Vector3(), from = new Vector3();
+const arm = new Matrix4(), step = new Matrix4(), spot = new Vector3();
 /** How long a barrier is, and how quickly it opens, in shares a second. */
 const REACH = 3.15, OPENS = 1.25, CLOSES = 0.7;
+/** How high it hangs. */
+const HANGS = 1.08;
+/** Splinters of a broken one: how long each is, as a share of the whole. */
+const SPLINTERS = [0.2, 0.13, 0.16, 0.1, 0.07];
+
+interface Piece {
+  flung: Flung;
+  /** Where its middle was before, in metres across the road. */
+  d: number;
+  size: number;
+}
 
 interface Passing {
   s: number;
@@ -155,8 +167,9 @@ interface Passing {
 export class TollBarriers {
   readonly mesh: InstancedMesh;
   private readonly open = LANES.map(() => 0);
-  /** Seconds since each was broken, or nothing. */
-  private readonly broken: (number | null)[] = LANES.map(() => null);
+  private readonly broken = LANES.map(() => false);
+  /** What flies about or lies around of those that were broken. */
+  private readonly pieces: Piece[] = [];
   private seen: string | null = null;
 
   constructor(material: Material) {
@@ -164,28 +177,34 @@ export class TollBarriers {
     // It reaches to the left from where it hangs
     for (let k = 0; k < 7; k++) b.use(k % 2 ? RED : WHITE).at(-(k + 0.5) * (REACH / 7), 0, 0, () => b.box(REACH / 7, 0.11, 0.05));
     b.use(RED).at(-REACH + 0.3, 0, 0.045, () => b.box(0.14, 0.14, 0.03));
-    this.mesh = new InstancedMesh(b.build(), material, LANES.length);
+    this.mesh = new InstancedMesh(b.build(), material, LANES.length * (2 + SPLINTERS.length));
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.count = 0;
   }
 
-  /** Someone drove through the one in the lane at `d`. */
-  break(d: number) {
+  /** Someone drove through the one in the lane at `d`, at so many metres a second. Returns how high it flies and how long, or null if it was broken before. */
+  break(d: number, speed: number): { height: number; airtime: number } | null {
     let hit = 0;
     LANES.forEach((lane, i) => { if (lane.way > 0 && Math.abs(lane.d - d) < Math.abs(LANES[hit].d - d)) hit = i; });
-    this.broken[hit] = 0;
+    if (this.broken[hit]) return null;
+    this.broken[hit] = true;
+    const { hinge } = LANES[hit], chance = (k: number) => hash01(speed * 7.3 + hit * 3.1 + k * 1.7), flung = new Flung(HANGS, speed, chance(0));
+    this.pieces.push({ flung, d: hinge - REACH / 2, size: 1 });
+    SPLINTERS.forEach((size, k) => this.pieces.push({ flung: new Flung(HANGS, speed * (0.8 + chance(k + 9) * 0.3), chance(k + 1), 0.45 + chance(k + 5) * 0.45), d: hinge - REACH * chance(k + 3), size }));
+    return { height: flung.height, airtime: flung.airtime };
   }
 
   /** @param place turns metres along and across the road into a place in the scene */
   update(dt: number, gate: TollGate | null, cars: Iterable<Passing>, place: (s: number, d: number, up: number, out: Vector3) => Vector3, heading: number) {
     const { mesh, open, broken } = this, key = gate && `${gate.index} ${gate.s}`;
-    mesh.count = gate ? LANES.length : 0;
+    mesh.count = 0;
     if (!gate) return;
     if (key !== this.seen) {
       this.seen = key;
       open.fill(0);
-      broken.fill(null);
+      broken.fill(false);
+      this.pieces.length = 0;
     }
     const wanted = LANES.map(() => false);
     for (const { s, d, speed } of cars) LANES.forEach((lane, i) => {
@@ -194,21 +213,19 @@ export class TollBarriers {
     });
     LANES.forEach(({ hinge, way }, i) => {
       open[i] = Math.max(0, Math.min(1, open[i] + (wanted[i] ? OPENS : -CLOSES) * dt));
-      const t = broken[i];
-      place(gate.s + BARRIER * way, hinge, 1.08, spot);
-      const turn = -heading + (way > 0 ? 0 : Math.PI);
-      if (t === null) {
-        arm.makeRotationY(turn).multiply(step.makeRotationZ(-smoothstep(0, 1, open[i]) * 1.5));
-      } else {
-        // It flies off ahead of the car and lies on the road
-        broken[i] = t + dt;
-        const flown = Math.min(t, 1.15), lies = place(gate.s + BARRIER * way, hinge, 0.06, from).y;
-        place(gate.s + (BARRIER + flown * 15) * way, hinge - 0.9 * flown, 0, spot);
-        spot.y = Math.max(lies, lies + 1 + flown * 3.4 - flown * flown * 4.9);
-        arm.makeRotationY(turn + flown * 2.6).multiply(step.makeRotationZ(t < 1.15 ? flown * 7 : 0));
-      }
-      mesh.setMatrixAt(i, arm.setPosition(spot));
+      if (broken[i]) return;
+      place(gate.s + BARRIER * way, hinge, HANGS, spot);
+      arm.makeRotationY(-heading + (way > 0 ? 0 : Math.PI)).multiply(step.makeRotationZ(-smoothstep(0, 1, open[i]) * 1.5));
+      mesh.setMatrixAt(mesh.count++, arm.setPosition(spot));
     });
+    for (const { flung, d, size } of this.pieces) {
+      // In short steps, so that it also lands right where pictures take long
+      for (let left = dt; left > 1e-6; left -= 1 / 60) flung.step(Math.min(left, 1 / 60));
+      place(gate.s + BARRIER + flung.along, d + flung.across, 0.06 + flung.up, spot);
+      // It turns about its middle
+      arm.makeRotationY(-heading + flung.yaw).multiply(step.makeRotationZ(flung.roll)).multiply(step.makeScale(size, 1, 1)).multiply(step.makeTranslation(REACH / 2, 0, 0));
+      mesh.setMatrixAt(mesh.count++, arm.premultiply(step.makeTranslation(spot.x, spot.y, spot.z)));
+    }
     mesh.instanceMatrix.needsUpdate = true;
   }
 }

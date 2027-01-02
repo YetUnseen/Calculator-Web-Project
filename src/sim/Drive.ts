@@ -76,7 +76,7 @@ export interface DriveEvents {
   goal: { goal: Goal; target: number; reward: number };
   daily: { row: number; reward: number };
   /** Through the gate of a toll plaza: what was due there and what was paid of it, nothing where one comes onto the toll road, and what a broken barrier cost. */
-  toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number };
+  toll: { name: string; entry: boolean; due: number; paid: number; broken: number; d: number; speed: number };
   blindSpotWarning: void;
 }
 export type DriveListener = { [K in keyof DriveEvents]?: (data: DriveEvents[K]) => void };
@@ -666,14 +666,16 @@ export class Drive {
     }
     this._tollWay = way;
     for (const { name, s, entry } of map.tolls) {
-      if (fromS >= s + BARRIER || player.s < s + BARRIER) continue;
+      // The front of the car is what gets there first
+      const there = s + BARRIER - player.length / 2;
+      if (fromS >= there || player.s < there) continue;
       const broken = player.speedKmh > BARRIER_KMH ? economy.applyFine(BARRIER_COST).ticket : 0;
       const gate = way * (s - map.shift(true, way));
       const due = entry || this._tollFrom === null ? 0 : this._tollSoFar + tollBetween(this._tollFrom, gate);
       this._tollSoFar = 0;
       this._tollFrom = entry ? gate : null;
       if (!broken) this._count('tolls');
-      this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d });
+      this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d, speed: player.speed });
     }
   }
 

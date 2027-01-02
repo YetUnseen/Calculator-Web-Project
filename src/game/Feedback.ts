@@ -8,6 +8,7 @@ import type { Toasts } from '../ui/Toasts';
 import { formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
+const GATE_SHAKE = 0.42;
 
 interface FeedbackParts {
   audio: GameAudio;
@@ -139,13 +140,14 @@ export class Feedback implements DriveListener {
     this.parts.toasts.bonus(`+${formatMoney(reward)} for today`);
   }
 
-  toll({ name, entry, due, paid, broken, d }: DriveEvents['toll']) {
+  toll({ name, entry, due, paid, broken, d, speed }: DriveEvents['toll']) {
     const { audio, toasts, view } = this.parts;
     if (broken) {
-      audio.playCollision('contact');
-      view.rig.addShake(SHAKE.contact);
-      view.breakBarrier(d);
-      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}`);
+      const flight = view.breakBarrier(d, speed);
+      audio.playBarrierBreak(flight?.airtime ?? 0);
+      view.rig.addShake(GATE_SHAKE);
+      const high = flight && (this.parts.isMetric() ? `${Math.round(flight.height)} m` : `${Math.round(flight.height * 3.281)} ft`);
+      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}${high ? `. It flew ${high} high` : ''}`);
     } else audio.playCityChime(false);
     if (entry) toasts.message(`${name} toll gate, you pay when you leave`, 2.6);
     else toasts.message(paid < due ? `Toll ${formatMoney(due)}, you only had ${formatMoney(paid)}` : `${name} toll gate, ${formatMoney(paid)} paid`, 2.6);
