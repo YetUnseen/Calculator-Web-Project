@@ -185,8 +185,12 @@ export class World {
       this.addSkyline(map.raw);
       yield;
       // Painted now, so that the picture does not stutter at the exit
-      for (const each of [map.raw, map.raw.partner]) if (each) this.signsOf(each, 1);
-      yield;
+      // Those for the way back are for after a turn. Painting them then would be felt, but not every device has the room
+      const ways: Way[] = this.tier.surfaceSize >= 1024 ? [1, -1] : [1];
+      for (const way of ways) for (const each of [map.raw, map.raw.partner]) if (each) {
+        this.signsOf(each, way);
+        yield;
+      }
     }
     this.network.update(playerS);
     this.updateLand(playerS);
@@ -205,6 +209,11 @@ export class World {
     this.terrain.markStale(land.changes);
     this.forest.markStale(land.changes);
     land.changes = [];
+  }
+
+  /** The materials of all signs painted so far. */
+  * signMaterials() {
+    for (const boards of Object.values(this.boards)) for (const { material } of boards.values()) yield material;
   }
 
   /** The signs of a surveyed road, for one of the ways along it. */

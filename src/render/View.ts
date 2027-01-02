@@ -1,6 +1,6 @@
 import { wide } from '../core/lanes';
 import {
-  Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D, type Material
+  Matrix4, NoToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer, WebGLRenderTarget, HalfFloatType, type Object3D, type Material, type Texture
 } from 'three';
 import type { MapView } from '../cockpit/screens';
 import { smoothstep } from '../core/math';
@@ -253,8 +253,23 @@ export class View {
         this.renderer.setRenderTarget(null);
         yield;
       }
+      // Every picture goes to the graphics card now, and not when the first car of its kind or the first sign comes into sight
+      const sent = new Set<unknown>();
+      for (const material of [...users.keys(), ...(scene === this.scene ? this.world.signMaterials() : [])]) for (const one of [material].flat()) {
+        const { uniforms } = this.renderer.properties.get(one) as { uniforms?: Record<string, { value: unknown }> };
+        for (const value of [...Object.values(one as object), ...Object.values(uniforms ?? {}).map((uniform) => uniform?.value)]) {
+          const texture = value as Texture | null;
+          if (!texture?.isTexture || texture.isRenderTargetTexture || sent.has(texture)) continue;
+          sent.add(texture);
+          this.renderer.initTexture(texture);
+          yield;
+        }
+      }
     }
     target.dispose();
+    yield;
+    this.post.warmUp();
+    this.post.setSharpening(this.inGarage ? 1 : this.quality.sharpness);
   }
 
   /** Sizes in CSS pixels. See CameraRig.setFrame() for `lift`. */

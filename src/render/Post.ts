@@ -303,6 +303,18 @@ export class Post {
     composer.passes[composer.passes.length - 2].renderToScreen = !on;
   }
 
+  /** Prepares the passes that are off at first, and the two ways to end: with and without sharpening. */
+  warmUp() {
+    const { composer, renderer } = this;
+    if (!composer) return;
+    for (const sharpness of [0.9, 1]) {
+      this.setSharpening(sharpness);
+      for (const pass of composer.passes) if (pass instanceof EffectPass) pass.render(renderer, composer.inputBuffer, composer.outputBuffer, 1 / 60, false);
+    }
+    renderer.setRenderTarget(null);
+    this.cut();
+  }
+
   setLook(look: Look) {
     this.grade.setLook(look);
     this.air?.setLook(look);

@@ -224,8 +224,9 @@ the game starts; there are no image files. The fonts are Barlow and Overpass, bo
 
 The simulation runs at a fixed 60 steps a second whatever the frame rate, and drawing interpolates between steps. Quality
 is chosen from the graphics card; it can be set by hand in Menu, Settings. At every level the game draws fewer pixels while it
-runs below about 53 frames a second, sharpens that picture, and tries more pixels again once there is time to spare
-(`render/quality.ts`). Only on Auto does it also change the level. On dense screens the soft shadows in corners and the light in
+runs below about 53 frames a second or single frames keep coming late, sharpens that picture, and tries more pixels again once
+there is time to spare; a try that makes frames late ends after the third one (`render/quality.ts`). Only on Auto does it also
+change the level. Shaders, textures and signs go to the graphics card while the game loads, not when they first come into sight. On dense screens the soft shadows in corners and the light in
 the air are worked out for fewer pixels. Frame rate in the settings shows frames a second, the slowest frame, the processor's share
 and the size of the picture.
 Very low is only ever set by hand and meant for computers without a real graphics card. It keeps the full resolution and
