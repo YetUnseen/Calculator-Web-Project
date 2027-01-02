@@ -4621,7 +4621,7 @@ var ACTIONS = [
   { id: "driveMode", group: "Driving & Shifting", label: "Drive Mode (Sport, Track ...)", key: "Digit1" },
   { id: "cruise", group: "Driving & Shifting", label: "Cruise Control", key: "KeyU" },
   { id: "limiter", group: "Driving & Shifting", label: "Speed Limiter", key: "KeyY" },
-  { id: "getOut", group: "Driving & Shifting", label: "Get Out / Call a Driver Out (Standing)", key: "KeyJ" },
+  { id: "getOut", group: "Driving & Shifting", label: "Get Out (Angry Driver Waiting)", key: "KeyJ" },
   { id: "assistDown", group: "Driving & Shifting", label: "Cruise / Limit \u22125", key: "Minus", alternates: ["BracketLeft", "NumpadSubtract"], repeat: true },
   { id: "assistUp", group: "Driving & Shifting", label: "Cruise / Limit +5", key: "Digit5", alternates: ["Equal", "BracketRight", "Numpad5", "NumpadAdd"], repeat: true },
   { id: "signalLeft", group: "Lights, Signals & Horn", label: "Left Signal", key: "KeyZ" },

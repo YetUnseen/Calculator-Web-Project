@@ -110,8 +110,6 @@ export interface DriveEvents {
   carBack: void;
   /** Somebody stands beside their car and waits for the player. */
   driverOut: { npc: Npc; behind: boolean };
-  /** The driver whom the player called out stays in the car. */
-  staysInside: void;
   noRoom: void;
   fightBegins: { foe: Npc };
   fightSwing: { byPlayer: boolean; punch: Move };
@@ -442,15 +440,11 @@ export class Drive {
 
   // --- Fights -------------------------------------------------------------------------------
 
-  /** The player gets out of the car, to whoever waits outside, or to call a driver who stands beside. Gives whether there is anybody. */
+  /** The player gets out of the car, to an angry driver who waits outside. Only they can start a fight. Gives whether there is anybody. */
   getOut() {
     const { rival: foe, traffic } = this;
     if (!foe || this.fight) return false;
-    if (!traffic.callOut(foe)) {
-      this.rival = null;
-      this._emit('staysInside');
-      return true;
-    }
+    foe.settled = true;
     const ring = this._findRing(foe);
     if (!ring) {
       this._emit('noRoom');
@@ -477,8 +471,8 @@ export class Drive {
   /** The nearest place beside the road with room for two, and nothing of ours in front of it. */
   private _findRing(foe: Npc): Ring | null {
     const { player, route, traffic } = this;
-    const waits = foe.feud === 'out', from = waits ? foe.s + foe.length / 2 + 3.3 : (foe.s + player.s) / 2;
-    for (const side of waits || foe.d > 0 ? [1, -1] as const : [-1, 1] as const) {
+    const from = foe.s + foe.length / 2 + 3.3;
+    for (const side of [1, -1] as const) {
       for (let k = 0; k < 70; k++) {
         const s = from + (k % 2 ? 1 : -1) * Math.ceil(k / 2);
         const { minD, maxD, shoulderLeftD, shoulderRightD } = route.getRoadBounds(s);

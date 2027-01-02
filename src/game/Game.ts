@@ -55,8 +55,6 @@ const CRASH_SCREEN_DELAY = 1.3;
 const HINT_SECONDS = 7;
 /** How long it takes until the picture is dark when the player changes cars on the road. */
 const SWAP_SECONDS = 0.4;
-/** How long the car has to stand next to another one until the driver can be called, and how often a keyboard player is told so. */
-const RIVAL_SECONDS = 1.2, CALLS_NAMED = 3;
 /** On touch screens the picture moves up by this share, so the car is not behind the controls. */
 const TOUCH_LIFT = 0.1;
 const MAX_VISUAL_SECONDS = 0.1;
@@ -140,9 +138,6 @@ export class Game {
   private padSteer = 0;
   private padThrottle = 0;
   private padBrake = 0;
-  /** How long the car stands next to somebody to fight, and how often a key was named for that already. */
-  private rivalFor = 0;
-  private callsShown = 0;
   private readonly holds = new Map<string, number>();
   private readonly cycle = new WeatherCycle();
   private readonly live = new LiveTraffic(() => {
@@ -599,7 +594,7 @@ export class Game {
     view.draw(dt, this.alpha, dashboard, this.drawOptions);
     this.hudOptions.inside = inside;
     this.hudOptions.mirror = this.showsHudMirror;
-    this.hudOptions.out = this.callOut(dt);
+    this.hudOptions.out = this.drive.rival ? 'Get out and fight' : '';
     this.hudOptions.tip = this.hudOptions.out ? '' : this.nextStep();
     const { impound } = economy.state;
     this.hudOptions.loan = impound && economy.loaner ? `Your car back in ${formatDistance(impound.metres, economy.settings.metric)}` : '';
@@ -1324,7 +1319,7 @@ export class Game {
         break;
       }
       case 'getOut':
-        if (!drive.getOut() && this.view.people.exist) this.toasts.message(drive.fights ? 'Stop next to a standing car to call its driver out' : 'No fights in online rooms', 2.4);
+        if (!drive.getOut() && this.view.people.exist) this.toasts.message(drive.fights ? 'Nobody is waiting for you' : 'No fights in online rooms', 2);
         break;
       case 'cruise':
         assist.toggleCruise();
@@ -1382,20 +1377,6 @@ export class Game {
         break;
       default:
     }
-  }
-
-  /** Words for a fight that could be had here, or none. Drivers who wait are always named, and calling one out only until the key is known. */
-  private callOut(dt: number) {
-    const { rival } = this.drive, before = this.rivalFor;
-    if (!rival) {
-      this.rivalFor = 0;
-      return '';
-    }
-    this.rivalFor += dt;
-    if (rival.feud === 'out') return 'Get out and fight';
-    if (this.drive.player.ignition !== 'ON' || this.rivalFor < RIVAL_SECONDS) return '';
-    if (before < RIVAL_SECONDS) this.callsShown++;
-    return this.usesTouch || this.callsShown <= CALLS_NAMED ? 'Call the driver out' : '';
   }
 
   /** Words for what has to be done now: starting the engine, and shifting for those who have not done that much. */
