@@ -7,6 +7,7 @@ import type { EngineCurve } from '../data/chassis';
 import { DRIVE_MODE_TUNING, type DriveMode, type DriveModeTuning } from '../data/driveModes';
 import type { RoadFeatures } from './roadFeatures';
 import type { CityRouteController } from './route';
+import type { Split } from './split';
 import type {
   CollisionEvent, CarSpecs, HazardInfo, KeyTurn, Npc, PlayerEvent, PlayerInput, RadarInfo, RoadBounds, ShiftEvent, ShiftProblem,
   TransmissionMode
@@ -38,6 +39,8 @@ const EXPANSION_JOINT_SPACING = 36;
 const CAR_BOUNCE = 0.12;
 const BARRIER_BOUNCE = 0.18;
 const BARRIER_FRICTION = 0.32;
+
+const place = { u: 0, d: 0 };
 
 /** Values the camera and car model are drawn from, blended between simulation steps. */
 const VIEW_FIELDS = [
@@ -302,6 +305,17 @@ export class HighwayPlayer {
     }
   }
 
+  /** Goes on along another road from the place where the car is: both begin at `s`. */
+  changeRoad(split: Split, s: number) {
+    for (const car of [this._previous, this]) {
+      const turned = split.toRamp(car.s - s, car.d, place);
+      car.s = s + place.u;
+      car.d = place.d;
+      car.yawRel -= turned;
+      car.course -= turned;
+    }
+  }
+
   _rememberView() {
     for (let i = 0; i < VIEW_FIELDS.length; i++) this._previous[VIEW_FIELDS[i]] = this[VIEW_FIELDS[i]];
   }
@@ -507,7 +521,7 @@ export class HighwayPlayer {
   }
 
   _resolveBounds(s: number) {
-    const bounds = this.route.getRoadBounds(s, this._bounds), stop = this.route.stopNear(s);
+    const bounds = this.route.openSides(this.route.getRoadBounds(s, this._bounds), s), stop = this.route.stopNear(s);
     if (stop) besideIsland(bounds, stop, s, this.d, this.width / 2);
     const gate = this.route.gateNear(s, 60);
     if (gate) besideGate(bounds, gate, s, this.d, this.width / 2);

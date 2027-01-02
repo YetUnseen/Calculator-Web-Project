@@ -56,8 +56,10 @@ export const OPPOSING_LANES = [-14.3, -18, -21.7].map(wide);
 const ROUND_THE_BEND = 150, JOINED_KEPT = 420;
 /** A road that leads over the one it leaves ends up on the other side of that, so the other way along it takes its place. In metres after the exit: as soon as it is all built, and at the latest. */
 const OVER_IT = [330, 620] as const;
+/** The pavement of two roads touches so many metres before there is no rail between them any more. */
+const TOUCHING = 50;
 /** So far beside the pavement a line is not seen. */
-const NO_LINE = 4;
+const NO_LINE = 60;
 
 const place = { s: 0, d: 0 };
 const spot = { x: 0, y: 0, z: 0 };
@@ -142,7 +144,7 @@ export class Strand {
         out.railLeft = false;
       }
     }
-    if (this.joins && s > this.joins.turn.to - this.joins.turn.beside.touch && s < this.joins.turn.to) {
+    if (this.joins && s > this.joins.turn.to - this.joins.turn.meets!.split.gore - TOUCHING && s < this.joins.turn.to) {
       const edge = this.clearOf(this.joins.other, s);
       if (edge > out.left - 1.6) {
         out.left = Math.max(out.left, edge);
@@ -153,11 +155,11 @@ export class Strand {
         out.right = Math.max(out.right, out.left + 0.02);
       }
     }
-    if (zone.zone === 'highway' && this.isBesideRamp(s)) out.railRight = false;
+    if (zone.zone === 'highway' && this.isBesideRamp(s)) out.railRight = out.vergeRight = false;
     if (this.joined) {
-      const { to, beside: { open, close } } = this.joined, left = to - s;
-      if (left > close && left < open) out.railRight = false;
-      if (left > close && left < open - 50) {
+      const { to, meets } = this.joined, { together, nose } = meets!.split, left = to - s;
+      if (left > together && left < nose) out.railRight = false;
+      if (left > together && left < nose - 20) {
         out.vergeRight = false;
         out.lineRight += NO_LINE;
       }
@@ -185,8 +187,7 @@ export class Strand {
   }
 
   private isBesideRamp(s: number) {
-    const exit = this.route.findNextExit(s - 160);
-    return s > exit.exitS + 36 && s < exit.exitS + (exit.branch ? 40 + exit.branch.open : 148);
+    return this.route._rampBeside(s) !== null || this.route._rampBeside(s + 4) !== null;
   }
 }
 

@@ -54,7 +54,7 @@ export function describeD100(map: D100Map, zone: ZoneInfo, s: number, curvature:
   out.caution = gate ? `Toll ${roughDistance(gate.s - s)}, slow to ${GATE_LIMIT_KMH}` : ahead && !turn && ahead.from - s < 700 ? 'Slow, turn ahead' : Math.abs(curvature) > 0.0024 ? 'Curve ahead' : jammed ? 'Heavy traffic' : '';
   for (const branch of map.branches) {
     const left = branch.s - 40 - s;
-    if (left <= 0 || left >= ANNOUNCED) continue;
+    if (left >= ANNOUNCED || s > branch.s + 200 || (s > branch.s && s > branch.s + branch.split.settled)) continue;
     out.next = branch.exit.name;
     out.distance = left < 280 ? 'keep right' : `exit ${roughDistance(left)}`;
     break;

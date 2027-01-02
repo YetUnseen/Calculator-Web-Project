@@ -24,6 +24,9 @@ const STEP = 2;
 /** How much of a curve it takes to reach its full sharpness. */
 const EASE = 0.3;
 
+/** How sharp a road bends, to the right, by metres along it. */
+export type Curve = (u: number) => number;
+
 /**
  * A piece of road between two others, where the real ones have no such connection: three curves, each as sharp as it has to be for the
  * whole to lead exactly from one place and direction to the other.
@@ -37,14 +40,18 @@ export class Bend {
   private readonly from: Pose;
   private readonly to: Pose;
   private readonly turns: readonly Turn[];
+  /** What it bends besides, every half step. */
+  private readonly base: Float64Array;
 
-  constructor(from: Pose, to: Pose, length: number, turns: readonly Turn[]) {
+  /** @param base how it bends besides its curves, where it runs along a road that is not straight */
+  constructor(from: Pose, to: Pose, length: number, turns: readonly Turn[], base: Curve = () => 0) {
     this.from = from;
     this.to = to;
     this.length = length;
     this.turns = turns;
     this.sharp = turns.map(([a, b, angle]) => angle / ((b - a) * (1 - EASE) * length));
     const count = Math.round(length / STEP) + 1;
+    this.base = Float64Array.from({ length: count * 2 }, (_, i) => base((i * STEP) / 2));
     this.xs = new Float64Array(count);
     this.zs = new Float64Array(count);
     this.headings = new Float64Array(count);
@@ -53,8 +60,9 @@ export class Bend {
 
   /** How sharp the road bends, to the right, `u` metres into it. */
   curvature(u: number) {
-    const { turns, sharp, length } = this, t = u / length;
-    let k = 0;
+    const { turns, sharp, length, base } = this, t = u / length;
+    const at = clamp((u * 2) / STEP, 0, base.length - 1.001), i = Math.floor(at);
+    let k = lerp(base[i], base[i + 1], at - i);
     turns.forEach(([a, b], i) => {
       const ease = (b - a) * EASE;
       k += sharp[i] * smoothstep(a, a + ease, t) * (1 - smoothstep(b - ease, b, t));

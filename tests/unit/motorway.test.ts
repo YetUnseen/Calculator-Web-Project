@@ -36,8 +36,8 @@ test('the motorway runs from the D-100 by Kurtköy to Akyazı, smoothly and neve
 });
 
 test('until the exit the two roads are the same', () => {
-  // The car changes from one to the other 40 m before they part
-  const change = forkS - 40;
+  // Their lines bend apart a few metres before the mark
+  const change = forkS - 25;
   const a = { x: 0, z: 0 }, b = { x: 0, z: 0 };
   for (let s = forkS - 900; s <= change; s += 10) {
     d100.position(s, a);
@@ -93,7 +93,7 @@ test('keeping right leads from the D-100 to Kurtköy; keeping left does not', ()
   assert.ok(right.route.getUpcomingExitInfo(forkS - 480).exitS === forkS - 40);
   follow(left, () => 0, 900, 24);
   assert.equal(left.route.map, d100);
-  follow(right, (s) => (s < forkS - 200 ? 5.4 : s < forkS + 40 ? 9.6 : 5), 900, 22);
+  follow(right, (s) => (s < forkS - 200 ? 5.4 : right.route.map !== link ? 9.6 : 5), 900, 22);
   assert.equal(right.route.map, link);
   assert.equal(right.drive.player.damage, 0);
   assert.ok(right.events.includes('link'));

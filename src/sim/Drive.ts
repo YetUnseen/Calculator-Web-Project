@@ -616,7 +616,11 @@ export class Drive {
       if (this._onBridge && bridge && player.s >= bridge[1]) this._count('bridge');
       this._onBridge = onBridge;
     }
-    this.route.checkExitCommit(player.s, player.d);
+    const parting = this.route.checkExitCommit(player.s, player.d);
+    if (parting) {
+      player.changeRoad(parting.split, parting.s);
+      this.traffic.changeRoad(parting, player);
+    }
     for (const { type, city } of this.route.consumeRouteEvents(player.s)) {
       if (type === 'link') {
         this._emit('link', { city });

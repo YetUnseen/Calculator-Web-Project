@@ -89,7 +89,8 @@ test('nothing pays with a wheel on the shoulder, on either side, and no pass doe
     drive.traffic.vehicles.length = 0;
     drive.trafficLevel = -1;
     for (let i = 0; i < seconds * 60; i++) {
-      const b = player._resolveBounds(player.s), at = place(i / 60), half = player.width / 2;
+      // The line as it is where the car will be by the end of the step
+      const b = player._resolveBounds(player.s + 30 * STEP), at = place(i / 60), half = player.width / 2;
       // From -1 to 1 across the lanes, and as many metres over the line as it is more than that
       player.d = at < -1 ? b.shoulderLeftD + half + at + 1 : at > 1 ? b.shoulderRightD - half + at - 1 : at * 5;
       player.speed = 30;

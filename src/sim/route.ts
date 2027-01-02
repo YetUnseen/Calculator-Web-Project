@@ -2,6 +2,7 @@ import { wide } from '../core/lanes';
 import { bayWidth, stopNear, type BusStop } from './busStops';
 import { clamp, lerp, smoothstep, hash01 } from '../core/math';
 import { LINK_ONE_WAY, type Branch, type D100Map } from './d100';
+import { Split, type Line } from './split';
 import { gateNear, type TollGate } from './tolls';
 import type { RoadBounds, UpcomingExit, Zone, ZoneInfo } from './types';
 
@@ -15,8 +16,12 @@ export const CITY_LEN = 1420;
 export const RAMP_OUT_LEN = 320;
 export const TOTAL_VISIT_LEN = RAMP_IN_LEN + CITY_LEN + RAMP_OUT_LEN; // 2080m
 
-/** Where an off-ramp leaves the highway, past the exit's own mark. The last chance to take it is 18 m past it. */
+/** Where an off-ramp leaves the highway, past the exit's own mark. */
 export const FORK_AFTER_EXIT = 40;
+/** The lane for an exit, and the edges of a road that has it: the rail, and the line before that. */
+const EXIT_EDGE = 13.25, EXIT_LINE = 11.35;
+/** The lane that led to an exit ends on the ramp, once the rails between that and the road have begun: after how many metres, and for how long at most. */
+const LANE_ENDS = 12, LANE_CLOSES = 200;
 
 export const EXIT_LANE_CENTER_D = wide(9.25);
 const MERGE_LANE_CENTER_D = wide(9.25);
@@ -367,6 +372,44 @@ export function planVisit({ slot, exitS, city }: ExitSlot): Visit {
   };
 }
 
+/** How the ramp of each exit of the made-up highway leaves that. */
+const splits = new Map<number, Split>();
+
+function splitOfVisit(slot: number, forkS: number): Split {
+  let split = splits.get(slot);
+  if (!split) {
+    const lobes = buildVisitLobes(forkS, slot);
+    /** Called for one place after another, from the fork on. */
+    const line = (heading: (s: number) => number): Line => {
+      let x = 0, z = 0, at = 0;
+      return (u, out) => {
+        for (; at < u; at += 1) {
+          const h = heading(forkS + at + 0.5);
+          x += Math.sin(h);
+          z -= Math.cos(h);
+        }
+        out.x = x;
+        out.z = z;
+        out.heading = heading(forkS + u);
+      };
+    };
+    split = new Split(line(baseHeading), line((s) => lobes.reduce((h, lobe) => h + evalLobeHeading(lobe, s), baseHeading(s))));
+    splits.set(slot, split);
+  }
+  return split;
+}
+
+/** How a ramp leaves the road at an exit. */
+export const splitAt = ({ slot, exitS, branch }: Pick<ExitSlot, 'slot' | 'exitS' | 'branch'>) => branch?.split ?? splitOfVisit(slot, exitS + FORK_AFTER_EXIT);
+
+/** A car's change from a road to a ramp. */
+export interface Parting {
+  split: Split;
+  /** Where the two part, in metres along both. */
+  s: number;
+  exitS: number;
+}
+
 /**
  * The road ahead: highway shape, exits, city detours and tunnels, as functions of distance `s`.
  * `version` changes whenever the answers for some stretch of road may have changed, so callers
@@ -544,10 +587,10 @@ export class CityRouteController {
 
   _findExitSlipWindowAt(s: number) {
     if (this.map) {
-      const exit = this._exits.find(({ exitS }) => s >= exitS - 280 && s <= exitS + 75);
+      const exit = this._exits.find(({ exitS }) => s >= exitS - 280 && s <= exitS + 95);
       return exit ? this._slipWindow(exit, null) : null;
     }
-    // Check if s is inside a highway exit slip-lane window [exitS - 280, exitS + 20]
+    // Check if s is inside a highway exit slip-lane window [exitS - 280, exitS + 95]
     const slot = firstExitSlotNear(s);
     for (let k = Math.max(0, slot - 1); k <= slot + 2; k++) {
       const info = getRawExitSlot(k);
@@ -560,7 +603,7 @@ export class CityRouteController {
         continue;
       }
       if (this._isSlotSuppressed(info.exitS)) continue;
-      if (s >= info.exitS - 280 && s <= info.exitS + 75) {
+      if (s >= info.exitS - 280 && s <= info.exitS + 95) {
         return this._slipWindow(info, null);
       }
     }
@@ -805,12 +848,12 @@ export class CityRouteController {
       let hasMergeLane = false;
 
       const slipWin = this._findExitSlipWindowAt(currS), stop = this.stopNear(currS);
-      if (this.map && currS > this.map.leftS - 320 && currS < this.map.leftS + 230) {
+      const since = this.map ? currS - this.map.leftS : NaN;
+      if (since > -320 && since < 2 * LANE_CLOSES) {
         // Out of the exit lane, into the lanes of the other road
-        const { leftS: forkS } = this.map;
-        const w = Math.min(smoothstep(forkS - 320, forkS - 260, currS), 1 - smoothstep(forkS + 50, forkS + 230, currS));
-        maxD = lerp(9.55, 13.25, w);
-        shoulderRightD = lerp(7.25, 11.35, w);
+        const w = Math.min(smoothstep(-320, -260, since), 1 - this._laneGone(since));
+        maxD = lerp(9.55, EXIT_EDGE, w);
+        shoulderRightD = lerp(7.25, EXIT_LINE, w);
       } else if (stop) {
         const w = bayWidth(currS - stop.s);
         maxD = lerp(9.55, 13.25, w);
@@ -824,9 +867,9 @@ export class CityRouteController {
           shoulderRightD = lerp(7.25, 11.35, w);
           hasExitLane = currS >= exS - 280 && currS <= slipWin.committedVisit.forkS;
         } else {
-          // Uncommitted highway pass-by: open over [exS - 280, exS - 220], stay wide to exS + 20, taper back over exS + 20 .. exS + 75
+          // Uncommitted highway pass-by: open over [exS - 280, exS - 220], stay wide up to the fork, taper back where the ramp's own surface begins
           const openW = smoothstep(exS - 280, exS - 220, currS);
-          const closeW = 1 - smoothstep(exS + 20, exS + 75, currS);
+          const closeW = 1 - smoothstep(exS + 40, exS + 95, currS);
           const w = Math.min(openW, closeW);
           maxD = lerp(9.55, 13.25, w);
           shoulderRightD = lerp(7.25, 11.35, w);
@@ -851,12 +894,12 @@ export class CityRouteController {
 
     // Inside a visit: ramp_in, city, or ramp_out
     if (currS < visit.rampInEndS) {
-      // Funnel maxD smoothly from 13.25 at forkS back to 8.85 over forkS..forkS+110
-      const funnelT = smoothstep(visit.forkS, visit.forkS + 110, currS);
+      // Funnel maxD smoothly from 13.25 back to 8.85, once the ramp is a road of its own
+      const { gore } = splitAt(visit), funnelT = smoothstep(gore + LANE_ENDS, gore + LANE_ENDS + 130, currS - visit.forkS);
       const minD = lerp(-8.55, -8.15, funnelT);
-      const maxD = lerp(13.25, 8.85, funnelT);
+      const maxD = lerp(EXIT_EDGE, 8.85, funnelT);
       const shoulderLeftD = lerp(-7.25, -7.55, funnelT);
-      const shoulderRightD = lerp(11.35, 7.55, funnelT);
+      const shoulderRightD = lerp(EXIT_LINE, 7.55, funnelT);
 
       // Smooth banking blend into sweeping off-ramp superelevation (up to +-0.08 rad)
       const enterRamp = smoothstep(visit.forkS, visit.forkS + 40, currS);
@@ -886,35 +929,52 @@ export class CityRouteController {
     return setBounds(out, minD, maxD, shoulderLeftD, shoulderRightD, false, false, bankAngle);
   }
 
-  checkExitCommit(playerS: number, playerD: number) {
+  /** 0 to 1: how far the lane that led to an exit has ended, `u` metres along the ramp. */
+  private _laneGone(u: number) {
+    const gore = this.map!.leaves?.split.gore ?? 0, from = gore + LANE_ENDS, bridge = this.map!.turnings[0]?.over?.bridge[0] ?? Infinity;
+    return smoothstep(from, Math.min(from + LANE_CLOSES, bridge), u);
+  }
+
+  /** The exit whose ramp lies right beside the road here, from where the two part to where the rails between them begin. */
+  _rampBeside(s: number): ExitSlot | null {
+    if (this.activeVisit && s >= this.activeVisit.forkS) return null;
+    const exit = this.findNextExit(s - FORK_AFTER_EXIT - 300);
+    if (!(s > exit.exitS + FORK_AFTER_EXIT)) return null;
+    return s < exit.exitS + FORK_AFTER_EXIT + splitAt(exit).nose ? exit : null;
+  }
+
+  /** Where no rail keeps the two apart, a car may drive on from a road to its ramp, and from a ramp to the road that it joins. */
+  openSides(bounds: RoadBounds, s: number) {
+    const exit = this._rampBeside(s);
+    if (exit) splitAt(exit).widen(bounds, s - exit.exitS - FORK_AFTER_EXIT, wide(EXIT_EDGE), wide(EXIT_LINE));
+    const meets = this.map?.turnAt(s)?.meets;
+    if (meets && meets.s - s < meets.split.gore) {
+      const { d } = meets.split.where(meets.s - s);
+      if (d <= 0) return bounds;
+      bounds.minD -= d;
+      bounds.shoulderLeftD -= d;
+    }
+    return bounds;
+  }
+
+  /** Takes the exit if the car is on its ramp by now. Then the car's place has to be that on the ramp from now on. */
+  checkExitCommit(playerS: number, playerD: number): Parting | null {
     this._carryOn(playerS);
     this._finalizeVisitIfNeeded(playerS);
-    if (this.activeVisit) {
-      return { entered: false, city: null };
-    }
-
-    const nextSlot = this.findNextExit(playerS - 25);
-    if (
-      playerS >= nextSlot.exitS - 55 &&
-      playerS <= nextSlot.exitS + 18 &&
-      playerD >= wide(7.35)
-    ) {
-      if (nextSlot.branch) {
-        this._follow(nextSlot.branch.map);
-        this.pendingEvents.push({ type: 'link', city: nextSlot.city });
-        return { entered: true, city: nextSlot.city };
-      }
-      const visit = planVisit(nextSlot);
-      this.activeVisit = visit;
+    if (this.activeVisit) return null;
+    const exit = this._rampBeside(playerS);
+    if (!exit) return null;
+    const split = splitAt(exit), { exitS, city, branch } = exit, s = exitS + FORK_AFTER_EXIT;
+    if (!split.takes(playerS - s, playerD)) return null;
+    if (branch) {
+      this._follow(branch.map);
+      this.pendingEvents.push({ type: 'link', city });
+    } else {
+      this.activeVisit = planVisit(exit);
       this._refreshVisits();
-      this.pendingEvents.push({
-        type: 'city_enter',
-        city: visit.city
-      });
-      return { entered: true, city: visit.city };
+      this.pendingEvents.push({ type: 'city_enter', city });
     }
-
-    return { entered: false, city: null };
+    return { split, s, exitS };
   }
 
   consumeRouteEvents(playerS: number) {

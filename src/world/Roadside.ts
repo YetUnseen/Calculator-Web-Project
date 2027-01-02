@@ -2,6 +2,7 @@ import { Group, Mesh, Vector3, type Material } from 'three';
 import { hash01 } from '../core/math';
 import { Builder } from '../render/Builder';
 import { ORDER } from '../render/shared';
+import { FORK_AFTER_EXIT, splitAt } from '../sim/route';
 import { MEDIAN_D, type Strand } from './RoadNetwork';
 import { SignBuilder, SIGNS, type SignCell } from './signs';
 
@@ -28,10 +29,11 @@ export class Roadside {
     const { route, features } = strand;
 
     const exit = route.findNextExit(from - 400);
-    for (const { exitS, city } of [exit, route.findNextExit(exit.exitS + 10)]) {
+    for (const next of [exit, route.findNextExit(exit.exitS + 10)]) {
       // The real road has signs of its own
       if (route.map) continue;
-      this.when(exitS + 128, (s) => this.roadSign(s, strand.row(s).right + 2.6, 1.7, 1.7, SIGNS.gore));
+      const { exitS, city } = next;
+      if (exitS < to) this.when(exitS + FORK_AFTER_EXIT + splitAt(next).nose + 14, (s) => this.roadSign(s, strand.row(s).right + 2.6, 1.7, 1.7, SIGNS.gore));
       this.when(exitS - 1000, (s) => this.gantry(s, SIGNS.advance(city.id), null));
       this.when(exitS - 430, (s) => this.gantry(s, SIGNS.advance(city.id), SIGNS.through));
       this.when(exitS - 60, (s) => this.gantry(s, SIGNS.exit(city.id), SIGNS.through));

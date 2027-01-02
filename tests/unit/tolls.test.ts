@@ -108,11 +108,11 @@ test('from one gate to the other it is the full price, once', () => {
 });
 
 test('whoever turns round on the toll road pays for both ways', () => {
-  const [a] = nma.tolls, { s, map } = nma.branches.find(({ exit }) => exit.id === 'korfez')!, run = start(nma, a.s - 300, 5000, 4), { drive, route, tolls } = run;
+  const [a] = nma.tolls, { s, map, split } = nma.branches.find(({ exit }) => exit.id === 'korfez')!, run = start(nma, a.s - 300, 5000, 4), { drive, route, tolls } = run;
   drive.player.speed = 11;
   through(run, a.s + 100, 130, 60);
-  drive.player.s = s - 30;
-  drive.player.d = wide(9.3);
+  drive.player.s = s + split.settled + 2;
+  drive.player.d = wide(9.3) + split.offset(split.settled + 2);
   drive.player.speed = 16;
   drive.step(STEP);
   assert.equal(route.map, map);

@@ -1,6 +1,6 @@
 import { smoothstep } from '../core/math';
 import { OVER, type Turn } from './bend';
-import type { Beside, Overpass, Span, Way } from './d100';
+import type { Overpass, Span, Way } from './d100';
 
 /** A place on one of the two surveyed roads, in metres of its survey, and the way one drives there. */
 export interface Spot {
@@ -36,8 +36,6 @@ export interface Exit {
   towards: string;
 }
 
-/** Where a road over a bridge runs along the one that it joins. */
-export const BESIDE: Beside = { touch: 400, open: 350, close: 246, level: 440 };
 /** How far along a road an exit is close to it, and how far no street may join there: after the place where it leaves, and after the one where it joins. */
 const LEAVES: Span = [-300, 972], JOINS: Span = [-972, 540], LEAVING: Span = [-380, 560], JOINING: Span = [-560, 200];
 
@@ -61,79 +59,79 @@ export const LINK: Pick<Exit, 'id' | 'sign' | 'name' | 'message'> = {
 export const EXITS: readonly Exit[] = [
   {
     id: 'sabiha', from: { motorway: true, way: 1, s: 14976 }, to: { motorway: true, way: -1, s: 14688 }, length: 1440, turns: OVER,
-    bridge: [340, 490], lift: [[9.7, 40, 372], [-5.2, 456, 947], [-4.5, 947, 1110]], over: [15383, -0.517, 21],
+    bridge: [420, 560], lift: [[10.6, 40, 450], [-4.6, 526, 727], [-6, 727, 1029]], over: [15429, -0.089, 21],
     sign: ['İstanbul', 'D 100'], ahead: ['Kurtköy', 'O - 7'], name: 'D-100, İstanbul', towards: 'D-100',
     message: 'Turning round at Sabiha Gökçen, back to the D-100'
   },
   {
     id: 'akyazi', from: { motorway: true, way: -1, s: 16272 }, to: { motorway: true, way: 1, s: 16560 }, length: 1296, turns: OVER,
-    bridge: [350, 490], lift: [[5.4, 160, 378], [4.6, 460, 662], [-10, 662, 966]], over: [15882, -0.469, 21],
+    bridge: [350, 490], lift: [[5.4, 40, 378], [4.6, 458, 653], [-10, 653, 946]], over: [15882, -0.486, 21],
     sign: ['Akyazı', 'U dönüşü'], ahead: ['İstanbul', 'Sabiha Gökçen'], name: 'Back to Akyazı', towards: 'Akyazı',
     message: 'Turning round at Kurtköy, back to Akyazı'
   },
   {
     id: 'pendik-tuzla', from: { motorway: false, way: 1, s: 10656 }, to: { motorway: false, way: -1, s: 10368 }, length: 1296, turns: OVER,
-    bridge: [350, 500], lift: [[3.5, 40, 386], [-9.5, 466, 716], [6, 716, 966]], over: [11051, -0.45, 21],
+    bridge: [350, 500], lift: [[3.5, 40, 386], [-9.5, 466, 706], [6, 706, 946]], over: [11051, -0.456, 21],
     sign: ['Tuzla', 'U dönüşü'], ahead: ['Kartal', 'D 100'], name: 'Back to Tuzla', towards: 'Tuzla',
     message: 'Turning round at Pendik, back to Tuzla'
   },
   {
     id: 'maltepe', from: { motorway: false, way: 1, s: 22320 }, to: { motorway: false, way: -1, s: 22032 }, length: 1440, turns: OVER,
-    bridge: [580, 720], lift: [[0.5, 40, 614], [-6.5, 692, 859], [6, 859, 1110]], over: [22777, 0.396, 21],
+    bridge: [580, 720], lift: [[0.5, 40, 614], [-6.5, 692, 881], [6, 881, 1007]], over: [22777, 0.395, 21],
     sign: ['Tuzla', 'U dönüşü'], ahead: ['Küçükyalı', 'D 100'], name: 'Back to Tuzla', towards: 'Tuzla',
     message: 'Turning round at Maltepe, back to Tuzla'
   },
   {
     id: 'kucukcekmece', from: { motorway: false, way: 1, s: 65232 }, to: { motorway: false, way: -1, s: 64944 }, length: 1296, turns: OVER,
-    bridge: [350, 490], lift: [[8.3, 130, 380], [-6.3, 462, 664], [-2, 664, 966]], over: [65624, -0.471, 21],
+    bridge: [350, 500], lift: [[8.3, 40, 384], [-5.3, 466, 638], [-3, 638, 896]], over: [65626, -0.459, 21],
     sign: ['Tuzla', 'U dönüşü'], ahead: ['Avcılar', 'D 100'], name: 'Back to Tuzla', towards: 'Tuzla',
     message: 'Turning round at Küçükçekmece, back to Tuzla'
   },
   {
     id: 'kumburgaz', from: { motorway: false, way: 1, s: 92448 }, to: { motorway: false, way: -1, s: 92160 }, length: 1440, turns: OVER,
-    bridge: [590, 730], lift: [[7.1, 40, 618], [-5.1, 696, 862], [-2, 862, 1110]], over: [92903, 0.423, 21],
+    bridge: [580, 730], lift: [[7.1, 40, 616], [-4.1, 696, 825], [-3, 825, 954]], over: [92903, 0.423, 21],
     sign: ['Tuzla', 'U dönüşü'], ahead: ['Silivri', 'D 100'], name: 'Back to Tuzla', towards: 'Tuzla',
     message: 'Turning round at Kumburgaz, back to Tuzla'
   },
   {
     id: 'mimarsinan', from: { motorway: false, way: -1, s: 87840 }, to: { motorway: false, way: 1, s: 88128 }, length: 1296, turns: OVER,
-    bridge: [340, 490], lift: [[9.4, 40, 376], [-3.4, 458, 573], [-6, 573, 916]], over: [87453, -0.529, 21],
+    bridge: [350, 500], lift: [[9.5, 40, 384], [-3.5, 464, 584], [-6, 584, 946]], over: [87448, -0.501, 21],
     sign: ['Silivri', 'U dönüşü'], ahead: ['İstanbul', 'D 100'], name: 'Back to Silivri', towards: 'Silivri',
     message: 'Turning round at Mimarsinan, back to Silivri'
   },
   {
     id: 'merter', from: { motorway: false, way: -1, s: 53712 }, to: { motorway: false, way: 1, s: 54000 }, length: 1296, turns: OVER,
-    bridge: [350, 500], lift: [[-1.5, 40, 386], [-4.5, 466, 591], [6, 591, 966]], over: [53319, -0.488, 21],
+    bridge: [350, 500], lift: [[-1.5, 40, 384], [-4.5, 466, 586], [6, 586, 946]], over: [53319, -0.489, 21],
     sign: ['Silivri', 'U dönüşü'], ahead: ['Topkapı', 'D 100'], name: 'Back to Silivri', towards: 'Silivri',
     message: 'Turning round at Merter, back to Silivri'
   },
   {
     id: 'pendik', from: { motorway: false, way: -1, s: 12816 }, to: { motorway: false, way: 1, s: 13104 }, length: 1296, turns: OVER,
-    bridge: [360, 500], lift: [[4.4, 160, 388], [1.6, 468, 767], [-6, 767, 966]], over: [12422, -0.48, 21],
+    bridge: [360, 500], lift: [[4.4, 237, 388], [0.1, 468, 755], [-4.5, 755, 946]], over: [12422, -0.477, 21],
     sign: ['Silivri', 'U dönüşü'], ahead: ['Tuzla', 'D 100'], name: 'Back to Silivri', towards: 'Silivri',
     message: 'Turning round at Pendik, back to Silivri'
   },
   {
     id: 'korfez', from: { motorway: true, way: 1, s: 62352 }, to: { motorway: true, way: -1, s: 62064 }, length: 1440, turns: OVER,
-    bridge: [630, 780], lift: [[3.3, 160, 662], [-6.3, 752, 895], [3, 895, 1110]], over: [62781, 0.696, 21],
+    bridge: [610, 750], lift: [[3.1, 284, 638], [-6.1, 720, 856], [3, 856, 992]], over: [62798, 0.529, 21],
     sign: ['İstanbul', 'U dönüşü'], ahead: ['İzmit', 'O - 7'], name: 'Back to İstanbul', towards: 'İstanbul',
     message: 'Turning round at Körfez, back to İstanbul'
   },
   {
     id: 'akmese', from: { motorway: true, way: 1, s: 113040 }, to: { motorway: true, way: -1, s: 112752 }, length: 1440, turns: OVER,
-    bridge: [590, 740], lift: [[7.5, 40, 626], [-5.5, 706, 868], [-2, 868, 1110]], over: [113492, 0.448, 21],
+    bridge: [590, 740], lift: [[7.5, 40, 626], [-4.5, 704, 824], [-3, 824, 1003]], over: [113492, 0.449, 21],
     sign: ['İstanbul', 'U dönüşü'], ahead: ['Akyazı', 'O - 7'], name: 'Back to İstanbul', towards: 'İstanbul',
     message: 'Turning round at Akmeşe, back to İstanbul'
   },
   {
     id: 'akmese-back', from: { motorway: true, way: -1, s: 109584 }, to: { motorway: true, way: 1, s: 109872 }, length: 1440, turns: OVER,
-    bridge: [580, 720], lift: [[-3.6, 70, 610], [4.6, 690, 1005], [-1, 1005, 1110]], over: [109125, 0.362, 21],
+    bridge: [580, 730], lift: [[-3.5, 40, 616], [0.5, 696, 851], [3, 851, 954]], over: [109127, 0.397, 21],
     sign: ['Akyazı', 'U dönüşü'], ahead: ['İstanbul', 'O - 7'], name: 'Back to Akyazı', towards: 'Akyazı',
     message: 'Turning round at Akmeşe, back to Akyazı'
   },
   {
     id: 'dilovasi', from: { motorway: true, way: -1, s: 48672 }, to: { motorway: true, way: 1, s: 48960 }, length: 1440, turns: OVER,
-    bridge: [590, 730], lift: [[8.5, 40, 620], [-4, 700, 864], [-4.5, 864, 1110]], over: [48216, 0.396, 21],
+    bridge: [600, 740], lift: [[8.5, 40, 628], [-5.5, 708, 930], [-3, 930, 1004]], over: [48220, 0.444, 21],
     sign: ['Akyazı', 'U dönüşü'], ahead: ['İstanbul', 'O - 7'], name: 'Back to Akyazı', towards: 'Akyazı',
     message: 'Turning round at Dilovası, back to Akyazı'
   }

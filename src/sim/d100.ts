@@ -1,9 +1,10 @@
 import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { wide } from '../core/lanes';
-import { ASIDE, Bend, ROUND, type Pose } from './bend';
+import { ASIDE, Bend, ROUND, type Curve, type Pose } from './bend';
 import { BAY, BUS_STOPS, type BusStop } from './busStops';
-import { BESIDE, besideExits, EXITS, liftOf, LINK, type Exit } from './exits';
+import { besideExits, EXITS, liftOf, LINK, type Exit } from './exits';
+import { Split, type Line } from './split';
 import { limitAtGate, TOLL_GATES, type TollGate } from './tolls';
 
 /** A stretch of the road, in metres along it. */
@@ -109,20 +110,51 @@ export interface Turning {
   joins: boolean;
   /** The exit by which it leads over a bridge, if it does. */
   over: Exit | null;
-  /** Where it runs along the road that it joins, in metres before its end. */
-  beside: Beside;
+  /** The road that it leaves from the side, going on past it, and how the two part; null if that ends here. */
+  leaves: Neighbour | null;
+  /** The road that it joins from the side, as it comes there, and how the two meet. */
+  meets: Neighbour | null;
   /** Where it leads, as the signs say. */
   towards: string;
 }
 
-export interface Beside {
-  /** From here on they touch. */
-  touch: number;
-  /** Between these two one drives from one to the other. */
-  open: number;
-  close: number;
-  /** From here on it lies as high as that road. */
-  level: number;
+/** A road that another one leaves or joins. */
+export class Neighbour {
+  readonly map: D100Map;
+  /** Where on it the two are the same line; on the other one that is just as many metres along. */
+  readonly s: number;
+  private readonly way: Way;
+  private readonly ramp: D100Map;
+  private made: Split | null = null;
+
+  /** @param way 1 if the other road leaves it there, -1 if it has joined it by then */
+  constructor(map: D100Map, ramp: D100Map, s: number, way: Way) {
+    this.map = map;
+    this.ramp = ramp;
+    this.s = s;
+    this.way = way;
+  }
+
+  /** How they part, looking back from there if the one joins the other: then left and right are the same again once all is seen in a mirror. */
+  get split() {
+    const { s, way } = this, line = (map: D100Map): Line => (u, out) => {
+      map.position(s + way * u, out);
+      out.heading = map.heading(s + way * u);
+      if (way > 0) return;
+      out.x = -out.x;
+      out.heading = Math.PI - out.heading;
+    };
+    return this.made ??= new Split(line(this.map), line(this.ramp));
+  }
+
+  /** How high its surface lies, `u` metres along the other road, at the middle of that, and how much that tilts. */
+  plane(u: number, out: { y: number; tilt: number }) {
+    const { split, map, s, way } = this, { u: along, d } = split.where(u), at = s + way * along;
+    const tilt = map.tilt(at), y = map.elevation(at) - Math.tan(tilt) * d;
+    out.tilt = tilt;
+    out.y = y;
+    return out;
+  }
 }
 
 /** A stretch of road on a surveyed one, or on the turning after that. */
@@ -166,7 +198,12 @@ const LINK_MEETS = 6768;
 /** Where that is on the D-100 again, and how long the way there is. */
 const JOINS_AT = 6912, JOINS_AFTER = 720;
 const TURN_LENGTH = 864;
-const JOINING: Beside = { touch: 420, open: 330, close: 196, level: 340 };
+/** How far before its end a road has come to lie beside the one that it joins there. */
+const JOINED = 330;
+/** How long a road takes from the height of the one it leaves to its own, at most, and from its own to that of one that it joins. */
+const RISE = 260, FALL = 110;
+/** For how long after an exit its road bends as the one that it leaves, and from where on before its end as the one that it joins. */
+const ALONG = [90, 200, 260, 420] as const;
 /** Both ways of the D-100 and of the motorway: where they end, in metres of the survey. */
 const ENDS = { d100: { [1]: 115920, [-1]: 720 }, nma: { [1]: 147168, [-1]: LINK_MEETS } } as const;
 
@@ -174,16 +211,13 @@ const ENDS = { d100: { [1]: 115920, [-1]: 720 }, nma: { [1]: 147168, [-1]: LINK_
 export class Branch {
   /** Where the two part. Up to here both are the same line. */
   readonly s: number;
-  /** How far beyond that there is no rail between them. */
-  readonly open: number;
   /** What the signs and the navigation say about it. */
   readonly exit: Pick<Exit, 'id' | 'sign' | 'name' | 'message'>;
   private readonly make: () => D100Map;
   private made: D100Map | null = null;
 
-  constructor(s: number, open: number, exit: Branch['exit'], make: () => D100Map) {
+  constructor(s: number, exit: Branch['exit'], make: () => D100Map) {
     this.s = s;
-    this.open = open;
     this.exit = exit;
     this.make = make;
   }
@@ -191,6 +225,11 @@ export class Branch {
   /** The road for whoever takes it. */
   get map() {
     return this.made ??= this.make();
+  }
+
+  /** How the two part. */
+  get split() {
+    return this.map.leaves!.split;
   }
 
   leadsTo(map: D100Map | null) {
@@ -216,6 +255,17 @@ const TOWER_HEIGHT = 62;
 
 const heading = { x: 0, z: 0, y: 0, dx: 0, dz: 0, dy: 0, ddx: 0, ddz: 0 };
 const onBend: Pose = { x: 0, y: 0, z: 0, heading: 0, slope: 0 };
+const plane = { y: 0, tilt: 0 };
+
+const leanIn = (curvature: number) => clamp(curvature * 4, -0.055, 0.055);
+
+/** From 0 to 1 at an even pace, but for a quarter of the way at either end. */
+function climb(t: number) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  if (t < 0.25) return (t * t) / 0.375;
+  return t > 0.75 ? 1 - ((1 - t) * (1 - t)) / 0.375 : (t - 0.125) / 0.75;
+}
 
 /**
  * A real road: its line, height, bridges and tunnels, the land and sea around it, and the buildings beside it. Made from open map
@@ -270,6 +320,9 @@ export class D100Map {
   private near: Span[] = [];
   /** The other surveyed road, if that was loaded. */
   partner: D100Map | null = null;
+  /** The road that one came from by an exit, if one did, and the other surveyed one that this leaves. */
+  leaves: Neighbour | null = null;
+  private link: Neighbour | null = null;
 
   private readonly streets: Streets | null;
   private readonly streetBlocks = new Map<number, Street[]>();
@@ -376,6 +429,7 @@ export class D100Map {
     const { forkS: s } = map;
     this.partner = map;
     map.partner = this;
+    map.leaves = map.link = new Neighbour(this, map, s, 1);
     // For a while there is only a ramp, and right beside it the D-100
     this.taken.push(map.corridor(s + 20, s + BESIDE_BRANCH, s + LINK_ONE_WAY));
     map.taken.push(this.corridor(s, s + BESIDE_BRANCH, 0));
@@ -551,15 +605,16 @@ export class D100Map {
     finish.heading += turned;
     const goal = nextWay > 0 ? next.places[next.places.length - 1] : next.places[0];
     const turn: Turning = {
-      from: end, to: end + length, bend: new Bend(begin, finish, length, joins ? ASIDE : ROUND), joins, over: null, beside: JOINING,
+      from: end, to: end + length, bend: new Bend(begin, finish, length, joins ? ASIDE : ROUND), joins, over: null, leaves: null, meets: null,
       towards: raw.motorway ? 'İstanbul' : goal.name
     };
     const main: Leg = { from: turn.to, raw: next, way: nextWay, at: turn.to - nextWay * there, round: turned, turn: null };
     const road = D100Map.compose([{ ...last, from: -Infinity }, { ...last, from: end, turn }, main]);
+    if (joins) turn.meets = new Neighbour(D100Map.compose([{ ...main, from: -Infinity }]), road, turn.to, -1);
     // The last exits before the end are still there
     (road as { branches: readonly Branch[] }).branches = [...this.branches.filter(({ s }) => s < end && s > end - 16000), ...road.branches];
     if (joins) {
-      const beside = D100Map.compose([{ ...main, from: -Infinity }], [road.clear[0]], [turn.to - 330, turn.to]);
+      const beside = D100Map.compose([{ ...main, from: -Infinity }], [road.clear[0]], [turn.to - JOINED, turn.to]);
       const link = D100Map.compose([{ ...main, raw, from: -Infinity }], [road.clear[0]]);
       road.scenery.push(
         { map: beside, from: turn.to - 1584, to: turn.to, splits: false },
@@ -574,9 +629,9 @@ export class D100Map {
     const { raw, way, at, from: begin } = leg, { partner } = raw, out: Branch[] = [];
     for (const exit of EXITS) {
       const { from, to } = exit;
-      if (from.motorway === raw.motorway && from.way === way && (to.motorway === from.motorway || partner)) out.push(new Branch(at + way * from.s, 175, exit, () => D100Map.takeExit(leg, exit)));
+      if (from.motorway === raw.motorway && from.way === way && (to.motorway === from.motorway || partner)) out.push(new Branch(at + way * from.s, exit, () => D100Map.takeExit(leg, exit)));
     }
-    if (partner && !raw.motorway && way > 0) out.push(new Branch(at + partner.forkS, 150, LINK, () => (begin === -Infinity && at === 0 ? partner : D100Map.compose([{ ...leg, raw: partner, from: -Infinity }]))));
+    if (partner && !raw.motorway && way > 0) out.push(new Branch(at + partner.forkS, LINK, () => (begin === -Infinity && at === 0 ? partner : D100Map.compose([{ ...leg, raw: partner, from: -Infinity }]))));
     return out.filter(({ s }) => s > begin + 300).sort((a, b) => a.s - b.s);
   }
 
@@ -588,11 +643,17 @@ export class D100Map {
     const wanted = begin.heading + exit.turns.reduce((sum, [, , angle]) => sum + angle, 0);
     const turned = (2 * Math.round(((wanted - finish.heading) / Math.PI - (to.way > 0 ? 0 : 1)) / 2) + (to.way > 0 ? 0 : 1)) * Math.PI;
     finish.heading += turned;
-    const turn: Turning = { from: s, to: s + length, bend: new Bend(begin, finish, length, exit.turns), joins: true, over: exit, beside: BESIDE, towards: exit.towards };
-    const main: Leg = { from: turn.to, raw: next, way: to.way, at: turn.to - to.way * to.s, round: turned, turn: null };
+    const main: Leg = { from: s + length, raw: next, way: to.way, at: s + length - to.way * to.s, round: turned, turn: null };
+    const before = D100Map.compose([{ ...back, from: -Infinity }]), after = D100Map.compose([{ ...main, from: -Infinity }], [], null, exit);
+    // Where it runs along either road it bends as that does
+    const base: Curve = (u) => (
+      before.curvature(s + u) * (1 - smoothstep(ALONG[0], ALONG[1], u)) + after.curvature(s + u) * (1 - smoothstep(ALONG[2], ALONG[3], length - u)));
+    const turn: Turning = { from: s, to: s + length, bend: new Bend(begin, finish, length, exit.turns, base), joins: true, over: exit, leaves: null, meets: null, towards: exit.towards };
     const map = D100Map.compose([{ ...back, from: -Infinity }, { ...back, from: s, turn }, main]);
     (map as { leftS: number }).leftS = s;
-    map.scenery.push({ map: D100Map.compose([{ ...main, from: -Infinity }], [], null, exit), from: turn.to - 1440, to: turn.to, splits: false });
+    map.leaves = turn.leaves = new Neighbour(before, map, s, 1);
+    turn.meets = new Neighbour(after, map, turn.to, -1);
+    map.scenery.push({ map: after, from: turn.to - 1440, to: turn.to, splits: false });
     return map;
   }
 
@@ -703,25 +764,46 @@ export class D100Map {
 
   elevation(s: number): number {
     const leg = this.leg(s);
-    if (!leg) return this.curve(s).y;
-    if (!leg.turn) return leg.raw.elevation(leg.way * (s - leg.at));
-    const { turn } = leg, { level } = turn.beside, left = turn.to - s;
-    const y = turn.bend.pose(s - leg.from, onBend).y + (turn.over ? liftOf(turn.over, s - leg.from) : 0);
-    // Where it has reached the other road it lies on that
-    if (!turn.joins || left > level) return y;
-    const main = this.legs!.at(-1)!, { x, z } = onBend;
-    let at = main.way * (s - main.at);
-    for (let i = 0; i < 2; i++) {
-      const c = main.raw.curve(at);
-      at += ((x - c.x) * c.dx + (z - c.z) * c.dz) / (c.dx * c.dx + c.dz * c.dz);
+    if (leg && !leg.turn) return leg.raw.elevation(leg.way * (s - leg.at));
+    return this.lie(s, leg).y;
+  }
+
+  /** How far the road leans into its bends, in radians; positive raises its left side. */
+  tilt(s: number): number {
+    const leg = this.leg(s);
+    if (leg && !leg.turn) return leanIn(this.curvature(s));
+    return this.lie(s, leg).tilt;
+  }
+
+  /** Height and tilt on a surveyed road or a turning. As long as it runs beside a road that it leaves or joins, it lies in the plane of that. */
+  private lie(s: number, leg: Leg | null) {
+    const out = { y: 0, tilt: leanIn(this.curvature(s)) }, turn = leg?.turn;
+    out.y = turn ? turn.bend.pose(s - turn.from, onBend).y + (turn.over ? liftOf(turn.over, s - turn.from) : 0) : this.curve(s).y;
+    const leaves = turn ? turn.leaves : this.link, meets = turn?.meets;
+    if (leaves && s > leaves.s && s < leaves.s + 2 * RISE) {
+      const u = s - leaves.s, { gore } = leaves.split, rise = Math.min(RISE, (turn?.over?.lift[0][2] ?? Infinity) - gore);
+      if (u < gore + rise) {
+        leaves.plane(u, plane);
+        out.y = lerp(plane.y, out.y, climb((u - gore) / rise));
+        out.tilt = lerp(plane.tilt, out.tilt, clamp((u - gore) / 70, 0, 1));
+      }
     }
-    return lerp(y, main.raw.elevation(at), turn.over ? smoothstep(level, level - 110, left) : clamp((level - left) / 90, 0, 1));
+    if (meets && s > meets.s - 2 * JOINED) {
+      const u = meets.s - s, { gore } = meets.split;
+      if (u < gore + FALL) {
+        meets.plane(u, plane);
+        out.y = lerp(plane.y, out.y, smoothstep(gore + 10, gore + FALL, u));
+        out.tilt = lerp(plane.tilt, out.tilt, clamp((u - gore - 10) / 70, 0, 1));
+      }
+    }
+    return out;
   }
 
   slope(s: number): number {
     const leg = this.leg(s);
     if (leg?.turn) return leg.turn.joins ? (this.elevation(s + 1) - this.elevation(s - 1)) / 2 : leg.turn.bend.pose(s - leg.from, onBend).slope;
     if (leg) return leg.raw.slope(leg.way * (s - leg.at)) * leg.way;
+    if (this.link && s > this.link.s && s < this.link.s + 2 * RISE) return (this.elevation(s + 1) - this.elevation(s - 1)) / 2;
     const { dx, dz, dy } = this.curve(s);
     return dy / Math.hypot(dx, dz);
   }

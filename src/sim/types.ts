@@ -192,6 +192,9 @@ export interface Npc extends RoadUser {
   exitingState: string;
   exitedExitS: number | null;
   exitCountedSlot: number;
+  /** On a ramp that still runs beside the road: how far right of the road's middle that of the ramp is, and how far it has turned away. */
+  aside: number;
+  turned: number;
   /** Seconds a wreck stays where it is; counts only after a hard blow. */
   wreck: number;
   /** Seconds of driving slowly after a knock. */

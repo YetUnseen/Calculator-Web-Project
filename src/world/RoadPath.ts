@@ -87,10 +87,9 @@ export class RoadPath {
 
   /** Beside the road it splits from, a ramp tilts the way that road does. */
   bank(s: number): number {
-    let own = clamp(this.route.getCurvature(s) * 4, -0.055, 0.055);
-    // It is level where it comes to lie beside the road that it joins
-    const turn = this.route.map?.turnAt(s);
-    if (turn?.joins) own *= clamp((turn.to - s - turn.beside.level + 80) / 80, 0, 1);
+    const { map } = this.route;
+    if (map) return map.tilt(s);
+    const own = clamp(this.route.getCurvature(s) * 4, -0.055, 0.055);
     if (!this.parent) return own;
     const t = clamp((s - this.splitS - 96) / 60, 0, 1);
     if (t >= 1) return own;
