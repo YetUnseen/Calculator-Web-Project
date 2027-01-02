@@ -18,6 +18,8 @@ import { growPlants, paintFoliage, type PlantModel, type PlantName } from './pla
 
 const CELL = 96;
 const PER_CELL = 78;
+/** So much room there is at least between the pavement and the middle of a tree. */
+const TRUNK = 1;
 const REFILL_DISTANCE = 14;
 const NEAR_CAPACITY = 420;
 const FAR_CAPACITY = 16000;
@@ -318,14 +320,22 @@ export class Forest {
     this.filledAt.x = 1e9;
   }
 
-  /** Trees somebody planted, for as long as `owner` stands. */
+  /** Trees somebody planted, for as long as `owner` stands. Whoever plants looks at their own road only, and another may lie there too. */
   plant(owner: unknown, plants: FixedPlant[] | null) {
-    if (plants) this.fixed.set(owner, plants);
+    if (plants) this.fixed.set(owner, this.besideRoads(plants));
     else this.fixed.delete(owner);
     this.dirty = true;
   }
 
+  private besideRoads(plants: FixedPlant[]) {
+    return plants.filter(({ x, y, z }) => !this.land.paved(x, y, z, TRUNK));
+  }
+
   markStale(changes: { x: number; z: number }[]) {
+    // Where a road has been added, trees may have been standing already
+    for (const [owner, plants] of this.fixed) {
+      if (plants.length && changes.some(({ x, z }) => Math.abs(plants[0].x - x) < 400 && Math.abs(plants[0].z - z) < 400)) this.fixed.set(owner, this.besideRoads(plants));
+    }
     for (const { x, z } of changes) {
       for (const [key, cell] of this.cells) {
         if (Math.abs(cell.x - x) < 170 && Math.abs(cell.z - z) < 170) this.cells.delete(key);
@@ -348,7 +358,7 @@ export class Forest {
       const { biome, offRoad, height, urban } = ground;
       if (offRoad < 11 || height < SEA_LEVEL + 2 || (!land.map && urban > 0.05 && offRoad < 130)) continue;
       if (land.map && (chance > land.map.trees(x, z) * 0.9 + 0.035 || land.map.occupied(x, z, ground.s, 1.2))) continue;
-      if (land.map && ((ground.d > -36 && ground.d < 20 && land.map.bridgeAt(ground.s)) || land.map.onStreet(x, z, ground.s, 1.6))) continue;
+      if (land.map && (ground.offBridge! < 8 || land.map.onStreet(x, z, ground.s, 1.6))) continue;
       let kind = 0;
       for (let b = 1, r = random() - biome[0]; b < 4 && r > 0; b++) {
         kind = b;

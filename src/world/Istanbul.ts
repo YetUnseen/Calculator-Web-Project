@@ -263,7 +263,7 @@ export class IstanbulBlock {
   private building(houses: Houses, grounds: Grounds, building: Building, d: number, cos: number, sin: number, random: () => number) {
     const { x, z, turn, kind } = building;
     const y = this.height(x, z);
-    if (y < SEA_Y - 0.4) return;
+    if (y < SEA_Y - 0.4 || this.land.boxPaved(x, y, z, turn, building.w, building.d, 0.5)) return;
     const px = x - this.origin.x, pz = z - this.origin.z;
     grounds.yard(building, y, Math.abs(d > -8 ? d - 10 : d + 26), random);
     if (kind === BuildingKind.MOSQUE) {
@@ -386,6 +386,7 @@ export class IstanbulBlock {
           lamp += STREET_LAMPS;
           if (under || Math.abs(d) > 230 || taken(at, half + 0.7, 0.5) || this.inBay(at.x + at.ox * (half + 0.7), at.z + at.oz * (half + 0.7), 0.8)) continue;
           const [x, y, z] = spot(at, half + 0.7, 0), high = main ? 7.6 : 5.4;
+          if (land.paved(x + origin.x, y, z + origin.z, 0.6)) continue;
           if (Math.abs(d) < 160) (main ? props : small).use(POST).at(x, y, z, (b) => b.post(0.09, 0.055, high, main ? 6 : 5));
           (main ? props : small).use(STREET_LIGHT).at(x - row.ox * 0.9, y + high, z - row.oz * 0.9, (b) => b.box(0.5, 0.14, 0.5));
         }
@@ -401,6 +402,7 @@ export class IstanbulBlock {
           for (const side of half > 2.4 ? [1, -1] : [1]) {
             if (random() > (Math.abs(d) < 90 ? 0.36 : 0.3) || this.inBay(row.x + row.ox * side * (half - 0.95), row.z + row.oz * side * (half - 0.95), 1.6)) continue;
             const [x, y, z] = spot(row, side * (half - 0.95), 0);
+            if (land.paved(x + origin.x, y, z + origin.z, 2.6)) continue;
             small.at(x, y, z, (b) => parkedCar(b, random), 0, Math.atan2(-row.oz, row.ox) + (random() < 0.5 ? Math.PI : 0));
           }
         }
@@ -551,7 +553,8 @@ export class IstanbulBlock {
     }
     // Piers beside the road and in its middle
     b.use(CONCRETE);
-    for (const d of [left + 0.8, OPPOSING_OUTER - 1.2, MEDIAN_D, 11.4, right - 0.8]) {
+    const beside = Math.max(...[-width, 0, width].map((along) => this.strand.row(s + (11.4 - MEDIAN_D) * skew + along).right)) + 1.1;
+    for (const d of [left + 0.8, OPPOSING_OUTER - 1.2, MEDIAN_D, beside, right - 0.8]) {
       const p = at(d, -1);
       const top = level - thick;
       const across = foot ? [0] : Array.from({ length: Math.max(2, Math.round(width / 6)) }, (_, k, n = Math.max(2, Math.round(width / 6))) => ((k + 0.5) / n - 0.5) * width * 0.86);

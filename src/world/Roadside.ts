@@ -45,18 +45,20 @@ export class Roadside {
     }
 
     for (const radar of features.radarSites(from - 20, to + 500)) {
+      if (!this.isFree(radar.s)) continue;
       if (radar.trap) this.when(radar.s, (s) => this.camera(s));
-      this.when(radar.s - 380, (s) => {
-        const right = strand.row(s).right;
+      this.when(radar.s - 380, (at) => {
+        const s = this.freeFrom(at), { right } = strand.row(s);
         this.roadSign(s, right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh), 2.35);
         if (radar.trap) this.roadSign(s, right + 1.2, 0.95, 0.95, SIGNS.camera, 1.2, false);
       });
-      if (radar.trap) this.when(radar.s - 120, (s) => this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)));
+      if (radar.trap) this.when(radar.s - 120, (at) => { const s = this.freeFrom(at); this.roadSign(s, strand.row(s).right + 1.2, 1.15, 1.15, SIGNS.limit(radar.limitKmh)); });
     }
     for (let slot = Math.max(0, features.hazardSlotBefore(from) - 4); ; slot++) {
       const hazard = features.getShoulderHazardBySlot(slot);
       if (hazard.hazardS > to + 60) break;
-      if (hazard.hazardS < from - 60) continue;
+      // The road that one joins has been looked at without the ramp that comes to it
+      if (hazard.hazardS < from - 60 || !this.isFree(hazard.hazardS)) continue;
       this.cones(hazard.hazardS, hazard.d);
     }
     for (let k = Math.floor(from / BILLBOARD_STEP); k * BILLBOARD_STEP < to; k++) {
@@ -72,7 +74,11 @@ export class Roadside {
     this.chevrons();
     const { map } = route;
     if (map) {
-      const sign = (s: number) => this.roadSign(s, strand.row(s).right + 1.2, 1.05, 1.05, SIGNS.limit(map.limitAt(s + 1)), 2.1);
+      const sign = (s: number) => {
+        const limit = SIGNS.limit(map.limitAt(s + 1));
+        s = this.freeFrom(s);
+        this.roadSign(s, strand.row(s).right + 1.2, 1.05, 1.05, limit, 2.1);
+      };
       for (let s = from; s < to; s += 8) if (map.limitAt(s) !== map.limitAt(s - 8) && !map.tunnelAt(s) && !map.turnAt(s)) sign(s);
       for (const place of map.places) this.when(place.s + 420, (s) => { if (!map.tunnelAt(s) && !map.turnAt(s)) sign(s); });
     }
@@ -85,6 +91,20 @@ export class Roadside {
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
+  }
+
+  /** Whether there is a verge on the right, and not another road. Where the two have just parted the strip between them is too narrow for anything. */
+  private isFree(s: number) {
+    return [-40, 0, 40].every((along) => {
+      const { railRight, vergeRight, urban } = this.strand.row(s + along);
+      return vergeRight && (railRight || urban >= 0.5);
+    });
+  }
+
+  /** Where a ramp leaves or joins, a sign would stand in that. Then it comes after it. */
+  private freeFrom(s: number) {
+    for (let k = 0; k < 60 && !this.isFree(s); k++) s += 8;
+    return s;
   }
 
   private when(s: number, draw: (s: number) => void) {
