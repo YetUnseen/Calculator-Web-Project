@@ -527,6 +527,15 @@ check('fights on a tablet, and with a gamepad', async (page) => {
   assert.equal((await fight(page)).state, 'fight');
 }, { viewport: { width: 1180, height: 820 }, hasTouch: true });
 
+check('drives on without people when their file does not arrive', async (page) => {
+  await page.route('**/dist/person.js', (route) => route.abort());
+  await findFight(page);
+  await page.keyboard.press('j');
+  await goOn(page, 0.5);
+  const { state, phase } = await fight(page);
+  assert.deepEqual([state, phase, await game(page, 'g => g.drive.fights')], ['driving', undefined, false]);
+}, { allow: /ERR_FAILED/ });
+
 check('has a stick and a third pedal only for whoever wants to shift', async (page) => {
   await page.goto(`${HOME}?debug`);
   await begin(page);

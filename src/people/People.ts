@@ -58,6 +58,11 @@ export class People {
     this.player.dress(PLAYER);
   }
 
+  /** Whether there are people at all. Without them nobody can get out. */
+  get exist() {
+    return this.player.exists;
+  }
+
   /** A punch landed. */
   jolt(strength: number) {
     this.shake = Math.max(this.shake, strength);

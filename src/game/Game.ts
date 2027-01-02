@@ -225,6 +225,7 @@ export class Game {
     });
     this.drive = new Drive(view.route, view.features, economy, this.feedback);
     this.drive.player.stall();
+    this.drive.fights = view.people.exist;
     this.drive.trafficLevel = economy.settings.traffic;
     this.applyWeather(economy.settings.weather);
     this.cycle.start(economy.settings.weather);
@@ -791,7 +792,7 @@ export class Game {
     economy.gearboxRule = 'ANY';
     economy.lent = null;
     drive.grip = 1;
-    drive.fights = true;
+    drive.fights = this.view.people.exist;
     drive.player.damageScale = 1;
     drive.assist.allowed = true;
     drive.trafficLevel = economy.settings.traffic;
@@ -1282,7 +1283,7 @@ export class Game {
         break;
       }
       case 'getOut':
-        if (!drive.getOut()) this.toasts.message(drive.fights ? 'Stop next to a standing car to call its driver out' : 'No fights in online rooms', 2.4);
+        if (!drive.getOut() && this.view.people.exist) this.toasts.message(drive.fights ? 'Stop next to a standing car to call its driver out' : 'No fights in online rooms', 2.4);
         break;
       case 'cruise':
         assist.toggleCruise();

@@ -21,9 +21,10 @@ let shape: BufferGeometry | null = null;
 function geometry() {
   if (shape) return shape;
   const scope = globalThis as { HIGHWAY_PERSON?: string };
-  const bytes = Uint8Array.from(atob(scope.HIGHWAY_PERSON ?? ''), (c) => c.charCodeAt(0));
+  // Without the file there is nobody, and the rest of the game goes on
+  const bytes = scope.HIGHWAY_PERSON ? Uint8Array.from(atob(scope.HIGHWAY_PERSON), (c) => c.charCodeAt(0)) : new Uint8Array(8);
   delete scope.HIGHWAY_PERSON;
-  const count = bytes.length ? new DataView(bytes.buffer).getUint32(0, true) : 0, triangles = count ? new DataView(bytes.buffer).getUint32(4, true) : 0;
+  const view = new DataView(bytes.buffer), count = view.getUint32(0, true), triangles = view.getUint32(4, true);
   const places = new Float32Array(count * 3);
   for (let i = 0, from = new Int16Array(bytes.buffer, 8, count * 3); i < from.length; i++) places[i] = from[i] * 1e-4;
   let at = 8 + count * 6;
@@ -50,6 +51,8 @@ const SKIN = {
 /** Somebody on foot. */
 export class Person {
   readonly mesh: Mesh;
+  /** Whether there is anything to see, as the file with the model may not have arrived. */
+  readonly exists: boolean;
   private readonly uniforms = {
     uBones: { value: BONES.map(() => new Matrix4()) },
     uWorn: { value: new Float32Array(KINDS).fill(1) },
@@ -124,6 +127,7 @@ export class Person {
     };
     depth.customProgramCacheKey = () => 'person-depth';
     this.mesh = new Mesh(geometry(), material);
+    this.exists = geometry().index!.count > 0;
     this.mesh.customDepthMaterial = depth;
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = this.mesh.visible = this.mesh.matrixAutoUpdate = false;
