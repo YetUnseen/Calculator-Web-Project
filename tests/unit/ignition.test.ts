@@ -35,12 +35,9 @@ test('without the engine no pedal moves the car, and its needle lies at rest', (
   }
 });
 
-test('an automatic starts with the brake held, and does not back up because of it', () => {
+test('one press starts an automatic, and a brake that is held then does not put it in reverse', () => {
   const { drive, player, turns, go } = park('m5_v8');
   assert.equal(player.getGearDisplay(), 'P');
-  drive.turnKey();
-  assert.equal(player.ignition, 'OFF');
-  go(0.1, { brake: 1 });
   drive.turnKey();
   assert.equal(player.ignition, 'STARTING');
   go(2, { brake: 1 });
@@ -54,33 +51,23 @@ test('an automatic starts with the brake held, and does not back up because of i
   assert.ok(player.speed > 8);
   drive.turnKey();
   assert.equal(player.ignition, 'ON', 'not while driving');
-  assert.deepEqual(turns, ['brake', 'starts', 'moving']);
+  assert.deepEqual(turns, ['starts', 'moving']);
 });
 
-test('a manual starts with the clutch down or in neutral', () => {
+test('one press starts a manual too, in gear and without the clutch, and another one stops it', () => {
   const { drive, player, turns, go } = park('starter_hatch', 'MANUAL');
-  go(0.1, { brake: 1 });
-  drive.turnKey();
-  assert.equal(player.ignition, 'OFF');
-  go(0.1, { clutch: true });
-  drive.turnKey();
-  go(1.5, { clutch: true });
-  assert.equal(player.ignition, 'ON');
-  drive.turnKey();
-  assert.equal(player.ignition, 'OFF');
-  go(0.1, { clutch: true });
-  drive.shift(-1);
-  go(0.2);
-  assert.equal(player.gear, 0);
+  assert.equal(player.gear, 1);
   drive.turnKey();
   go(1.5);
   assert.equal(player.ignition, 'ON');
-  assert.deepEqual(turns, ['clutch', 'starts', 'stops', 'starts']);
+  assert.ok(Math.abs(player.speed) < 1.5, `it lurches off at ${player.speed}`);
+  drive.turnKey();
+  assert.equal(player.ignition, 'OFF');
+  assert.deepEqual(turns, ['starts', 'stops']);
 });
 
 test('a crash stops the engine, and it runs again for whoever starts over', () => {
   const { drive, player, go } = park('m5_v8');
-  go(0.1, { brake: 1 });
   drive.turnKey();
   go(2);
   drive.restart();

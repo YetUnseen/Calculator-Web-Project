@@ -74,6 +74,12 @@ export class Recordings {
     return Promise.all(BANKS[bank].map(async ({ file, rpm, loop }) => ({ buffer: await this.decode(file), rpm, loop: loop! })));
   }
 
+  /** The one loop of an engine that was made nearest to this speed. */
+  async near(bank: string, rpm: number): Promise<EngineLoop> {
+    const clip = BANKS[bank].reduce((best, one) => (Math.abs(Math.log(one.rpm / rpm)) < Math.abs(Math.log(best.rpm / rpm)) ? one : best));
+    return { buffer: await this.decode(clip.file), rpm: clip.rpm, loop: clip.loop! };
+  }
+
   shots(kind: ShotKind) {
     return Promise.all(SHOTS[kind].map(({ file }) => this.decode(file)));
   }

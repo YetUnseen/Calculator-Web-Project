@@ -15,7 +15,7 @@ export type Signal = -1 | 0 | 1 | 2;
 
 /** Everything the simulation needs to know about a car, with its upgrades worked in. */
 /** What came of turning the key: the engine starts or stops, or what has to happen first. */
-export type KeyTurn = 'starts' | 'stops' | 'brake' | 'clutch' | 'moving' | 'busy';
+export type KeyTurn = 'starts' | 'stops' | 'moving' | 'busy';
 
 export interface CarSpecs {
   carId: string;

@@ -30,9 +30,8 @@ The first kilometre of each day pays a bonus that grows with every day in a row 
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
 
-The engine has to be started: `Enter` with the brake held (`Y` on a gamepad, Start on a touch screen), and with the manual gearbox with
-the clutch down or in neutral. The same key switches it off again in a car that stands. Getting into another car stops it too; after a
-crash it runs again as soon as one starts over.
+The engine has to be started: one press of `Enter` (`Y` on a gamepad, Start on a touch screen), with either gearbox. The same key
+switches it off again in a car that stands. Getting into another car stops it too; after a crash it runs again as soon as one starts over.
 
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
 the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with
@@ -47,6 +46,9 @@ time. Only the manual gearbox brings a clutch and a stick, in the car as well as
 third pedal on the left of a touch screen) and shift with `E` and `Q`, or move the stick on the screen straight into a gear (`GearStick`).
 Saves with one of the manual versions that used to be for sale have the car itself instead, with its upgrades and paint; whoever owned
 both has got the money for one of them back (`withoutManualVersions` in `src/save/saveData.ts`).
+
+The other cars can be heard too (`src/audio/TrafficSound.ts`): the noise of their tyres as they go by, louder the faster they pass, and
+the engine of whoever drives flat out. Each comes from its side, and the six loudest are heard at once.
 
 Whoever comes to a toll gate at more than 70 km/h breaks the barrier, which flies the higher the faster the car is (`src/sim/fling.ts`).
 

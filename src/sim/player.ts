@@ -454,18 +454,15 @@ export class HighwayPlayer {
     return `D${this.gear}`;
   }
 
-  /** Starts the engine with the brake held, or in a manual with the clutch down or in neutral. Stops it in a car that stands. */
-  turnKey(brake: number, clutch: boolean): KeyTurn {
+  /** Starts the engine, whatever the pedals and the gearbox do. Stops it in a car that stands. */
+  turnKey(): KeyTurn {
     if (this.crashed || this.ignition === 'STARTING') return 'busy';
-    const manual = this.transmissionMode === 'MANUAL';
     if (this.ignition === 'ON') {
       if (this.speedKmh > 4) return 'moving';
       this.stall();
-      if (!manual) this.gear = 1;
+      if (this.transmissionMode !== 'MANUAL') this.gear = 1;
       return 'stops';
     }
-    if (manual && !clutch && this.gear !== 0) return 'clutch';
-    if (!manual && brake < 0.25) return 'brake';
     const { engineTone } = this;
     this.ignition = 'STARTING';
     this._starterLeft = engineTone === 'ev_dual' ? ELECTRIC_WAKE_SECONDS : engineTone === 'diesel_v8' ? DIESEL_STARTER_SECONDS : STARTER_SECONDS;
