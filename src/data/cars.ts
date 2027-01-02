@@ -3,14 +3,8 @@ import type { ArchetypeId } from './archetypes';
 export type EngineTone = 'i4' | 'i6' | 't5' | 'i6_high' | 'v8' | 'v10' | 'v12' | 'ev_dual' | 'diesel_v8';
 export type CarGroup = 'street' | 'sport' | 'super' | 'special';
 
-/** How a car shifts: with a stick and a clutch; by itself, or with paddles at the wheel; or only by itself. */
-export type Gearbox = 'MANUAL' | 'PADDLES' | 'AUTO';
-
 export interface CarDef {
   id: string;
-  /** The id of the car it is a version of, or its own. What it is built like goes by that. */
-  model: string;
-  gearbox: Gearbox;
   name: string;
   category: string;
   group: CarGroup;
@@ -50,23 +44,14 @@ export interface UpgradeDef {
 
 export const SECRET_TRUCK_ID = 'colossus_truck';
 
-type Model = Omit<CarDef, 'model'> & {
-  /** What the same car costs with a manual gearbox, if the real one was sold with both: about 7 % less. */
-  manual?: number;
-};
-
-/**
- * The cheap ones are manual, as their real ones could all be bought. The others shift by themselves, with paddles where the real
- * car has them; the real Skyline GT-R was only ever manual.
- */
-const MODELS: readonly Model[] = [
+/** All of them shift by themselves, unless the driver wants to do it: see `TransmissionMode`. */
+export const PLAYER_CARS: readonly CarDef[] = [
   {
     id: 'starter_hatch',
     name: 'Corolla Touring',
     category: 'Compact',
     group: 'street',
     price: 0,
-    gearbox: 'MANUAL',
     archetype: 'corolla',
     baseTopSpeedKmh: 192,
     baseAccel: 5.5,
@@ -86,7 +71,6 @@ const MODELS: readonly Model[] = [
     category: 'Old Saloon',
     group: 'street',
     price: 1400,
-    gearbox: 'MANUAL',
     archetype: 'sahin',
     baseTopSpeedKmh: 165,
     baseAccel: 4.4,
@@ -107,7 +91,6 @@ const MODELS: readonly Model[] = [
     category: 'Sport Sedan',
     group: 'street',
     price: 3500,
-    gearbox: 'MANUAL',
     archetype: 'player_gt',
     baseTopSpeedKmh: 215,
     baseAccel: 6.5,
@@ -127,7 +110,6 @@ const MODELS: readonly Model[] = [
     category: 'Rally Spec',
     group: 'street',
     price: 5200,
-    gearbox: 'MANUAL',
     archetype: 'rally_hatch',
     baseTopSpeedKmh: 222,
     baseAccel: 7.1,
@@ -147,7 +129,6 @@ const MODELS: readonly Model[] = [
     category: 'All-Weather AWD',
     group: 'street',
     price: 7500,
-    gearbox: 'MANUAL',
     archetype: 'wagon',
     baseTopSpeedKmh: 230,
     baseAccel: 7.3,
@@ -167,8 +148,6 @@ const MODELS: readonly Model[] = [
     category: 'Turbo Tuner',
     group: 'sport',
     price: 10500,
-    manual: 9800,
-    gearbox: 'AUTO',
     archetype: 'jdm_coupe',
     baseTopSpeedKmh: 245,
     baseAccel: 8.1,
@@ -188,7 +167,6 @@ const MODELS: readonly Model[] = [
     category: 'Sport Truck',
     group: 'special',
     price: 12000,
-    gearbox: 'PADDLES',
     archetype: 'sport_pickup',
     baseTopSpeedKmh: 242,
     baseAccel: 8.2,
@@ -208,8 +186,6 @@ const MODELS: readonly Model[] = [
     category: 'Performance Coupe',
     group: 'sport',
     price: 14000,
-    manual: 13000,
-    gearbox: 'PADDLES',
     archetype: 'coupe',
     baseTopSpeedKmh: 258,
     baseAccel: 8.6,
@@ -229,8 +205,6 @@ const MODELS: readonly Model[] = [
     category: 'Drift Tuner',
     group: 'sport',
     price: 15200,
-    manual: 14100,
-    gearbox: 'AUTO',
     archetype: 'drift_coupe',
     baseTopSpeedKmh: 260,
     baseAccel: 8.8,
@@ -250,7 +224,6 @@ const MODELS: readonly Model[] = [
     category: 'Performance SUV',
     group: 'special',
     price: 16500,
-    gearbox: 'PADDLES',
     archetype: 'sport_suv',
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -270,7 +243,6 @@ const MODELS: readonly Model[] = [
     category: 'Sport Saloon',
     group: 'sport',
     price: 17500,
-    gearbox: 'PADDLES',
     archetype: 'sport_saloon',
     baseTopSpeedKmh: 262,
     baseAccel: 8.9,
@@ -290,7 +262,6 @@ const MODELS: readonly Model[] = [
     category: 'Muscle V8',
     group: 'sport',
     price: 19500,
-    gearbox: 'PADDLES',
     archetype: 'muscle',
     baseTopSpeedKmh: 268,
     baseAccel: 9.2,
@@ -310,8 +281,6 @@ const MODELS: readonly Model[] = [
     category: 'Turbo Coupe',
     group: 'sport',
     price: 21000,
-    manual: 19500,
-    gearbox: 'PADDLES',
     archetype: 'supra',
     baseTopSpeedKmh: 276,
     baseAccel: 9.5,
@@ -331,7 +300,6 @@ const MODELS: readonly Model[] = [
     category: 'V8 Coupe',
     group: 'sport',
     price: 22500,
-    gearbox: 'PADDLES',
     archetype: 'stern_coupe',
     baseTopSpeedKmh: 282,
     baseAccel: 9.6,
@@ -351,8 +319,6 @@ const MODELS: readonly Model[] = [
     category: 'Super Saloon',
     group: 'sport',
     price: 24500,
-    manual: 22800,
-    gearbox: 'PADDLES',
     archetype: 'super_saloon',
     baseTopSpeedKmh: 285,
     baseAccel: 9.7,
@@ -372,7 +338,6 @@ const MODELS: readonly Model[] = [
     category: 'Grand Tourer',
     group: 'sport',
     price: 26000,
-    gearbox: 'PADDLES',
     archetype: 'gt_v8',
     baseTopSpeedKmh: 282,
     baseAccel: 9.8,
@@ -392,7 +357,6 @@ const MODELS: readonly Model[] = [
     category: 'Pursuit Unit',
     group: 'special',
     price: 32000,
-    gearbox: 'AUTO',
     archetype: 'police',
     baseTopSpeedKmh: 290,
     baseAccel: 10.1,
@@ -412,7 +376,6 @@ const MODELS: readonly Model[] = [
     category: 'Supercar',
     group: 'super',
     price: 48000,
-    gearbox: 'PADDLES',
     archetype: 'supercar',
     baseTopSpeedKmh: 315,
     baseAccel: 11.2,
@@ -432,7 +395,6 @@ const MODELS: readonly Model[] = [
     category: 'Electric Hyper-Sedan',
     group: 'super',
     price: 56000,
-    gearbox: 'AUTO',
     archetype: 'ev_hyper',
     baseTopSpeedKmh: 322,
     baseAccel: 12.6,
@@ -452,7 +414,6 @@ const MODELS: readonly Model[] = [
     category: 'Track Special',
     group: 'super',
     price: 64000,
-    gearbox: 'PADDLES',
     archetype: 'gt3',
     baseTopSpeedKmh: 326,
     baseAccel: 11.7,
@@ -473,7 +434,6 @@ const MODELS: readonly Model[] = [
     category: 'Hypercar',
     group: 'super',
     price: 85000,
-    gearbox: 'PADDLES',
     archetype: 'hypercar',
     baseTopSpeedKmh: 341,
     baseAccel: 12.2,
@@ -493,7 +453,6 @@ const MODELS: readonly Model[] = [
     category: 'Hyper Prototype',
     group: 'super',
     price: 125000,
-    gearbox: 'PADDLES',
     archetype: 'prototype',
     baseTopSpeedKmh: 360,
     baseAccel: 13.0,
@@ -514,7 +473,6 @@ const MODELS: readonly Model[] = [
     category: 'Secret Heavy Rig',
     group: 'special',
     price: 0,
-    gearbox: 'AUTO',
     secretUnlock: 'crash_streak_3',
     unlockHint: 'Crash 3 times in a row to unlock',
     archetype: 'big_rig',
@@ -534,11 +492,14 @@ const MODELS: readonly Model[] = [
   }
 ];
 
-/** Every car, each followed by its manual version if there is one. */
-export const PLAYER_CARS: readonly CarDef[] = MODELS.flatMap(({ manual, ...car }): CarDef[] => {
-  const own = { ...car, model: car.id };
-  return manual ? [own, { ...own, id: `${car.id}_manual`, name: `${car.name} Manual`, price: manual, gearbox: 'MANUAL', desc: `${car.desc} With a clutch and a six-speed stick.` }] : [own];
-});
+/** For a while five cars were also sold as a manual, as cars of their own. Whoever bought one has the car itself now. */
+export const MANUAL_VERSIONS: Readonly<Record<string, { car: string; price: number }>> = {
+  jdm_coupe_manual: { car: 'jdm_coupe', price: 9800 },
+  m_coupe_manual: { car: 'm_coupe', price: 13000 },
+  drift_s15_manual: { car: 'drift_s15', price: 14100 },
+  celestia_turbo_manual: { car: 'celestia_turbo', price: 19500 },
+  m5_v8_manual: { car: 'm5_v8', price: 22800 }
+};
 
 export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
   engine: {
@@ -567,7 +528,7 @@ export const UPGRADE_DEFS: Record<UpgradeKey, UpgradeDef> = {
     label: 'Drivetrain & Gearbox',
     category: 'Powertrain',
     costs: [0, 600, 1500, 3100, 6200],
-    effectText: 'Faster shifts, and up to 8 gears if it is no manual'
+    effectText: 'Faster shifts, and up to 8 gears (6 with the manual gearbox)'
   },
   brakes: {
     key: 'brakes',

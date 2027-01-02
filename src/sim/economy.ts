@@ -2,10 +2,10 @@ import { CHASSIS } from '../data/chassis';
 import { clamp } from '../core/math';
 import { nextDay } from '../data/daily';
 import { goalOf, type Goal, type GoalId } from '../data/goals';
-import type { CarSpecs, TransmissionMode } from './types';
+import type { CarSpecs, GearboxRule, TransmissionMode } from './types';
 import {
   makeDefaultUpgrades, sanitizeSeatConfig, DEFAULT_SEAT_CONFIG,
-  GAUGE_STYLES,
+  GAUGE_STYLES, TRANSMISSION_MODES,
   type GaugeStyle, type SaveFile, type SaveState, type SeatConfig, type Settings
 } from '../save/saveData';
 import { PLAYER_CARS, UPGRADE_DEFS, MAX_UPGRADE_LEVEL, SECRET_TRUCK_ID, type CarDef, type UpgradeKey } from '../data/cars';
@@ -158,24 +158,22 @@ export class HighwayEconomy {
     this.save();
   }
 
-  /** A room in which everyone shifts for themselves. */
-  mustShift = false;
+  /** What a room wants: everyone as they like, shifting for themselves, or with the clutch. */
+  gearboxRule: GearboxRule = 'ANY';
 
-  /** The gearbox of the car that is driven. */
-  get gearbox() {
-    return this.getCarDef(this.lent ?? this.state.activeCarId).gearbox;
-  }
-
-  /** How the car that is driven shifts. It is the car's own, and only one with paddles leaves a choice. */
+  /** How the car shifts: as the player wants it, as far as the room allows that. By itself unless they chose otherwise. */
   getTransmission(): TransmissionMode {
-    const { gearbox } = this;
-    if (gearbox !== 'PADDLES') return gearbox;
-    return this.mustShift || this.state.transmissionMode === 'SEMI' ? 'SEMI' : 'AUTO';
+    const { gearboxRule: rule, state: { transmissionMode: wanted } } = this;
+    return rule === 'MANUAL' ? 'MANUAL' : rule === 'SHIFT' && wanted === 'AUTO' ? 'SEMI' : wanted;
   }
 
-  /** Whether the driver pulls the paddles. */
+  /** Whether the room allows that gearbox. Without a room all of them are. */
+  allows(mode: TransmissionMode) {
+    return this.gearboxRule === 'ANY' || mode === 'MANUAL' || (this.gearboxRule === 'SHIFT' && mode === 'SEMI');
+  }
+
   setTransmission(mode: TransmissionMode) {
-    if (this.gearbox !== 'PADDLES' || mode === 'MANUAL' || (this.mustShift && mode === 'AUTO')) return false;
+    if (!TRANSMISSION_MODES.includes(mode) || !this.allows(mode)) return false;
     this.state.transmissionMode = mode;
     this.save();
     return true;
@@ -239,7 +237,7 @@ export class HighwayEconomy {
     const brakeWeatherBonus = 1 + upg.brakes * 0.05;
     const gripMult = carDef.baseGrip * (1 + upg.tires * 0.06 + upg.aero * 0.05);
     const weatherGripMult = carDef.weatherGrip * (1 + upg.tires * 0.09);
-    const gearCount = carDef.gearbox === 'MANUAL' ? 6 : upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
+    const gearCount = this.getTransmission() === 'MANUAL' ? 6 : upg.transmission >= 4 ? 8 : upg.transmission >= 2 ? 7 : 6;
     const shiftTimeMult = Math.max(0.35, 1 - upg.transmission * 0.15);
     const damageResist = Math.max(0.22, (1 / carDef.durability) * (1 - upg.chassis * 0.11));
     const baseTurbo = carDef.turboLevel;
@@ -261,7 +259,6 @@ export class HighwayEconomy {
 
     return {
       carId: carDef.id,
-      gearbox: carDef.gearbox,
       name: carDef.name,
       archetype: carDef.archetype,
       color: this.getPaint(carDef.id),
@@ -283,7 +280,7 @@ export class HighwayEconomy {
       brakePower,
       brakeWeatherBonus,
       gripMult,
-      chassis: CHASSIS[carDef.model],
+      chassis: CHASSIS[carDef.id],
       massMult,
       aeroLevel: upg.aero,
       weatherGripMult,
@@ -422,10 +419,10 @@ export class HighwayEconomy {
     return paid;
   }
 
-  /** Counts towards a goal: `amount` more, or for a speed as much as that. Returns the step that this completes, which is paid at once. */
+  /** Counts towards a goal: `amount` more, or for a speed or a height as much as that. Returns the step that this completes, which is paid at once. */
   countGoal(id: GoalId, amount = 1): { goal: Goal; target: number; reward: number } | null {
     const goal = goalOf(id), state = this.state.goals[id], step = goal.steps[state.paid];
-    state.have = goal.unit === 'kmh' ? Math.max(state.have, amount) : state.have + amount;
+    state.have = goal.unit === 'kmh' || goal.unit === 'm' ? Math.max(state.have, amount) : state.have + amount;
     this._unsaved = true;
     if (!step || state.have < step[0]) return null;
     state.paid++;

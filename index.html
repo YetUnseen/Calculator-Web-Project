@@ -114,7 +114,6 @@
           <span class="lamp red on hidden" id="sig-oil"><svg class="icon" aria-hidden="true"><use href="#i-oil"/></svg></span>
           <span class="lamp amber on hidden" id="sig-engine"><svg class="icon" aria-hidden="true"><use href="#i-engine"/></svg></span>
           <span class="lamp amber hidden" id="sig-horn"><svg class="icon" aria-hidden="true"><use href="#i-horn"/></svg></span>
-          <span class="clutch hidden" id="hud-clutch-pill">Clutch <kbd data-key-for="clutch">L-Shift</kbd></span>
         </div>
         <div class="dash-main">
           <div class="limit" id="hud-limit" title="Speed limit"><span id="hud-limit-num">110</span></div>
@@ -134,12 +133,25 @@
         </div>
       </div>
 
+      <!-- Only for a driver who wants a manual gearbox: the three pedals and the stick. On a touch screen they are among the controls -->
+      <section class="manual-panel" id="hud-manual" aria-label="Pedals and gear stick">
+        <div class="manual-pedals">
+          <div class="pedal" id="pedal-clutch"><i></i><span>Clutch</span><kbd data-key-for="clutch">L-Shift</kbd></div>
+          <div class="pedal" id="pedal-brake"><i></i><span>Brake</span><kbd data-key-for="brake">S</kbd></div>
+          <div class="pedal pedal-gas" id="pedal-gas"><i></i><span>Gas</span><kbd data-key-for="throttle">W</kbd></div>
+        </div>
+        <div class="manual-stick">
+          <div class="stick" id="hud-stick" title="Hold the clutch and press a gear"></div>
+          <p><kbd data-key-for="shiftDown">Q</kbd> down <kbd data-key-for="shiftUp">E</kbd> up</p>
+        </div>
+      </section>
+
       <!-- On-screen controls for touch screens -->
       <!-- Controls for fingers. Every data-group can be moved by the player -->
       <div id="touch-controls" class="pads">
         <div class="touch-side touch-left">
-          <!-- Whoever starts an automatic has the other thumb on the brake, and in a manual on the clutch -->
-          <div class="row" data-group="clutch"><button type="button" class="touch-btn touch-clutch" data-touch="clutch">Clutch</button><button type="button" class="touch-btn touch-start" data-touch="ignition">Start</button></div>
+          <!-- Whoever starts an automatic has the other thumb on the brake, and in a manual on the clutch: the third pedal, on the left -->
+          <div class="row" data-group="clutch"><button type="button" class="touch-btn touch-pedal touch-clutch" data-touch="clutch">Clutch</button><button type="button" class="touch-btn touch-start" data-touch="ignition">Start</button></div>
           <div class="row" data-group="signals" data-extra="signals">
             <button type="button" class="touch-btn" id="touch-left" data-touch="signalLeft" aria-label="Left signal"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg></button>
             <button type="button" class="touch-btn" id="touch-hazards" data-touch="hazards" aria-label="Hazard lights"><svg class="icon" aria-hidden="true"><use href="#i-hazard"/></svg></button>
@@ -159,8 +171,9 @@
         <div class="touch-side touch-right">
           <div class="row touch-gears" data-group="gears">
             <button type="button" class="touch-btn touch-start" data-touch="ignition">Start</button>
-            <button type="button" class="touch-btn" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
-            <button type="button" class="touch-btn" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
+            <button type="button" class="touch-btn touch-paddle" data-touch="shiftDown" aria-label="Shift down">Gear −</button>
+            <button type="button" class="touch-btn touch-paddle" data-touch="shiftUp" aria-label="Shift up">Gear +</button>
+            <div class="stick" id="touch-stick" aria-label="Gear stick"></div>
           </div>
           <div class="row touch-extras" data-group="extras">
             <button type="button" class="touch-btn" id="touch-handbrake" data-touch="handbrake" data-extra="handbrake" aria-label="Handbrake"><svg class="icon" aria-hidden="true"><use href="#i-handbrake"/></svg></button>
@@ -376,7 +389,7 @@
   </template>
   <template id="live-settings">
     <fieldset><legend>Camera</legend><div class="seg"><button type="button" data-set-camera="0">Chase</button><button type="button" data-set-camera="1">Far</button><button type="button" data-set-camera="2">Interior</button><button type="button" data-set-camera="3">Hood</button></div></fieldset>
-    <fieldset><legend>Gearbox</legend><div class="seg" data-gearbox-choice><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button></div><p class="sub" data-gearbox-note hidden></p></fieldset>
+    <fieldset><legend>Gearbox</legend><div class="seg seg-3"><button type="button" data-set-trans="AUTO">Automatic</button><button type="button" data-set-trans="SEMI">Paddles</button><button type="button" data-set-trans="MANUAL">Manual</button></div></fieldset>
     <fieldset><legend>Steering</legend>
       <label class="slider"><span>Sensitivity</span><output data-steering-value></output><input type="range" data-steering min="50" max="200" step="5" /></label>
     </fieldset>

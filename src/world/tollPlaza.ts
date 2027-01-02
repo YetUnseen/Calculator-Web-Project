@@ -3,7 +3,7 @@ import { narrow, wide } from '../core/lanes';
 import { hash01, smoothstep } from '../core/math';
 import { Builder, type Point2 } from '../render/Builder';
 import { Flung } from '../sim/fling';
-import { BARRIER, BARRIER_KMH, ISLAND, ISLAND_HALF, ISLANDS_D, LAST_ISLAND, type TollGate } from '../sim/tolls';
+import { BARRIER, BARRIER_KMH, BARRIER_UP, ISLAND, ISLAND_HALF, ISLANDS_D, LAST_ISLAND, type TollGate } from '../sim/tolls';
 import type { StopSite } from './busStop';
 import { OPPOSING_LANES } from './RoadNetwork';
 import type { SignCell } from './signs';
@@ -144,8 +144,6 @@ export function drawToll(gate: TollGate, signs: TollSigns, { props, small, board
 const arm = new Matrix4(), step = new Matrix4(), spot = new Vector3();
 /** How long a barrier is, and how quickly it opens, in shares a second. */
 const REACH = 3.15, OPENS = 1.25, CLOSES = 0.7;
-/** How high it hangs. */
-const HANGS = 1.08;
 /** Splinters of a broken one: how long each is, as a share of the whole. */
 const SPLINTERS = [0.2, 0.13, 0.16, 0.1, 0.07];
 
@@ -189,9 +187,9 @@ export class TollBarriers {
     LANES.forEach((lane, i) => { if (lane.way > 0 && Math.abs(lane.d - d) < Math.abs(LANES[hit].d - d)) hit = i; });
     if (this.broken[hit]) return null;
     this.broken[hit] = true;
-    const { hinge } = LANES[hit], chance = (k: number) => hash01(speed * 7.3 + hit * 3.1 + k * 1.7), flung = new Flung(HANGS, speed, chance(0));
+    const { hinge } = LANES[hit], chance = (k: number) => hash01(speed * 7.3 + hit * 3.1 + k * 1.7), flung = new Flung(BARRIER_UP, speed, chance(0));
     this.pieces.push({ flung, d: hinge - REACH / 2, size: 1 });
-    SPLINTERS.forEach((size, k) => this.pieces.push({ flung: new Flung(HANGS, speed * (0.8 + chance(k + 9) * 0.3), chance(k + 1), 0.45 + chance(k + 5) * 0.45), d: hinge - REACH * chance(k + 3), size }));
+    SPLINTERS.forEach((size, k) => this.pieces.push({ flung: new Flung(BARRIER_UP, speed * (0.8 + chance(k + 9) * 0.3), chance(k + 1), 0.45 + chance(k + 5) * 0.45), d: hinge - REACH * chance(k + 3), size }));
     return { height: flung.height, airtime: flung.airtime };
   }
 
@@ -214,7 +212,7 @@ export class TollBarriers {
     LANES.forEach(({ hinge, way }, i) => {
       open[i] = Math.max(0, Math.min(1, open[i] + (wanted[i] ? OPENS : -CLOSES) * dt));
       if (broken[i]) return;
-      place(gate.s + BARRIER * way, hinge, HANGS, spot);
+      place(gate.s + BARRIER * way, hinge, BARRIER_UP, spot);
       arm.makeRotationY(-heading + (way > 0 ? 0 : Math.PI)).multiply(step.makeRotationZ(-smoothstep(0, 1, open[i]) * 1.5));
       mesh.setMatrixAt(mesh.count++, arm.setPosition(spot));
     });

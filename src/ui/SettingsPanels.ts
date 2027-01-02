@@ -1,5 +1,4 @@
 import type { DriveMode } from '../data/driveModes';
-import type { Gearbox } from '../data/cars';
 import type { RoadChoice, SeatConfig } from '../save/saveData';
 import type { AssistMode, SpeedAssist } from '../sim/SpeedAssist';
 import type { TransmissionMode } from '../sim/types';
@@ -41,7 +40,6 @@ export interface SettingsState {
   camera: number;
   transmission: TransmissionMode;
   /** What the car has, whichever way it is used. */
-  gearbox: Gearbox;
   driveMode: DriveMode;
   steering: number;
   weather: number;
@@ -112,14 +110,9 @@ export class SettingsPanels {
   }
 
   /** Shows the current settings. */
-  sync({ camera, transmission, gearbox, driveMode, steering, weather, traffic, live, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
+  sync({ camera, transmission, driveMode, steering, weather, traffic, live, road, start, assist, metric, analog, mirror, minimap, muted, motionBlur, frameRate, quality, seat }: SettingsState) {
     this.mark('data-set-camera', camera);
     this.mark('data-set-trans', transmission);
-    for (const choice of all('[data-gearbox-choice]')) choice.hidden = gearbox !== 'PADDLES';
-    for (const note of all('[data-gearbox-note]')) {
-      note.hidden = gearbox === 'PADDLES';
-      note.textContent = gearbox === 'MANUAL' ? 'This car is a manual, with a clutch and a stick.' : 'This car is an automatic without paddles.';
-    }
     this.mark('data-set-mode', driveMode);
     for (const slider of all<HTMLInputElement>('[data-steering]')) slider.value = String(Math.round(steering * 100));
     for (const output of all('[data-steering-value]')) output.textContent = `${Math.round(steering * 100)}%`;

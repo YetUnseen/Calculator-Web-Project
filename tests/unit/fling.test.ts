@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Flung } from '../../src/sim/fling';
+import { Flung, flightOf } from '../../src/sim/fling';
 
 const fly = (speedKmh: number, chance: number, step = 1 / 60) => {
-  const bar = new Flung(1.08, speedKmh / 3.6, chance), said = { height: bar.height, airtime: bar.airtime };
+  const bar = new Flung(1.08, speedKmh / 3.6, chance), said = { height: flightOf(1.08, speedKmh / 3.6), airtime: bar.airtime };
   let down = 0, time = 0, atTop = { along: 0, time: 0 };
   while (!bar.lies && time < 20) {
     const { top } = bar;

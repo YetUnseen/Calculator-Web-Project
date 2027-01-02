@@ -48,20 +48,19 @@ async function begin(page, frame = page) {
   await startEngine(page, frame);
 }
 
-/** The first car is a manual: it starts with the clutch down. */
+/** Every car is an automatic until the player wants something else: it starts with the brake held. */
 async function startEngine(page, frame = page) {
   await frame.locator('#hud-tip').waitFor();
-  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('ArrowDown');
   await page.keyboard.press('Enter');
   await frame.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
-  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.up('ArrowDown');
 }
 
-/** Runs the simulation ahead without waiting for it, shifting up when it is time. */
+/** Runs the simulation ahead without waiting for it. */
 const skip = (page, seconds, input = {}) => game(page, `(g, [seconds, input]) => {
   Object.assign(g.drive.input, input);
   for (let i = 0; i < seconds * 60 && !g.drive.player.crashed; i++) {
-    if (g.drive.player.shiftPrompt > 0) g.drive.player.shiftUp(true);
     g.drive.step(1 / 60);
   }
 }`, [seconds, input]);
@@ -326,26 +325,108 @@ check('leaves each road by every exit over a bridge', async (page) => {
     return window.exits.map(({ branch }) => branch.exit.id);
   }`);
   assert.ok(roads.includes('sabiha') && roads.includes('akyazi'), roads.join());
-  for (const [i, id] of roads.entries()) {
+  const runs = roads.map((id, i) => [i, id, 'AUTO']);
+  runs.push([roads.indexOf('sabiha'), 'sabiha', 'MANUAL']);
+  for (const [i, id, gearbox] of runs) {
     const end = await game(page, `(g) => {
       const { drive, view } = g, { player, traffic } = drive, { road, branch: { s, map, exit } } = window.exits[${i}];
       view.route.useMap(road, s - 260);
       g.restartDrive();
       const [{ to }] = map.turnings;
-      player.transmissionMode = 'AUTO';
+      drive.setTransmission('${gearbox}');
       for (let i = 0; i < 60 * 150 && player.s < to + 120 && !player.crashed; i++) {
         const goal = player.s < s + 40 ? 9.9 : 2;
         const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
         traffic.vehicles.length = 0;
         drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
         drive.input.throttle = player.speed < 19 ? 0.7 : 0;
+        if (player.shiftPrompt) player.putInGear(player.gear + Math.sign(player.shiftPrompt), true);
         drive.step(1 / 60);
         if (i % 90 === 0) g._redraw();
       }
       const { raw, way } = view.route.map.where(player.s);
       return { took: view.route.map === map, past: Math.round(player.s - to), damage: player.damage, road: raw.motorway === exit.to.motorway && way === exit.to.way };
     }`);
-    assert.ok(end.took && end.road && end.past >= 120 && end.damage === 0, `${id}: ${JSON.stringify(end)}`);
+    assert.ok(end.took && end.road && end.past >= 120 && end.damage === 0, `${id} ${gearbox}: ${JSON.stringify(end)}`);
+  }
+});
+
+check('breaks a toll barrier off, which flies high and lands again', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const flight = await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive, road = g.map.partner, { s } = road.tolls[0], said = new Set();
+    view.route.useMap(road, s - 260);
+    g.restartDrive();
+    for (let i = 0; i < 60 * 20 && player.s < s + 150; i++) {
+      traffic.vehicles.length = 0;
+      player.speed = 28;
+      player.yawRel = 0;
+      drive.step(1 / 60);
+      said.add(document.getElementById('hud-bonus-pill').textContent);
+      if (i % 20 === 0) g._redraw();
+    }
+    return { past: player.s > s + 100, crashed: player.crashed, said: [...said].join(' | ') };
+  }`);
+  assert.ok(flight.past && !flight.crashed, JSON.stringify(flight));
+  const [, metres] = flight.said.match(/flew (\d+) m high/) ?? [];
+  assert.ok(Number(metres) >= 5, flight.said);
+});
+
+check('has a stick and a third pedal only for whoever wants to shift', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  const panel = page.locator('#hud-manual'), state = () => game(page, 'g => [g.drive.player.transmissionMode, g.drive.player.gear]');
+  const there = async (visible) => { await panel.waitFor({ state: visible ? 'visible' : 'hidden' }); };
+  await there(false);
+  assert.equal((await state())[0], 'AUTO');
+  await page.keyboard.press('m');
+  await there(false);
+  await page.keyboard.press('m');
+  await there(true);
+  assert.equal((await state())[0], 'MANUAL');
+  const stick = await page.locator('#hud-stick').boundingBox();
+  const tap = (x, y) => page.mouse.click(stick.x + stick.width * x, stick.y + stick.height * y);
+  // Without the clutch it stays where it is
+  const before = await state();
+  await tap(0.38, 0.79);
+  assert.deepEqual(await state(), before);
+  await page.keyboard.down('ShiftLeft');
+  await page.waitForFunction(() => window.__HIGHWAY_GAME__.drive.input.clutch);
+  await tap(0.15, 0.79);
+  assert.deepEqual(await state(), ['MANUAL', 2]);
+  await page.mouse.move(stick.x + stick.width * 0.15, stick.y + stick.height * 0.79);
+  await page.mouse.down();
+  await page.mouse.move(stick.x + stick.width * 0.15, stick.y + stick.height * 0.21, { steps: 6 });
+  await page.mouse.up();
+  assert.deepEqual(await state(), ['MANUAL', 1]);
+  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.press('m');
+  await there(false);
+  assert.equal((await state())[0], 'AUTO');
+});
+
+check('shows the speed limit in every camera with every speedometer', async (page) => {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  // In the driver's seat it is among the car's own instruments
+  for (const style of ['digital', 'analog']) for (const camera of [0, 1, 3]) {
+    const seen = await game(page, `(g) => {
+      g.economy.setGaugeStyle('${style}');
+      g.economy.settings.camera = ${camera};
+      g.syncSettings();
+      g.dashboard.refresh();
+      g._redraw();
+      const sign = document.getElementById('${style === 'analog' ? 'hud-analog-cluster' : 'hud-limit'}'), box = sign.getBoundingClientRect();
+      if (box.width < 30 || box.bottom > innerHeight) return false;
+      if (sign.localName !== 'canvas') return Number(sign.textContent) >= 50;
+      // The dials are a picture: the ring of the sign is in the middle at the top
+      const copy = new OffscreenCanvas(1, 1).getContext('2d'), size = sign.width / 1024;
+      copy.drawImage(sign, -Math.round(442 * size), -Math.round(94 * size));
+      const [red, green, , alpha] = copy.getImageData(0, 0, 1, 1).data;
+      return alpha > 200 && red > 150 && green < 90;
+    }`);
+    assert.ok(seen, `${style}, camera ${camera}`);
   }
 });
 
@@ -362,8 +443,6 @@ check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes bac
       traffic.vehicles.length = 0;
       drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
       drive.input.throttle = player.speed < 22 ? 0.7 : 0;
-      // The first car is a manual
-      if (player.shiftPrompt > 0) player.shiftUp(true);
       drive.step(1 / 60);
       if (i % 30 === 0) g._redraw();
     }
@@ -525,10 +604,11 @@ check('plays by touch on a phone', async (page) => {
   await page.goto(HOME);
   await inState(page, 'driving');
   const finger = { pointerType: 'touch', isPrimary: true };
-  await page.locator('.touch-clutch').dispatchEvent('pointerdown', { ...finger, pointerId: 3 });
-  await page.locator('.touch-gears .touch-start').dispatchEvent('pointerdown', { ...finger, pointerId: 4 });
+  assert.ok(await page.locator('.touch-clutch').isHidden() && await page.locator('#touch-stick').isHidden());
+  await page.locator('[data-touch="brake"]').dispatchEvent('pointerdown', { ...finger, pointerId: 3 });
+  await page.locator('.touch-start:visible').dispatchEvent('pointerdown', { ...finger, pointerId: 4 });
   await page.waitForFunction(() => !document.documentElement.classList.contains('key-shown'));
-  await page.locator('.touch-clutch').dispatchEvent('pointerup', { ...finger, pointerId: 3 });
+  await page.locator('[data-touch="brake"]').dispatchEvent('pointerup', { ...finger, pointerId: 3 });
   await page.locator('[data-touch="throttle"]').dispatchEvent('pointerdown', { pointerId: 5, pointerType: 'touch', isPrimary: true });
   await page.waitForFunction(() => Number(document.getElementById('hud-speed').textContent) > 10);
   assert.equal(await page.evaluate(() => window.scrollY + document.documentElement.scrollLeft), 0);

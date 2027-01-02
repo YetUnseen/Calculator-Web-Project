@@ -582,7 +582,10 @@ export class View {
     this.snap = false;
     const toSun = P.copy(shared.uSunDir.value).transformDirection(TO_CAR.copy(car.body).invert());
     if (inside) car.cockpit.update(dt, drive, dashboard, toSun, this.map);
-    else car.cockpit.glance(toSun, player.view.steer);
+    else {
+      car.cockpit.setGearbox(player.transmissionMode);
+      car.cockpit.glance(toSun, player.view.steer);
+    }
     this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
     this.particles.update(dt, world.shift);
     this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);

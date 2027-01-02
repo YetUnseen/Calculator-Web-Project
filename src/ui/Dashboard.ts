@@ -19,6 +19,8 @@ export class Dashboard {
   fineText: string;
   speeding: boolean;
   limit: number;
+  /** 1 when another speed limit begins, and down to 0 within a second, so that the sign can be seen to change. */
+  limitNew = 0;
   condition: number;
   streakText: string;
   bankText: string;
@@ -37,6 +39,10 @@ export class Dashboard {
   slipstream: number;
   boost: number;
   clutchPressed: boolean;
+  /** -1 for reverse, 0 for neutral. */
+  gearNumber: number;
+  throttle: number;
+  brake: number;
   handbrakeOn: boolean;
   engine: 'OFF' | 'STARTING' | 'ON';
   /** The lamps for battery, oil and engine: lit with the key, and out a moment after the engine has started. */
@@ -64,6 +70,7 @@ export class Dashboard {
   /** Call every frame. Text is only rebuilt ten times a second, which is as fast as it can be read. */
   update(dt: number) {
     this._sinceWords += dt;
+    this.limitNew = Math.max(0, this.limitNew - dt / 0.9);
     this._readNumbers();
     if (this._sinceWords >= WORDS_SECONDS) this._readWords();
   }
@@ -71,6 +78,7 @@ export class Dashboard {
   refresh() {
     this._readNumbers();
     this._readWords();
+    this.limitNew = 0;
   }
 
   _readNumbers() {
@@ -84,6 +92,9 @@ export class Dashboard {
     this.gear = player.getGearDisplay();
     this.shiftPrompt = player.shiftPrompt;
     this.clutchPressed = player.clutchPressed;
+    this.gearNumber = player.gear;
+    this.throttle = drive.input.throttle;
+    this.brake = drive.input.brake;
     this.handbrakeOn = player.handbrake > 0.1;
     this.engine = player.ignition;
     this.checkLit = player.ignition !== 'ON' || player.engineOnFor < 1.1;
@@ -113,7 +124,9 @@ export class Dashboard {
     this.streakText = economy.streakMult > 1.04 ? `${economy.streakMult.toFixed(1)}x` : '';
     this.condition = Math.max(0, Math.round(100 - player.damage));
 
-    this.limit = toDisplaySpeed(radar.limitKmh, metric);
+    const limit = toDisplaySpeed(radar.limitKmh, metric);
+    if (limit !== this.limit) this.limitNew = 1;
+    this.limit = limit;
     this.speeding = drive.overLimit;
     this.fineText = drive.lastFine > 0 ? `-${formatMoney(drive.lastFine)}` : '';
     this.onShoulder = player.overLine >= OVER_LINE && !player.crashed;

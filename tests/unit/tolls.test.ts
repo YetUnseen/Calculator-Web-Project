@@ -131,6 +131,8 @@ test('too fast breaks the barrier, and nobody pays more than they have', () => {
   let { player } = drive;
   drive._tollFrom = TOLL_GATES[0].s;
   drive.input.throttle = 0.6;
+  // The goal for it would pay
+  economy.state.goals.barrier.paid = 3;
   for (let i = 0; i < 60 * 30 && player.s < gate.s + BARRIER + 20; i++) {
     player.speed = 30;
     player.d = wide(1.85);
@@ -140,6 +142,8 @@ test('too fast breaks the barrier, and nobody pays more than they have', () => {
   }
   assert.equal(tolls.length, 1);
   assert.equal(tolls[0].broken, BARRIER_COST);
+  // How high it flew counts for a goal
+  assert.ok(economy.state.goals.barrier.have >= 7, `${economy.state.goals.barrier.have} m`);
   assert.equal(tolls[0].due, 600);
   assert.ok(tolls[0].paid < 200 && economy.state.bank >= 0 && economy.state.bank < 60, `${tolls[0].paid} paid, ${economy.state.bank} left`);
 });

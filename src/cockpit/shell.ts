@@ -1,7 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { clamp, smoothstep } from '../core/math';
 import type { Finish } from '../render/Builder';
-import type { CabinBuilder } from './CabinBuilder';
+import { BONE, type CabinBuilder } from './CabinBuilder';
 import { STUFF } from './cabinMaterial';
 import type { CabinDesign } from './cabins';
 import { HEADER, type Room } from './Room';
@@ -236,13 +236,13 @@ export function buildFloor(b: CabinBuilder, room: Room, design: CabinDesign) {
   sheet(b, 6, 5, (i, j) => { const [dz, dy] = [[-0.42, 0.34], [-0.34, 0.16], [-0.2, 0.03], [0, 0], [1, 0.0], [1.7, 0.02]][i]; return [((j / 4) * 2 - 1) * wide, floor + 0.015 + dy, z + dz]; });
   if (truck) return;
   const metal: Finish = design.seats === 'comfort' ? { color: 0x17181a, rough: 0.7 } : { color: 0xaab1b6, rough: 0.35, metal: 0.9 };
-  const clutch = design.lever === 'stick';
-  for (const [x, w, h, y] of [...(clutch ? [[-0.115, 0.055, 0.06, 0.17]] : []), [clutch ? 0 : -0.02, clutch ? 0.062 : 0.1, 0.06, 0.17], [0.115, 0.045, 0.14, 0.13]]) {
+  // With the stick there are three of them, and without one the brake is wider
+  for (const [bone, x, w, h, y] of [[BONE.clutch, -0.115, 0.055, 0.06, 0.17], [BONE.manual, 0, 0.062, 0.06, 0.17], [BONE.automatic, -0.02, 0.1, 0.06, 0.17], [BONE.still, 0.115, 0.045, 0.14, 0.13]] as const) b.on(bone, () => {
     b.use(metal).at(driverX + x, floor + y, z - 0.19, () => slab(b, roundRect(w, h, 0.01, 2), 0.008, 0.002), -0.5);
     b.use({ color: 0x1b1c1e, rough: 0.6 }).bar([driverX + x, floor + y, z - 0.2], [driverX + x, floor + y + 0.24, z - 0.33], 0.008, 6);
     b.use({ color: 0x0b0b0c, rough: 0.9 });
     for (let k = -1; k <= 1; k++) b.at(driverX + x, floor + y + k * h * 0.27, z - 0.188 + k * h * 0.13, () => b.box(w * 0.7, 0.006, 0.005, 0.002), -0.5);
-  }
+  });
 }
 
 /** Bars behind the seats. */

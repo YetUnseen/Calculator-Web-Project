@@ -15,8 +15,7 @@ import { bodyOf } from '../../src/vehicles/shapes';
 const SOUNDS = new URL('../../data/sounds/', import.meta.url);
 
 test('every car is drawn after a real one, at its size', () => {
-  const models = PLAYER_CARS.filter(({ id, model }) => id === model);
-  assert.equal(new Set(models.map(({ after }) => after)).size, models.length);
+  assert.equal(new Set(PLAYER_CARS.map(({ after }) => after)).size, PLAYER_CARS.length);
   for (const { id, archetype } of PLAYER_CARS) {
     const body = bodyOf(archetype), { design } = body.shape;
     assert.ok(design, `${id} has a design`);

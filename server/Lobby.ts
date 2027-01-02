@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
 import {
-  cleanDriver, cleanHit, cleanRoom, cleanState, cleanTraffic, FLAG, isNumber, roomCars,
+  cleanDriver, cleanHit, cleanRoom, cleanState, cleanTraffic, FLAG, isNumber,
   type CarState, type RoomConfig, type RoomDriver, type RoomInfo, type ToGame
 } from '../src/online/protocol.ts';
 import { WEATHER_PRESETS } from '../src/data/weather.ts';
@@ -119,7 +119,7 @@ export class Room {
   /** What a driver says about themselves, under a name nobody else here has. */
   private driver(raw: unknown, self?: Client) {
     const driver = cleanDriver(raw);
-    const cars = roomCars(this.config);
+    const { cars } = this.config;
     if (cars.length && !cars.includes(driver.car)) driver.car = cars[0];
     const taken = new Set(this.clients.filter((other) => other !== self).map((other) => other.driver?.name));
     const { name } = driver;

@@ -330,10 +330,22 @@ export class HighwayPlayer {
     this.pendingClutchBite = false;
     this.clutchPressed = false;
     this._prevClutch = false;
-    if ((mode === 'MANUAL' || mode === 'SEMI') && this.gear <= 0 && this.speed >= -0.2) {
-      this.gear = 1;
-    }
+    // Only the stick knows neutral, and has fewer gears than the best automatic
+    if (this.gear > this.gearCount) this.gear = this.gearCount;
+    if (this.gear === 0 || (this.gear < 0 && mode !== 'AUTO' && this.speed >= -0.2)) this.gear = this._gearFor(this.speed);
     return true;
+  }
+
+  /** How fast the engine would turn in a gear at the speed the car has, 1 at the top of that gear. */
+  private _revsIn(gear: number) {
+    return IDLE_RPM_NORM + (Math.max(0, this.speed) / Math.max(4, this.getGearTopSpeedMs(gear))) * (1 - IDLE_RPM_NORM);
+  }
+
+  /** The gear that pulls best at a speed. */
+  private _gearFor(speed: number) {
+    let gear = 1;
+    while (gear < this.gearCount && speed > 4 && this._revsIn(gear) > 0.85) gear++;
+    return gear;
   }
 
   reset() {
@@ -555,9 +567,28 @@ export class HighwayPlayer {
       if (this.speed > -0.5) this.gear = this.transmissionMode === 'MANUAL' ? 0 : 1;
       else return false;
     } else {
-      this.gear += 1;
+      // Out of neutral at speed, into one that goes with it
+      this.gear = this.gear === 0 ? this._gearFor(this.speed) : this.gear + 1;
     }
     this._pendingShiftEvent = this.triggerShift(from, this.gear, this._lastThrottle, hasClutch);
+    return true;
+  }
+
+  /** Moves the stick straight into a gear, -1 for reverse and 0 for neutral. Returns whether it is in there now. */
+  putInGear(gear: number, hasClutch: boolean) {
+    if (this.crashed || this.transmissionMode !== 'MANUAL' || gear < -1 || gear > this.gearCount) return false;
+    const from = this.gear;
+    if (gear === from) return true;
+    if (!hasClutch) {
+      this._pendingShiftEvent = { type: 'shift_grind', reason: 'no_clutch' };
+      return false;
+    }
+    if (gear < 0 ? this.speed > 1.2 : gear > 0 && (this.speed < -1.2 || this._revsIn(gear) > 1.12)) {
+      this._pendingShiftEvent = { type: 'shift_grind', reason: gear < 0 || this.speed < 0 ? 'moving' : 'overrev' };
+      return false;
+    }
+    this.gear = gear;
+    this._pendingShiftEvent = this.triggerShift(from, gear, this._lastThrottle, hasClutch);
     return true;
   }
 
@@ -571,10 +602,7 @@ export class HighwayPlayer {
 
     const from = this.gear;
     if (this.gear > 1) {
-      const prevTop = this.getGearTopSpeedMs(this.gear - 1);
-      const projNorm =
-        IDLE_RPM_NORM +
-        (Math.max(0, this.speed) / Math.max(4, prevTop)) * (1.0 - IDLE_RPM_NORM);
+      const projNorm = this._revsIn(this.gear - 1);
       if (this.transmissionMode === 'SEMI' && projNorm > 0.96) {
         this._pendingShiftEvent = { type: 'shift_denied', reason: 'overrev' };
         return false;

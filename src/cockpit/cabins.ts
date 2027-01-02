@@ -1,5 +1,4 @@
 import type { ArchetypeId } from '../data/archetypes';
-import type { Gearbox } from '../data/cars';
 
 /** Colours of the instruments. */
 export interface ClusterStyle {
@@ -65,9 +64,8 @@ export interface CabinDesign {
     mark?: number;
     suede?: boolean;
   };
+  /** What one shifts with while the car does it by itself; 'stick' if the real one only had that. With the manual gearbox there is always a stick. */
   lever: 'stick' | 'selector' | 'pistol' | 'none';
-  /** Behind the wheel, for shifting without a stick. */
-  paddles?: boolean;
   handbrake?: boolean;
   /** Small round gauges on top of the dashboard. */
   pods?: number;
@@ -210,13 +208,8 @@ const CABINS: Partial<Record<ArchetypeId, CabinDesign>> = {
   }
 };
 
-/** What a car looks like inside, with the lever that its gearbox needs. */
-export function cabinOf(id: ArchetypeId, gearbox?: Gearbox): CabinDesign {
-  const own = CABINS[id] ?? PLAIN, paddles = gearbox === 'PADDLES';
-  // The lorry has its stick in any case
-  if (!gearbox || id === 'big_rig') return own;
-  return { ...own, paddles, lever: gearbox === 'MANUAL' ? 'stick' : own.lever === 'stick' ? 'selector' : own.lever };
-}
+/** What a car looks like inside. */
+export const cabinOf = (id: ArchetypeId): CabinDesign => CABINS[id] ?? PLAIN;
 
 /** The shape of a cabin's dashboard, as far as it is not said from what else is known. */
 export const boardOf = ({ board, screen, seats }: CabinDesign): Board => ({

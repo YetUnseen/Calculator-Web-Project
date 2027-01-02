@@ -30,8 +30,9 @@ The first kilometre of each day pays a bonus that grows with every day in a row 
 traffic index every few minutes; no account or key is needed, and nothing about the player is sent. Without an answer, or
 when the page is opened from disk, the game uses what is usual at that time of the week. Settings says which one it is.
 
-The engine has to be started: `Enter` with the brake held, or in a manual with the clutch down or in neutral (`Y` on a gamepad, Start on
-a touch screen). The same key switches it off again in a car that stands. A crash stops it, and so does getting into another car.
+The engine has to be started: `Enter` with the brake held (`Y` on a gamepad, Start on a touch screen), and with the manual gearbox with
+the clutch down or in neutral. The same key switches it off again in a car that stands. Getting into another car stops it too; after a
+crash it runs again as soon as one starts over.
 
 Menu, Controls lists every key and lets you change them. Among them: `W` `A` `S` `D` or the arrows to drive, `Space` for
 the handbrake (button B on a gamepad), `1` for the drive mode, `G` for the garage and `I` for online rooms. Dragging with
@@ -41,10 +42,13 @@ double click brings the camera back. The map in the corner shows more of the roa
 The drive modes are Comfort, Normal, Sport, Track and Drift. They change the engine's pull, the gearbox, steering, springs,
 grip and how far the car may slide. Normal is the car as the garage describes it.
 
-The gearbox belongs to the car (`gearbox` in `src/data/cars.ts`). The five cheapest cars are manuals: hold the clutch (`Left Shift`) and
-shift with `E` and `Q`. The others shift by themselves, and those whose real car has paddles can be shifted with them (`M`). Five of them,
-whose real cars were sold with both, have a manual version beside them in the garage that costs a little less. It is a car of its own,
-with its own upgrades and paint.
+Every car shifts by itself. Whoever wants to do it changes to Paddles or Manual in the settings, or with `M`, in any car and at any
+time. Only the manual gearbox brings a clutch and a stick, in the car as well as on the screen: hold the clutch (`Left Shift`, or the
+third pedal on the left of a touch screen) and shift with `E` and `Q`, or move the stick on the screen straight into a gear (`GearStick`).
+Saves with one of the manual versions that used to be for sale have the car itself instead, with its upgrades and paint; whoever owned
+both has got the money for one of them back (`withoutManualVersions` in `src/save/saveData.ts`).
+
+Whoever comes to a toll gate at more than 70 km/h breaks the barrier, which flies the higher the faster the car is (`src/sim/fling.ts`).
 
 On a phone, Menu, Controls has the steering (slider, arrows, wheel, or tilting the phone), automatic gas, the side to steer
 on, size and visibility, which buttons are shown, and Move the controls, which lets you drag every part elsewhere.

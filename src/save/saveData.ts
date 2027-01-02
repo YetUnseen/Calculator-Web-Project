@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 import {
-  PLAYER_CARS, UPGRADE_KEYS, MAX_UPGRADE_LEVEL, type UpgradeLevels
+  MANUAL_VERSIONS, MAX_UPGRADE_LEVEL, PLAYER_CARS, UPGRADE_DEFS, UPGRADE_KEYS, type UpgradeLevels
 } from '../data/cars';
 import { cleanPlate, makeDefaultCustom, STYLE_FIELDS, styleRow, type CustomStyle } from '../data/styling';
 import { DEFAULT_BINDINGS, type Bindings } from '../input/actions';
@@ -64,8 +64,12 @@ export interface Settings {
   bindings: Bindings;
 }
 
+/** Goes up when a save has to be read in another way than before. Saves from before there was a number have none. */
+const SAVE_VERSION = 2;
+
 /** Everything that is remembered between visits. */
 export interface SaveState {
+  version: number;
   bank: number;
   activeCarId: string;
   ownedCars: string[];
@@ -119,6 +123,7 @@ function makeDefaultSettings(): Settings {
 export function createDefaultState(): SaveState {
   const starter = PLAYER_CARS[0];
   return {
+    version: SAVE_VERSION,
     bank: 0,
     activeCarId: starter.id,
     ownedCars: [starter.id],
@@ -222,9 +227,40 @@ function sanitizeSettings(raw: unknown): Settings {
   };
 }
 
+const part = (raw: unknown): Unknown => (isObject(raw) ? raw : {});
+
+/**
+ * For a while some cars were always manual, and five were also sold as a manual that was a car of its own. Whoever bought one of those
+ * keeps the car with everything done to it. Who had both keeps the one driven last, and gets back what the other one cost.
+ */
+function withoutManualVersions(save: Unknown): Unknown {
+  const owned: unknown[] = Array.isArray(save.ownedCars) ? save.ownedCars : [];
+  const next: Unknown = { ...save, ownedCars: [...owned], carUpgrades: { ...part(save.carUpgrades) }, carPaints: { ...part(save.carPaints) }, carCustom: { ...part(save.carCustom) } };
+  const cars = next.ownedCars as unknown[], parts = [next.carUpgrades, next.carPaints, next.carCustom] as Unknown[];
+  for (const [id, { car, price }] of Object.entries(MANUAL_VERSIONS)) {
+    if (!owned.includes(id)) continue;
+    const both = owned.includes(car), driven = save.activeCarId === id, kept = both && !driven ? car : id;
+    if (both) {
+      const levels = sanitizeUpgrades(part(save.carUpgrades)[kept === id ? car : id]);
+      const spent = UPGRADE_KEYS.reduce((sum, key) => sum + UPGRADE_DEFS[key].costs.slice(0, levels[key] + 1).reduce((a, b) => a + b, 0), 0);
+      next.bank = finite(next.bank, 0) + spent + (kept === id ? PLAYER_CARS.find((one) => one.id === car)?.price ?? price : price);
+    }
+    for (const of of parts) {
+      if (kept === id) of[car] = of[id];
+      delete of[id];
+    }
+    cars.splice(cars.indexOf(id), 1, ...(both ? [] : [car]));
+    if (driven) next.activeCarId = car;
+  }
+  // What was chosen before was not used any more, so nobody is to find a stick in the car now without having asked for it
+  if (part(part(save.settings).bindings).ignition !== undefined && save.transmissionMode === 'MANUAL') next.transmissionMode = 'AUTO';
+  return next;
+}
+
 /** Turns whatever was stored, by any version of the game, into a complete and valid state. */
-export function migrateSave(parsed: unknown): SaveState {
-  if (!isObject(parsed)) return createDefaultState();
+export function migrateSave(stored: unknown): SaveState {
+  if (!isObject(stored)) return createDefaultState();
+  const parsed = finite(stored.version, 1) < 2 ? withoutManualVersions(stored) : stored;
   const def = createDefaultState();
   const validIds = new Set(PLAYER_CARS.map((car) => car.id));
   const owned = Array.isArray(parsed.ownedCars) ? parsed.ownedCars.filter((id: string) => validIds.has(id)) : [];
@@ -252,6 +288,7 @@ export function migrateSave(parsed: unknown): SaveState {
 
   return {
     ...parsed, // anything a newer version stored is kept
+    version: Math.max(SAVE_VERSION, finite(parsed.version, 1)),
     bank: Math.max(0, finite(parsed.bank, 0)),
     activeCarId: oneOf(parsed.activeCarId, ownedCars, ownedCars[0]),
     ownedCars,

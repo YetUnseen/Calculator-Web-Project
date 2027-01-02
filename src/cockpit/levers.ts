@@ -14,37 +14,45 @@ export const STICK_PIVOT = 0.06;
 /** How thick something is that is rounded off from `from` to its end at 1. */
 const blunt = (u: number, from: number, power: number) => Math.sqrt(1 - clamp((u - from) / (1 - from), 0, 1) ** power);
 
-/** The gear lever. Gives how high its knob is over the place it turns around, or null where no hand is needed. */
-export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Spot, truck: boolean): number | null {
-  const { lever, year = 2020 } = design, old = year < 1995;
-  if (lever === 'stick') {
-    const tall = truck ? 0.62 : old ? 0.235 : 0.165, foot = truck ? 0.14 : 0.066;
-    // The gaiter in folds, and the stick with its knob
-    b.use(old || truck ? { ...BLACK, rough: 0.8 } : LEATHER);
-    const sides = b.fine ? 40 : 14, rows = b.fine ? 9 : 5;
+/** The gear stick of a manual. Gives how high its knob is over the place it turns around. */
+export function buildStick(b: CabinBuilder, { year = 2020 }: CabinDesign, { x, y, z }: Spot, truck: boolean): number {
+  const old = year < 1995, tall = truck ? 0.62 : old ? 0.235 : 0.165, foot = truck ? 0.14 : 0.066;
+  // The gaiter in folds, and the stick with its knob
+  b.use(old || truck ? { ...BLACK, rough: 0.8 } : LEATHER);
+  const sides = b.fine ? 40 : 14, rows = b.fine ? 9 : 5;
+  b.on(BONE.manual, () => {
     b.at(x, y, z, () => sheet(b, rows, sides + 1, (i, j) => {
       const u = i / (rows - 1), a = (j / sides) * Math.PI * 2, square = 1 + 0.16 * (1 - u) * Math.cos(a * 2) ** 2;
       const r = (foot * (1 - u) ** 1.35 + 0.0095) * square * (1 + 0.1 * Math.sin(u * Math.PI) * Math.cos(a * 8 + u * 5));
       return [Math.sin(a) * r * 0.86, u * foot * 1.05 + 0.004 * Math.sin(u * 25), Math.cos(a) * r * 1.12];
     }));
     if (!truck) b.use(CHROME).at(x, y + 0.001, z, () => slab(b, roundRect(0.124, 0.16, 0.03), 0.006, 0.002), -Math.PI / 2);
-    b.on(BONE.lever, () => {
-      b.use(CHROME).lathe([[truck ? 0.011 : 0.0068, 0.05], [truck ? 0.009 : 0.0062, tall - 0.01]], 14);
-      if (truck) b.use({ color: 0x0f1012, rough: 0.35 }).at(0, tall + 0.012, 0, () => b.lathe([[0.01, -0.05], [0.022, -0.03], [0.031, 0], [0.028, 0.022], [0.014, 0.034], [0, 0.036]], 24));
-      else if (old) b.use({ color: 0x0c0c0d, rough: 0.28 }).at(0, tall, 0, () => b.lathe([[0.008, -0.022], [0.017, -0.016], [0.0225, 0], [0.0195, 0.013], [0.01, 0.0205], [0, 0.022]], 24));
-      else {
-        b.use(LEATHER).at(0, tall, 0, () => b.lathe([[0.009, -0.042], [0.0135, -0.034], [0.0185, -0.016], [0.0238, 0.004], [0.0225, 0.0165], [0.017, 0.0225]], 26));
-        b.use(CHROME).at(0, tall, 0, () => b.lathe([[0.0172, 0.0222], [0.016, 0.0242], [0.0145, 0.0242]], 26));
-        b.use(BLACK).at(0, tall, 0, () => b.lathe([[0.0147, 0.0238], [0, 0.0246]], 26));
-        b.use({ color: 0xdfe3e6, rough: 0.5 });
-        // The pattern of the gears
-        for (const k of [-1, 0, 1]) b.at(k * 0.005, tall + 0.0247, 0, () => b.box(0.0009, 0.0004, 0.014));
-        b.at(0, tall + 0.0247, 0, () => b.box(0.0109, 0.0004, 0.0009));
-      }
-    });
-    return tall;
+  });
+  b.on(BONE.lever, () => {
+    b.use(CHROME).lathe([[truck ? 0.011 : 0.0068, 0.05], [truck ? 0.009 : 0.0062, tall - 0.01]], 14);
+    if (truck) b.use({ color: 0x0f1012, rough: 0.35 }).at(0, tall + 0.012, 0, () => b.lathe([[0.01, -0.05], [0.022, -0.03], [0.031, 0], [0.028, 0.022], [0.014, 0.034], [0, 0.036]], 24));
+    else if (old) b.use({ color: 0x0c0c0d, rough: 0.28 }).at(0, tall, 0, () => b.lathe([[0.008, -0.022], [0.017, -0.016], [0.0225, 0], [0.0195, 0.013], [0.01, 0.0205], [0, 0.022]], 24));
+    else {
+      b.use(LEATHER).at(0, tall, 0, () => b.lathe([[0.009, -0.042], [0.0135, -0.034], [0.0185, -0.016], [0.0238, 0.004], [0.0225, 0.0165], [0.017, 0.0225]], 26));
+      b.use(CHROME).at(0, tall, 0, () => b.lathe([[0.0172, 0.0222], [0.016, 0.0242], [0.0145, 0.0242]], 26));
+      b.use(BLACK).at(0, tall, 0, () => b.lathe([[0.0147, 0.0238], [0, 0.0246]], 26));
+      b.use({ color: 0xdfe3e6, rough: 0.5 });
+      // The pattern of the gears
+      for (const k of [-1, 0, 1]) b.at(k * 0.005, tall + 0.0247, 0, () => b.box(0.0009, 0.0004, 0.014));
+      b.at(0, tall + 0.0247, 0, () => b.box(0.0109, 0.0004, 0.0009));
+    }
+  });
+  return tall;
+}
+
+/** What an automatic has in its place. Nobody has to hold it. */
+export function buildSelector(b: CabinBuilder, { lever }: CabinDesign, { x, y, z }: Spot, truck: boolean) {
+  if (truck) {
+    // A box on the floor, so that it is within reach
+    b.use({ ...BLACK, rough: 0.7 }).at(x, y + 0.15, z, () => b.box(0.17, 0.34, 0.24, 0.02));
+    y += 0.32;
   }
-  if (lever === 'selector') b.at(x, y, z, () => {
+  if (lever === 'selector' || lever === 'stick') b.at(x, y, z, () => {
     b.use(CHROME).at(0, 0.0005, 0, () => slab(b, roundRect(0.078, 0.112, 0.02), 0.006, 0.0016), -Math.PI / 2);
     b.use(BLACK).at(0, 0.0012, 0, () => slab(b, roundRect(0.073, 0.107, 0.018), 0.006, 0.0016), -Math.PI / 2);
     // A handle that leans towards the driver, flat on top, with the button to park
@@ -74,7 +82,6 @@ export function buildLever(b: CabinBuilder, design: CabinDesign, { x, y, z }: Sp
       b.use({ color: 0xffffff, glow: -1 }).at(0, 0.0041, 0, () => b.box(0.0042, 0.0004, 0.0052));
     });
   }
-  return null;
 }
 
 /** The handbrake on its hinge, and the slot it comes out of. */

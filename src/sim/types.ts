@@ -1,11 +1,14 @@
 import type { ArchetypeId } from '../data/archetypes';
 import type { BusStop } from './busStops';
-import type { CarDef, EngineTone, Gearbox } from '../data/cars';
+import type { CarDef, EngineTone } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import type { ChassisData } from '../data/chassis';
 import type { City } from './route';
 
+/** By itself, with paddles at the wheel, or with a stick and a clutch. */
 export type TransmissionMode = 'AUTO' | 'SEMI' | 'MANUAL';
+/** What a room asks for: anything, no automatic, or only the stick. */
+export type GearboxRule = 'ANY' | 'SHIFT' | 'MANUAL';
 export type BeamMode = 'off' | 'short' | 'long';
 /** -1 left, 0 off, 1 right, 2 hazard lights */
 export type Signal = -1 | 0 | 1 | 2;
@@ -16,7 +19,6 @@ export type KeyTurn = 'starts' | 'stops' | 'brake' | 'clutch' | 'moving' | 'busy
 
 export interface CarSpecs {
   carId: string;
-  gearbox: Gearbox;
   name: string;
   archetype: ArchetypeId;
   color: number;
@@ -262,7 +264,7 @@ export interface ShiftEvent {
   preRpmNorm: number;
 }
 export type ShiftProblem =
-  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' }
+  | { type: 'shift_grind'; reason: 'no_clutch' | 'overrev' | 'moving' }
   | { type: 'shift_denied'; reason: 'overrev' };
 export interface CollisionEvent {
   type: 'minor' | 'crash';

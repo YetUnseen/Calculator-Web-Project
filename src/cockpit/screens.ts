@@ -193,9 +193,9 @@ export class Cluster extends Screen {
     this.limit(dash, ...at.limit);
   }
 
-  /** The speed limit, as on the signs. Whoever is too fast sees another ring round it. */
-  private limit({ limit, speeding }: Dashboard, x: number, y: number, r: number) {
-    const { g } = this;
+  /** The speed limit, as on the signs. Whoever is too fast sees another ring round it, and a new one is larger for a moment. */
+  private limit({ limit, speeding, limitNew }: Dashboard, x: number, y: number, size: number) {
+    const { g } = this, r = size * (1 + 0.3 * limitNew);
     g.beginPath();
     g.arc(x, y, r, 0, 7);
     g.fillStyle = '#f4f4f2';

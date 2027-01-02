@@ -5,7 +5,7 @@ import type { DriveEvents, DriveListener } from '../sim/Drive';
 import type { AssistReason } from '../sim/SpeedAssist';
 import type { Hud } from '../ui/Hud';
 import type { Toasts } from '../ui/Toasts';
-import { formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
+import { formatHeight, formatMoney, formatSpeed, goalTask, speedUnit, toDisplaySpeed } from '../ui/format';
 
 const SHAKE = { crash: 0.55, contact: 0.25, barrier: 0.25 };
 const GATE_SHAKE = 0.42;
@@ -51,7 +51,7 @@ export class Feedback implements DriveListener {
 
   shiftGrind({ reason }: DriveEvents['shiftGrind']) {
     this.parts.audio.playGearGrind();
-    this.parts.toasts.message(reason === 'overrev' ? 'Too fast for that gear' : `Hold ${this.parts.clutchName()} to shift`, 1.2);
+    this.parts.toasts.message(reason === 'overrev' ? 'Too fast for that gear' : reason === 'moving' ? 'Stop the car first' : `Hold ${this.parts.clutchName()} to shift`, 1.2);
   }
 
   turboRelease({ boost }: DriveEvents['turboRelease']) {
@@ -146,8 +146,7 @@ export class Feedback implements DriveListener {
       const flight = view.breakBarrier(d, speed);
       audio.playBarrierBreak(flight?.airtime ?? 0);
       view.rig.addShake(GATE_SHAKE);
-      const high = flight && (this.parts.isMetric() ? `${Math.round(flight.height)} m` : `${Math.round(flight.height * 3.281)} ft`);
-      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}${high ? `. It flew ${high} high` : ''}`);
+      toasts.fine(`Too fast for the toll gate, barrier broken −${formatMoney(broken)}${flight ? `. It flew ${formatHeight(flight.height, this.parts.isMetric())} high` : ''}`);
     } else audio.playCityChime(false);
     if (entry) toasts.message(`${name} toll gate, you pay when you leave`, 2.6);
     else toasts.message(paid < due ? `Toll ${formatMoney(due)}, you only had ${formatMoney(paid)}` : `${name} toll gate, ${formatMoney(paid)} paid`, 2.6);

@@ -1,8 +1,9 @@
 import { clamp } from '../core/math';
-import { PLAYER_CARS, type CarDef } from '../data/cars';
+import { MANUAL_VERSIONS, PLAYER_CARS } from '../data/cars';
 import type { CustomStyle } from '../data/styling';
 import { WEATHER_PRESETS } from '../data/weather';
 import { TRAFFIC_LEVELS } from '../sim/flow';
+import type { GearboxRule } from '../sim/types';
 import { ROADS, sanitizeCustom, type RoadChoice } from '../save/saveData';
 
 /** What the game and the room server say to each other. Both check everything they are told. */
@@ -14,7 +15,7 @@ export const ABOUT_LENGTH = 140;
 export const PASSWORD_LENGTH = 24;
 export const DEFAULT_PORT = 8190;
 
-export const GEARBOXES = ['ANY', 'SHIFT', 'MANUAL'] as const;
+export const GEARBOXES: readonly GearboxRule[] = ['ANY', 'SHIFT', 'MANUAL'];
 export const DAMAGES = [0, 50, 100, 150] as const;
 export const CHANGES = [0, 3, 5, 10, 20, 30] as const;
 
@@ -39,7 +40,7 @@ export interface RoomConfig {
   damage: number;
   /** Whether drivers can hit each other. */
   contact: boolean;
-  gearbox: (typeof GEARBOXES)[number];
+  gearbox: GearboxRule;
   /** Whether cruise control and the speed limiter work. */
   assist: boolean;
   /** Only the view from the driver's seat. */
@@ -133,20 +134,13 @@ export const DEFAULT_ROOM: RoomConfig = {
   contact: true, gearbox: 'ANY', assist: true, inside: false, tuned: true, cars: []
 };
 
-/** The cars one may drive in a room, or none for any: those picked for it, as far as they have the gearbox it asks for. */
-export function roomCars({ cars, gearbox }: Pick<RoomConfig, 'cars' | 'gearbox'>): string[] {
-  if (gearbox === 'ANY') return cars;
-  const suits = (car: CarDef) => car.gearbox === 'MANUAL' || (gearbox === 'SHIFT' && car.gearbox === 'PADDLES');
-  const picked = PLAYER_CARS.filter(({ id }) => !cars.length || cars.includes(id)), models = picked.map(({ model }) => model);
-  // If none of them has it, perhaps another version of them does
-  const fit = [picked, PLAYER_CARS.filter(({ model }) => models.includes(model))].map((list) => list.filter(suits)).find((list) => list.length);
-  return fit?.map(({ id }) => id) ?? cars;
-}
+/** A car by its id, or by one from before. */
+const carOf = (id: unknown) => PLAYER_CARS.find((car) => car.id === (MANUAL_VERSIONS[String(id)]?.car ?? id));
 
 export function cleanRoom(raw: unknown): RoomConfig {
   const def = DEFAULT_ROOM;
   const from = isObject(raw) ? raw : {};
-  const cars = Array.isArray(from.cars) ? PLAYER_CARS.filter(({ id }) => (from.cars as unknown[]).includes(id)).map(({ id }) => id) : [];
+  const picked = Array.isArray(from.cars) ? from.cars.slice(0, 200).map(carOf) : [], cars = PLAYER_CARS.filter((car) => picked.includes(car)).map(({ id }) => id);
   return {
     name: cleanText(from.name, ROOM_NAME_LENGTH) || 'Open road',
     about: cleanText(from.about, ABOUT_LENGTH),
@@ -170,7 +164,7 @@ export function cleanRoom(raw: unknown): RoomConfig {
 
 export function cleanDriver(raw: unknown): DriverInfo {
   const from = isObject(raw) ? raw : {};
-  const car = PLAYER_CARS.find(({ id }) => id === from.car) ?? PLAYER_CARS[0];
+  const car = carOf(from.car) ?? PLAYER_CARS[0];
   return {
     name: cleanText(from.name, NAME_LENGTH) || 'Driver',
     car: car.id,

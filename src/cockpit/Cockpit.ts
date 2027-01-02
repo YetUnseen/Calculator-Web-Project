@@ -2,11 +2,11 @@ import { Euler, Group, Matrix4, Mesh, Vector3, Vector4, type Material, type Text
 import { clamp, smoothstep } from '../core/math';
 import { styleHex, type CustomStyle } from '../data/styling';
 import type { ArchetypeId } from '../data/archetypes';
-import type { Gearbox } from '../data/cars';
 import type { Weather } from '../data/weather';
 import { isLite } from '../render/lite';
 import { ORDER, shared } from '../render/shared';
 import type { Drive } from '../sim/Drive';
+import type { TransmissionMode } from '../sim/types';
 import type { Dashboard } from '../ui/Dashboard';
 import type { Lines } from '../vehicles/bodyGeometry';
 import { mirrorPlace } from '../vehicles/bodyParts';
@@ -16,7 +16,7 @@ import { cabinMaterial, cabinUniforms, LAMPS_INSIDE, STUFF } from './cabinMateri
 import { cabinOf, type CabinDesign } from './cabins';
 import { buildDash } from './dash';
 import { glassOf } from './glass';
-import { buildHandbrake, buildLever, STICK_PIVOT } from './levers';
+import { buildHandbrake, buildSelector, buildStick, STICK_PIVOT } from './levers';
 import { buildRear } from './rear';
 import { Room } from './Room';
 import { Cluster, MapScreen, screenMesh, type MapView } from './screens';
@@ -33,6 +33,8 @@ const MAP_SECONDS = 0.2;
 const LAMP = new Vector4();
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
 const turn = new Matrix4();
+/** Parts that are not wanted are as small as a point, far below the car. */
+const THERE = new Matrix4(), GONE = new Matrix4().makeScale(0, 0, 0).setPosition(0, -1, 0);
 /** Seconds a wiper takes there and back, and how long it then rests. */
 const WIPERS = { slow: [1.5, 1.6], snow: [1.5, 1], rain: [1.25, 0.35], fast: [0.95, 0.05] } as const;
 
@@ -62,6 +64,8 @@ export class Cockpit {
   /** Where the steering wheel, the gear lever, the handbrake and the wipers are fixed. */
   private readonly mount: Matrix4;
   private readonly stick = new Vector3();
+  private gearbox: TransmissionMode | null = null;
+  private readonly hasPaddles: boolean;
   private readonly brake = new Vector3();
   private readonly wiperFeet: Matrix4[] = [];
   private readonly arms: Arms;
@@ -72,10 +76,12 @@ export class Cockpit {
   private sinceCluster = 1;
   private sinceMap = 1;
   private wiperAngle = 0;
+  /** How far the clutch is down. */
+  private clutch = 0;
 
-  constructor(private readonly lines: Lines, archetype: ArchetypeId, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>, gearbox?: Gearbox) {
+  constructor(private readonly lines: Lines, archetype: ArchetypeId, mirrors?: { rear: Texture; left: Texture; right: Texture }, chosen?: Pick<CustomStyle, 'seats' | 'ambient'>) {
     this.map = new MapScreen();
-    const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype, gearbox);
+    const seats = chosen ? styleHex('seats', chosen.seats) : null, own = cabinOf(archetype);
     const design: CabinDesign = seats === null ? own : { ...own, leather: seats, insert: seats };
     this.ambient = chosen ? styleHex('ambient', chosen.ambient) : null;
     this.cluster = new Cluster(false, design.cluster);
@@ -95,7 +101,9 @@ export class Cockpit {
     buildDoors(b, room, design);
     buildFloor(b, room, design);
     buildWheel(b, rim, design, wheel, truck);
-    const knob = buildLever(b, design, places.lever, truck);
+    const knob = buildStick(b, design, places.lever, truck);
+    b.on(BONE.automatic, () => buildSelector(b, design, places.lever, truck));
+    this.hasPaddles = own.lever !== 'stick';
     if (design.handbrake) buildHandbrake(b, places.handbrake, truck);
     buildSeat(b, -driverX, room.seatZ, room.hip, this.eye.y - 0.02, design);
     this.buildMirror(b);
@@ -117,7 +125,7 @@ export class Cockpit {
     this.stick.set(places.lever.x, places.lever.y - STICK_PIVOT, places.lever.z);
     this.brake.set(places.handbrake.x, places.handbrake.y, places.handbrake.z);
     this.arms = new Arms(rim, this.eye, knob);
-    this.arms.shift(0, 1, false, this.uniforms.uBones.value[BONE.lever], this.stick);
+    this.uniforms.uBones.value[BONE.lever].setPosition(this.stick);
     this.steer(0);
     this.uniforms.uBones.value[BONE.handbrake].setPosition(this.brake);
 
@@ -149,7 +157,20 @@ export class Cockpit {
     this.windscreen = new Windscreen(room.glass, this.plan);
     this.own.add(this.windscreen.mesh);
     this.group.add(this.cabin, this.own);
+    this.setGearbox('AUTO');
     this.look(false, false);
+  }
+
+  /** A stick and a third pedal are only there for a driver who shifts with them, and paddles for one who wants those. */
+  setGearbox(mode: TransmissionMode) {
+    if (mode === this.gearbox) return;
+    this.gearbox = mode;
+    const bones = this.uniforms.uBones.value, manual = mode === 'MANUAL';
+    for (const bone of [BONE.manual, BONE.clutch]) bones[bone].copy(manual ? THERE : GONE);
+    bones[BONE.automatic].copy(manual ? GONE : THERE);
+    bones[BONE.lever].copy(manual ? THERE.clone().setPosition(this.stick) : GONE);
+    this.arms.setStick(manual);
+    this.steer(0);
   }
 
   /** Tells the material where the car stands, and which street lamps shine in, just before it is drawn. */
@@ -186,8 +207,11 @@ export class Cockpit {
   private steer(angle: number, pulled = 0) {
     const bones = this.uniforms.uBones.value, wheel = bones[BONE.wheel];
     wheel.copy(this.mount).multiply(turn.makeRotationZ(angle));
+    const paddles = this.gearbox === 'SEMI' || (this.gearbox !== 'MANUAL' && this.hasPaddles);
     for (const side of [-1, 1]) {
-      bones[side < 0 ? BONE.leftPaddle : BONE.rightPaddle].makeRotationAxis(Y, pulled === side ? side * -0.13 : 0).setPosition(side * PADDLE.x, PADDLE.y, PADDLE.z + (pulled === side ? 0.008 : 0)).premultiply(wheel);
+      const paddle = bones[side < 0 ? BONE.leftPaddle : BONE.rightPaddle];
+      if (!paddles && this.gearbox) paddle.copy(GONE);
+      else paddle.makeRotationAxis(Y, pulled === side ? side * -0.13 : 0).setPosition(side * PADDLE.x, PADDLE.y, PADDLE.z + (pulled === side ? 0.008 : 0)).premultiply(wheel);
     }
     this.arms.pose(bones, angle);
   }
@@ -266,7 +290,11 @@ export class Cockpit {
     const { player, weather, zone } = drive, bones = this.uniforms.uBones.value;
     this.uniforms.uSunIn.value.copy(toSun);
     const { speedKmh } = player;
-    // In a car with a stick somebody has to move it, also when the game chooses the gears
+    this.setGearbox(player.transmissionMode);
+    if (player.transmissionMode === 'MANUAL') {
+      this.clutch += clamp((drive.input.clutch ? 1 : 0) - this.clutch, -dt * 7, dt * 9);
+      bones[BONE.clutch].makeTranslation(0, -0.05 * this.clutch, -0.075 * this.clutch);
+    }
     this.arms.shift(dt, player.gear, true, bones[BONE.lever], this.stick);
     this.steer(clamp(-player.view.steer * 1.5, -1.7, 1.7), player.paddleAnimTimer > 0 ? Math.sign(player.paddleAnimDir) : 0);
     bones[BONE.handbrake].makeRotationAxis(X, player.handbrake * 0.42).setPosition(this.brake);

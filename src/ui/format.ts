@@ -10,9 +10,13 @@ const moneyFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 export const formatMoney = (amount: number) => `$${moneyFormat.format(Math.floor(amount))}`;
 
 const MILES_PER_KM = 0.621371;
+const FEET_PER_METRE = 3.28084;
+export const formatHeight = (metres: number, metric: boolean) => (metric ? `${Math.round(metres)} m` : `${Math.round(metres * FEET_PER_METRE)} ft`);
+
 /** What one has or needs for a goal, with its unit. */
 export function goalAmount({ unit }: Goal, amount: number, metric: boolean) {
   if (unit === 'kmh') return formatSpeed(amount, metric);
+  if (unit === 'm') return formatHeight(amount, metric);
   if (unit === 'km') return `${moneyFormat.format(Math.floor(metric ? amount : amount * MILES_PER_KM))} ${metric ? 'km' : 'mi'}`;
   return moneyFormat.format(Math.floor(amount));
 }

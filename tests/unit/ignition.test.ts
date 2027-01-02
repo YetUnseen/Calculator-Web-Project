@@ -5,13 +5,14 @@ import { Drive, type DriveEvents } from '../../src/sim/Drive';
 import { HighwayEconomy } from '../../src/sim/economy';
 import { RoadFeatures } from '../../src/sim/roadFeatures';
 import { CityRouteController } from '../../src/sim/route';
+import type { TransmissionMode } from '../../src/sim/types';
 
 const STEP = 1 / 60;
 
-function park(car: string) {
+function park(car: string, gearbox: TransmissionMode = 'AUTO') {
   const route = new CityRouteController(), economy = new HighwayEconomy(new SaveFile(null)), turns: string[] = [];
   economy.state.bank = 1e6;
-  assert.ok(economy.buyCar(car).ok);
+  assert.ok(economy.buyCar(car).ok && economy.setTransmission(gearbox));
   const drive = new Drive(route, new RoadFeatures(route), economy, { key: ({ turn }: DriveEvents['key']) => turns.push(turn) }, 3);
   drive.trafficLevel = 4;
   drive.restart();
@@ -57,7 +58,7 @@ test('an automatic starts with the brake held, and does not back up because of i
 });
 
 test('a manual starts with the clutch down or in neutral', () => {
-  const { drive, player, turns, go } = park('starter_hatch');
+  const { drive, player, turns, go } = park('starter_hatch', 'MANUAL');
   go(0.1, { brake: 1 });
   drive.turnKey();
   assert.equal(player.ignition, 'OFF');
@@ -77,7 +78,7 @@ test('a manual starts with the clutch down or in neutral', () => {
   assert.deepEqual(turns, ['clutch', 'starts', 'stops', 'starts']);
 });
 
-test('a crash stops the engine, starting again elsewhere does not', () => {
+test('a crash stops the engine, and it runs again for whoever starts over', () => {
   const { drive, player, go } = park('m5_v8');
   go(0.1, { brake: 1 });
   drive.turnKey();
@@ -87,6 +88,13 @@ test('a crash stops the engine, starting again elsewhere does not', () => {
   player.crashed = true;
   go(0.5);
   assert.equal(player.ignition, 'OFF');
+  drive.restart();
+  assert.equal(player.ignition, 'ON');
+  go(3, { throttle: 1 });
+  assert.ok(player.speed > 5, 'and drives at once');
+  // An engine that was never started is not running just because one starts over
+  player.speed = 0;
+  player.stall();
   drive.restart();
   assert.equal(player.ignition, 'OFF');
   assert.equal(player.rpm, 0);

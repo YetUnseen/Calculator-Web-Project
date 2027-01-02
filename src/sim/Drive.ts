@@ -3,7 +3,8 @@ import { flowAt, newFlow, type Flow } from './flow';
 import { clamp, hash01 } from '../core/math';
 import type { CarDef } from '../data/cars';
 import type { D100Map, Turning } from './d100';
-import { BARRIER, BARRIER_COST, BARRIER_KMH, isTolled, tollBetween } from './tolls';
+import { flightOf } from './fling';
+import { BARRIER, BARRIER_COST, BARRIER_KMH, BARRIER_UP, isTolled, tollBetween } from './tolls';
 import { DAILY_METRES, dayOf } from '../data/daily';
 import type { DriveMode } from '../data/driveModes';
 import type { Goal, GoalId } from '../data/goals';
@@ -241,8 +242,10 @@ export class Drive {
   }
 
   /** Starts over from the beginning of the highway. */
+  /** Starts over, with the engine running if it was a crash that stopped it. */
   restart() {
-    if (!this.player.crashed) this.economy.resetCrashStreak();
+    if (this.player.crashed) this.player.ignition = 'ON';
+    else this.economy.resetCrashStreak();
     this.releaseControls();
     this.route.radars = { seed: this.roomRadars ?? this._rollSeed(), shared: this.roomRadars !== null };
     this.route.resetRoute();
@@ -279,10 +282,10 @@ export class Drive {
     }
   }
 
-  /** Switches between shifting by itself and the paddles, in a car that has both. */
+  /** Changes who shifts: the car, the driver with paddles, or the driver with a stick and a clutch. Refused if the room wants it otherwise. */
   setTransmission(mode: TransmissionMode) {
     if (!this.economy.setTransmission(mode)) return false;
-    this.player.setTransmissionMode(mode);
+    this.fitCar();
     return true;
   }
 
@@ -312,6 +315,11 @@ export class Drive {
     if (dir > 0) this.player.shiftUp(this.input.clutch);
     else this.player.shiftDown(this.input.clutch);
     return true;
+  }
+
+  /** Moves the stick of a manual to a gear: -1 for reverse, 0 for neutral. Returns whether it is in that gear now. */
+  putInGear(gear: number) {
+    return this.player.putInGear(gear, this.input.clutch);
   }
 
   /** Turns a signal on, or off if it already is. */
@@ -674,7 +682,8 @@ export class Drive {
       const due = entry || this._tollFrom === null ? 0 : this._tollSoFar + tollBetween(this._tollFrom, gate);
       this._tollSoFar = 0;
       this._tollFrom = entry ? gate : null;
-      if (!broken) this._count('tolls');
+      if (broken) this._count('barrier', Math.round(flightOf(BARRIER_UP, player.speed)));
+      else this._count('tolls');
       this._emit('toll', { name, entry, due, paid: economy.payToll(due), broken, d: player.d, speed: player.speed });
     }
   }

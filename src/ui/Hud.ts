@@ -1,6 +1,7 @@
 import { DRIVE_MODES } from '../data/driveModes';
 import { Cluster } from '../cockpit/screens';
 import { clamp } from '../core/math';
+import { GearStick } from '../input/GearStick';
 import type { Dashboard } from './Dashboard';
 import { Live, byId } from './dom';
 
@@ -51,7 +52,8 @@ export class Hud {
   private readonly checks = ['sig-battery', 'sig-oil', 'sig-engine'].map(live);
   private readonly tip = live('hud-tip');
   private readonly tipText = live('hud-tip-text');
-  private readonly clutch = live('hud-clutch-pill');
+  private readonly manual = live('hud-manual');
+  private readonly pedals = (['clutch', 'brake', 'gas'] as const).map((id) => live(`pedal-${id}`));
   private readonly limit = live('hud-limit');
   private readonly limitNumber = live('hud-limit-num');
   private readonly digital = live('hud-digital-cluster');
@@ -75,9 +77,12 @@ export class Hud {
 
   private readonly analog = byId<HTMLCanvasElement>('hud-analog-cluster');
   private readonly dials = new Cluster(true);
+  private readonly sticks: readonly GearStick[];
   private readonly dialPicture = this.analog.getContext('2d') as CanvasRenderingContext2D;
 
-  constructor() {
+  /** @param putInGear moves the gear stick, and says whether it went there */
+  constructor(putInGear: (gear: number) => boolean) {
+    this.sticks = ['hud-stick', 'touch-stick'].map((id) => new GearStick(byId(id), putInGear));
     this.analog.width = this.dials.canvas.width;
     this.analog.height = this.dials.canvas.height;
   }
@@ -123,6 +128,12 @@ export class Hud {
       this.assistMode.toggle('limiter', dash.assistMode === 'limit');
     }
     this.dash.show(!inside);
+    this.manual.show(dash.transmission === 'MANUAL');
+    if (dash.transmission === 'MANUAL') {
+      this.manual.toggle('alone', inside);
+      [dash.clutchPressed ? 1 : 0, dash.brake, dash.throttle].forEach((down, i) => this.pedals[i].style('--down', down.toFixed(2)));
+      for (const stick of this.sticks) stick.show(dash.gearNumber);
+    }
     if (!inside) this.updateDash(dash);
     // Read by screen readers and tests, whichever way it is shown
     else this.speed.text(String(dash.speed));
@@ -149,11 +160,10 @@ export class Hud {
     this.parked.toggle('on', dash.handbrakeOn);
     this.parked.show(dash.handbrakeOn);
     for (const lamp of this.checks) lamp.show(dash.checkLit);
-    this.clutch.show(dash.transmission === 'MANUAL');
-    this.clutch.toggle('on', dash.clutchPressed);
 
     this.limitNumber.text(String(dash.limit));
     this.limit.toggle('over', dash.speeding);
+    this.limit.style('--new', dash.limitNew.toFixed(2));
     this.note.text(dash.onShoulder ? 'Shoulder, no pay' : '');
 
     this.speed.text(String(dash.speed));

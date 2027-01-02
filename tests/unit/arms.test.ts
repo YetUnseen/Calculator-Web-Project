@@ -9,9 +9,10 @@ import type { Rim } from '../../src/cockpit/wheel';
 
 const EYE = new Vector3(-0.36, 1.12, 2.1), PIVOT = new Vector3(0, 0.56, 1.86);
 
-function seat(r: number, knob: number | null) {
+function seat(r: number, knob?: number) {
   const rim = { r, whole: true, at: (a: number) => [Math.sin(a) * r, Math.cos(a) * r], out: (a: number) => [Math.sin(a), Math.cos(a)] } as unknown as Rim;
-  const arms = new Arms(rim, EYE, knob), bones = Array.from({ length: BONES }, () => new Matrix4());
+  const arms = new Arms(rim, EYE, knob ?? 0), bones = Array.from({ length: BONES }, () => new Matrix4());
+  arms.setStick(knob !== undefined);
   const mount = new Matrix4().makeRotationX(-0.38).setPosition(EYE.x, 0.84, 1.66), inverse = mount.clone().invert();
   const step = (gear: number, angle = 0, dt = 1 / 60) => {
     bones[BONE.wheel].copy(mount).multiply(new Matrix4().makeRotationZ(angle));
@@ -25,7 +26,7 @@ function seat(r: number, knob: number | null) {
 
 test('both hands stay on the rim however far it is turned, and nobody has to lean far', () => {
   for (const r of [0.158, 0.183, 0.225]) {
-    const { bones, step, off } = seat(r, null);
+    const { bones, step, off } = seat(r);
     for (let angle = -1.7; angle <= 1.7; angle += 0.17) {
       step(3, angle);
       assert.ok(off(BONE.leftHand) < 1e-6 && off(BONE.rightHand) < 1e-6);

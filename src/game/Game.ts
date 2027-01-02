@@ -14,12 +14,12 @@ import { LiveTraffic } from './LiveTraffic';
 import { readD100, type D100Map } from '../sim/d100';
 import type { RoadChoice } from '../save/saveData';
 import { Connection, serverAddress, type Link } from '../online/Connection';
-import { roomCars, type DriverInfo, type RoomConfig, type ToGame } from '../online/protocol';
+import type { DriverInfo, RoomConfig, ToGame } from '../online/protocol';
 import { Session } from '../online/Session';
 import { CAMERA_INTERIOR, CAMERA_NAMES } from '../render/CameraRig';
 import { View, type DrawOptions } from '../render/View';
 import { loadFullModel } from '../vehicles/models';
-import { QUALITY_MODES, SaveFile, browserStorage, type SeatConfig } from '../save/saveData';
+import { QUALITY_MODES, SaveFile, TRANSMISSION_MODES, browserStorage, type SeatConfig } from '../save/saveData';
 import { makeDefaultTouch, type TouchSettings } from '../save/touch';
 import { Drive } from '../sim/Drive';
 import { HighwayEconomy } from '../sim/economy';
@@ -191,7 +191,12 @@ export class Game {
     const { economy, view } = this;
     this.audio = new GameAudio({ muted: economy.settings.muted });
     this.toasts = new Toasts();
-    this.hud = new Hud();
+    this.hud = new Hud((gear) => {
+      if (this.state !== 'driving') return false;
+      const moved = this.drive.player.gear !== gear && this.drive.putInGear(gear);
+      if (moved && this.usesTouch && this.economy.settings.touch.vibration) navigator.vibrate?.(12);
+      return moved;
+    });
     this.feedback = new Feedback({
       audio: this.audio,
       toasts: this.toasts,
@@ -715,7 +720,7 @@ export class Game {
     economy.asMade = !room.tuned;
     if (anew) this.applyWeather(room.weather);
     else this.view.changeWeather(room.weather, ROOM_WEATHER_SECONDS);
-    economy.mustShift = room.gearbox !== 'ANY';
+    economy.gearboxRule = room.gearbox;
     if (room.inside && economy.settings.camera !== CAMERA_INTERIOR) economy.changeSetting('camera', CAMERA_INTERIOR);
     const { lent } = economy;
     this.settleCar();
@@ -732,13 +737,11 @@ export class Game {
   /** Lends the player a car when the room does not allow theirs. */
   private settleCar() {
     const { economy } = this;
-    const cars = this.session ? roomCars(this.session.room) : [], { activeCarId, ownedCars } = economy.state;
+    const cars = this.session?.room.cars ?? [], { activeCarId, ownedCars } = economy.state;
     if (!cars.length || cars.includes(activeCarId)) economy.lent = null;
     else if (!economy.lent || !cars.includes(economy.lent)) {
-      // The one wished for, the same car with the other gearbox, or else one of the player's own
-      const { model } = economy.getCarDef(activeCarId);
-      economy.lent = cars.find((car) => car === this.entry?.car) ?? cars.find((car) => economy.getCarDef(car).model === model)
-        ?? cars.find((car) => ownedCars.includes(car)) ?? cars[0];
+      // The one wished for, or else one of the player's own
+      economy.lent = cars.find((car) => car === this.entry?.car) ?? cars.find((car) => ownedCars.includes(car)) ?? cars[0];
     }
   }
 
@@ -753,7 +756,7 @@ export class Game {
     this.rooms.setSession(null);
     this.rooms.say(why);
     economy.asMade = false;
-    economy.mustShift = false;
+    economy.gearboxRule = 'ANY';
     economy.lent = null;
     drive.grip = 1;
     drive.player.damageScale = 1;
@@ -1140,7 +1143,9 @@ export class Game {
         this.setCamera((settings.camera + 1) % CAMERA_NAMES.length);
         return true;
       case 'transmission': {
-        this.setTransmission(this.economy.getTransmission() === 'AUTO' ? 'SEMI' : 'AUTO');
+        // The next one that the room allows, if there is a room
+        const now = TRANSMISSION_MODES.indexOf(this.economy.getTransmission());
+        this.setTransmission([1, 2].map((k) => TRANSMISSION_MODES[(now + k) % TRANSMISSION_MODES.length]).find((mode) => this.economy.allows(mode)) ?? 'AUTO');
         return true;
       }
       case 'driveMode':
@@ -1197,7 +1202,7 @@ export class Game {
       case 'shiftDown':
         if (!drive.shift(id === 'shiftUp' ? 1 : -1)) {
           const how = this.usesTouch ? 'open setup' : `press ${keyName(this.economy.settings.bindings.transmission)}`;
-          this.toasts.message(this.economy.gearbox === 'PADDLES' ? `The gearbox is automatic, ${how} for the paddles` : 'This car only shifts by itself', 1.6);
+          this.toasts.message(`The car shifts by itself, ${how} to shift yourself`, 1.6);
         }
         break;
       case 'signalLeft':
@@ -1281,7 +1286,7 @@ export class Game {
       return `Hold ${manual ? named('Clutch', 'clutch', 'A') : named('Brake', 'brake', 'LT')} and press ${start}`;
     }
     if (manual && player.ignition === 'ON' && player.shiftPrompt > 0 && economy.state.goals.manual.have < 2) {
-      return `Hold ${named('Clutch', 'clutch', 'A')} and press ${name('shiftUp', 'Gear +', 'RB')} for the next gear`;
+      return `Hold ${named('Clutch', 'clutch', 'A')} and ${this.usesTouch ? `move the stick to ${player.gear + 1}` : `press ${name('shiftUp', '', 'RB')} for the next gear`}`;
     }
     return '';
   }
@@ -1312,10 +1317,8 @@ export class Game {
   }
 
   private setTransmission(mode: TransmissionMode) {
-    const { gearbox, mustShift } = this.economy;
     if (this.drive.setTransmission(mode)) this.changed(`Gearbox: ${GEARBOX_NAMES[mode]}`);
-    else if (gearbox === 'PADDLES' && mustShift) this.roomDecides();
-    else this.toasts.message(gearbox === 'MANUAL' ? 'This car is a manual' : 'This car only shifts by itself', 1.6);
+    else this.roomDecides();
   }
 
   private applyWeather(index: number) {
@@ -1423,7 +1426,6 @@ export class Game {
     this.settingsPanels.sync({
       camera: settings.camera,
       transmission,
-      gearbox: economy.gearbox,
       driveMode: drive.player.driveMode,
       steering: settings.steering,
       weather: !this.session && settings.weatherChanges ? -1 : this.conditions.weather,

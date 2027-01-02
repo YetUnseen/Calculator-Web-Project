@@ -6,6 +6,10 @@ const BOUNCE = 0.34, SCRAPE = 0.62;
 /** It lies still once it lands more slowly than this. */
 const STILL = 1.1;
 
+const upwards = (speed: number) => clamp(7.2 + speed * 0.19, 8, 17);
+/** How high a thing at the height `up` flies when a car hits it at so many metres a second. */
+export const flightOf = (up: number, speed: number) => up + upwards(speed) ** 2 / (2 * GRAVITY);
+
 /** Something that a car has hit flies off: where it is from where it was, in metres, and how it is turned. */
 export class Flung {
   /** Along the road, across it, and above the ground. */
@@ -37,7 +41,7 @@ export class Flung {
     // Well ahead of the car, so that whoever is in it sees it go up and come down
     this.alongV = speed * 1.02 + 15 * light;
     this.acrossV = (chance - 0.5) * 2.4;
-    this.upV = clamp(7.2 + speed * 0.19, 8, 17) * light;
+    this.upV = upwards(speed) * light;
     this.rollV = (6.5 + chance * 4) * light;
     this.yawV = (chance - 0.5) * 7;
   }

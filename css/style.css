@@ -215,10 +215,8 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 #sig-left .icon, #sig-right .icon, #sig-hazard .icon { width: 26px; height: 26px; }
 #sig-left.on, #sig-right.on { color: #2dff7e; filter: drop-shadow(0 0 6px rgba(45, 255, 126, .75)); }
 #sig-hazard.on { filter: drop-shadow(0 0 6px rgba(229, 57, 44, .9)); }
-.clutch { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; color: var(--dim); }
-.clutch.on { color: var(--amber); }
 .dash-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
-.limit { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 9px; border: 5.5px solid #c62a22; border-radius: 50%; background: #f4f4f2; color: #15181a; font: 700 18px/1 var(--narrow); letter-spacing: -.02em; }
+.limit { --new: 0; transform: scale(calc(1 + .3 * var(--new))); display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 9px; border: 5.5px solid #c62a22; border-radius: 50%; background: #f4f4f2; color: #15181a; font: 700 18px/1 var(--narrow); letter-spacing: -.02em; }
 .limit.over { box-shadow: 0 0 0 3px var(--red); }
 .dash-digital { display: flex; align-items: flex-end; gap: 18px; }
 .mode { min-height: 22px; margin-right: 8px; padding: 1px 8px 0; border-radius: 4px; background: rgba(243, 241, 234, .12); font: 600 14px/20px var(--narrow); }
@@ -241,10 +239,35 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 .dash-foot #hud-note { margin-right: auto; font-weight: 600; color: var(--amber); }
 .dash-foot .alarm { color: #ff7a6e; }
 .streak { color: var(--green); font-weight: 600; }
-/* The dials have the sign between them */
 .condition { color: var(--amber); }
 .dash-analog { width: 372px; height: auto; margin: 0 -6px 4px -8px; }
+/* The dials have the sign between them */
 html.analog .limit { display: none; }
+
+/* With a manual gearbox: three pedals that go down as they are pressed, the clutch on the left, and the stick */
+.manual-panel { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 166px); display: flex; align-items: flex-end; gap: 16px; padding: 12px 14px 10px; border-radius: 8px; background: var(--panel); }
+html.analog .manual-panel { bottom: calc(var(--safe-b) + 222px); }
+.manual-panel.alone, html.analog .manual-panel.alone { bottom: var(--safe-b); }
+.manual-pedals { display: flex; align-items: flex-end; gap: 8px; }
+.pedal { --down: 0; display: grid; justify-items: center; align-content: end; gap: 3px; width: 46px; height: 108px; font: 600 13px/1.1 var(--narrow); color: var(--dim); perspective: 160px; }
+.pedal i { width: 34px; height: 46px; border-radius: 5px; background: repeating-linear-gradient(0deg, transparent 0 5px, rgba(18, 21, 23, .55) 5px 7px), #b9c0c4; box-shadow: 0 calc(6px - 5px * var(--down)) 0 #4a5257; transform: translateY(calc(5px * var(--down))) rotateX(calc(-34deg * var(--down))) scale(calc(1 - .06 * var(--down))); transform-origin: bottom; }
+.pedal-gas i { width: 26px; height: 62px; }
+#pedal-clutch i { background-color: #e7b04a; }
+.pedal i { filter: brightness(calc(.72 + .5 * var(--down))); }
+.pedal kbd { min-width: 0; color: var(--ink); }
+.manual-stick { text-align: center; }
+.manual-stick p { margin-top: 3px; font-size: 12.5px; color: var(--dim); }
+.stick { width: 132px; touch-action: none; pointer-events: auto; cursor: grab; -webkit-user-select: none; user-select: none; }
+.stick svg { display: block; width: 100%; pointer-events: none; }
+.stick .gate { fill: none; stroke: #0b0d0e; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+.stick .slot { fill: #0b0d0e; }
+.stick text { fill: rgba(243, 241, 234, .8); font: 700 16px var(--narrow); text-anchor: middle; dominant-baseline: central; }
+.stick .knob { transition: transform .09s ease-out; }
+.stick .knob circle { fill: #e9ebe6; stroke: #767d80; stroke-width: 2.5; }
+.stick .knob text { fill: #15181a; font-size: 20px; }
+#touch-stick, html.touch .manual-panel, html:not(.manual) .manual-panel { display: none; }
+html.manual #touch-stick { display: block; width: 168px; padding: 8px; border-radius: 12px; background: rgba(18, 21, 23, .62); }
+html.manual .touch-paddle { display: none; }
 
 /* --- Panels beside the road ------------------------------------------------------------- */
 
@@ -278,7 +301,6 @@ html.analog .limit { display: none; }
 #pause-tab-controls .settings { margin-bottom: 24px; }
 @media (hover: none) { html.touch #pause-tab-controls > :not(.settings) { display: none; } }
 .settings .sub { margin: 10px 0 7px; font-weight: 500; }
-.settings [data-gearbox-note] { margin: 0; font-weight: 400; color: var(--dim); }
 .settings .pair { margin-top: 12px; }
 .slider.first { padding-top: 10px; }
 .slider[hidden] { display: none; }
@@ -536,7 +558,7 @@ html.touch .touch-only { display: block; }
 .touch-flash { width: 64px; height: 64px; align-self: end; }
 .touch-btn, .touch-steer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .touch-gas { background: rgba(11, 90, 64, .85); }
-.touch-clutch { width: 100%; }
+.touch-clutch { width: 92px; height: 96px; background: rgba(150, 96, 12, .9); }
 html:not(.manual) .touch-clutch, .touch-start { display: none; }
 .touch-start { min-height: 56px; background: var(--amber); color: #15130c; }
 html.key-shown:not(.manual) .touch-left .touch-start, html.key-shown.manual .touch-right .touch-start { display: grid; }
@@ -569,6 +591,19 @@ html.touch .limit { width: 38px; height: 38px; margin-bottom: 6px; border-width:
 html.touch .revs { margin-bottom: 3px; }
 html.touch .dash-foot { min-height: 0; }
 html.touch .dash-analog { width: 260px; }
+html.touch.analog .tip { bottom: calc(var(--safe-b) + 152px); }
+@media (min-width: 1000px) and (min-height: 600px) {
+  html.touch .dash-analog { width: 340px; }
+  html.touch.analog .tip { bottom: calc(var(--safe-b) + 184px); }
+}
+/* On a tablet held upright the dials go above the buttons on the right, which reach under them */
+@media (min-width: 721px) and (max-width: 999px) and (orientation: portrait) {
+  html.touch .dash { bottom: calc(var(--safe-b) + 260px); }
+  html.touch .tip, html.touch.analog .tip { bottom: calc(var(--safe-b) + 440px); }
+}
+@media (max-width: 860px) and (orientation: landscape) {
+  html.touch .dash-analog { width: 220px; }
+}
 html.touch .assist { bottom: auto; top: calc(var(--safe-t) + 50px); left: auto; right: calc(var(--safe-r) + var(--map-room)); transform: none; }
 html.touch .tool { padding: 0 13px; height: 42px; }
 
@@ -576,6 +611,9 @@ html.touch .tool { padding: 0 13px; height: 42px; }
 @media (max-height: 560px) {
   :root { --edge: 10px; --map: clamp(132px, 19vw, 176px); }
   .mirror { width: 210px; border-width: 4px; }
+  html.touch.manual { --map: 112px; }
+  html.manual #touch-stick { width: 124px; padding: 6px; }
+  .touch-clutch { height: 80px; }
   .hud-top { gap: 6px; }
   .map-line { padding: 2px 7px 1px; font-size: 12.5px; }
   .alerts { top: calc(var(--safe-t) + 48px); max-width: 32vw; }
@@ -591,19 +629,6 @@ html.touch .tool { padding: 0 13px; height: 42px; }
   .menu-side { width: 290px; }
   .garage-car p { display: none; }
   .garage-car h3 { font-size: 30px; }
-html.touch.analog .tip { bottom: calc(var(--safe-b) + 152px); }
-@media (min-width: 1000px) and (min-height: 600px) {
-  html.touch .dash-analog { width: 340px; }
-  html.touch.analog .tip { bottom: calc(var(--safe-b) + 184px); }
-}
-/* On a tablet held upright the dials go above the buttons on the right, which reach under them */
-@media (min-width: 721px) and (max-width: 999px) and (orientation: portrait) {
-  html.touch .dash { bottom: calc(var(--safe-b) + 260px); }
-  html.touch .tip, html.touch.analog .tip { bottom: calc(var(--safe-b) + 440px); }
-}
-@media (max-width: 860px) and (orientation: landscape) {
-  html.touch .dash-analog { width: 220px; }
-}
   .garage-panel { width: 300px; }
   .garage::before { width: 316px; }
   .garage-car { left: 336px; column-gap: 20px; grid-template-columns: 1fr minmax(190px, 220px); }
@@ -665,6 +690,9 @@ html.touch.analog .tip { bottom: calc(var(--safe-b) + 152px); }
   .touch-pedal { width: 16.5vw; min-width: 0; }
   html.touch .dash { bottom: calc(var(--safe-b) + 246px); }
   html.touch:not(.automatic) .dash { bottom: calc(var(--safe-b) + 300px); }
+  html.touch.manual .dash { bottom: calc(var(--safe-b) + 362px); }
+  html.touch .tip, html.touch.analog .tip { bottom: calc(var(--safe-b) + 400px); }
+  html.touch.manual .tip { bottom: calc(var(--safe-b) + 510px); }
   .garage::before { inset: auto 0 0 0; width: auto; height: 46%; }
   .garage-panel { width: auto; right: 0; top: 54%; padding: 14px 20px 24px; }
   .garage-head { flex-wrap: wrap; gap: 4px 16px; height: auto; padding: var(--safe-t) 20px 0; }
