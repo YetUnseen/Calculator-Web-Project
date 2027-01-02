@@ -413,6 +413,23 @@ export class HighwayEconomy {
 
   /** Pays a toll, as far as there is money. It is no fault, so it costs nothing else. Returns what was paid. */
   payToll(amount: number) {
+    return this._take(amount);
+  }
+
+  /** What winning a fight is worth, and a little of the streak. */
+  winFight(prize: number) {
+    this._bumpStreak(0.15);
+    this._earn(prize);
+    this.save();
+    return prize;
+  }
+
+  /** Whoever loses one is a bit poorer afterwards, but only by what there is. */
+  loseFight(amount: number) {
+    return this._take(amount);
+  }
+
+  private _take(amount: number) {
     const paid = Math.min(Math.floor(this.state.bank), Math.max(0, Math.round(amount)));
     this.state.bank -= paid;
     this.save();

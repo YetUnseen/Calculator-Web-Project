@@ -29,6 +29,7 @@ export const ACTIONS: readonly Action[] = [
   { id: 'driveMode', group: 'Driving & Shifting', label: 'Drive Mode (Sport, Track ...)', key: 'Digit1' },
   { id: 'cruise', group: 'Driving & Shifting', label: 'Cruise Control', key: 'KeyU' },
   { id: 'limiter', group: 'Driving & Shifting', label: 'Speed Limiter', key: 'KeyY' },
+  { id: 'getOut', group: 'Driving & Shifting', label: 'Get Out / Call a Driver Out (Standing)', key: 'KeyJ' },
   { id: 'assistDown', group: 'Driving & Shifting', label: 'Cruise / Limit −5', key: 'Minus', alternates: ['BracketLeft', 'NumpadSubtract'], repeat: true },
   { id: 'assistUp', group: 'Driving & Shifting', label: 'Cruise / Limit +5', key: 'Digit5', alternates: ['Equal', 'BracketRight', 'Numpad5', 'NumpadAdd'], repeat: true },
 
@@ -51,6 +52,16 @@ export const ACTIONS: readonly Action[] = [
   { id: 'restart', group: 'Cameras & Menus', label: 'Restart Drive', key: 'KeyR' },
   { id: 'photo', group: 'Cameras & Menus', label: 'Photo Mode', key: 'KeyO' },
   { id: 'pause', group: 'Cameras & Menus', label: 'Pause (Esc always works)', key: 'KeyP' }
+];
+
+/** What the keys do in a fight, whatever they are for on the road. */
+export const FIGHT_ACTIONS: readonly (Action & { alternates: string[] })[] = [
+  { id: 'fightLeft', group: 'Fight', label: 'Move Left', key: 'KeyA', alternates: ['ArrowLeft'], held: true },
+  { id: 'fightRight', group: 'Fight', label: 'Move Right', key: 'KeyD', alternates: ['ArrowRight'], held: true },
+  { id: 'fightPunch', group: 'Fight', label: 'Punch', key: 'KeyJ', alternates: ['Space', 'Enter'] },
+  { id: 'fightBlock', group: 'Fight', label: 'Block', key: 'KeyK', alternates: ['KeyS', 'ArrowDown'], held: true },
+  { id: 'fightDodge', group: 'Fight', label: 'Dodge', key: 'KeyL', alternates: ['KeyW', 'ArrowUp'] },
+  { id: 'pause', group: 'Fight', label: 'Pause', key: 'Escape', alternates: ['KeyP'] }
 ];
 
 export const DEFAULT_BINDINGS: Readonly<Bindings> = Object.freeze(Object.fromEntries(ACTIONS.map(({ id, key }) => [id, key])));

@@ -114,6 +114,9 @@ export interface RoadUser {
 
 /** How someone drives, see `TEMPERS` in traffic.ts. */
 export type Temper = 'calm' | 'commuter' | 'brisk' | 'spirited' | 'heavy';
+/** Somebody whom the player has annoyed: on the way to the shoulder, out of the car and waiting there, or sitting beside it after a fight. */
+export type Feud = '' | 'pulls over' | 'out' | 'beaten';
+
 /** Keeping its lane, wanting to leave it, or on the way over; EXITING on its way off the road, MERGING coming onto it, CALLING at a bus stop. */
 export type LaneState = 'KEEP' | 'SIGNALING' | 'CHANGING' | 'EXITING' | 'MERGING' | 'CALLING';
 
@@ -199,6 +202,12 @@ export interface Npc extends RoadUser {
   turned: number;
   /** Seconds a wreck stays where it is; counts only after a hard blow. */
   wreck: number;
+  /** How angry the player's lights have made them, 0 to 1, what comes of it, and for how many seconds so far. */
+  anger: number;
+  feud: Feud;
+  feudTime: number;
+  /** They have had their quarrel, or do not want one. */
+  settled: boolean;
   /** Seconds of driving slowly after a knock. */
   shaken: number;
 

@@ -719,6 +719,43 @@ export class GameAudio {
     for (const at of [0.25, 1.15]) this._tone({ type: 'sawtooth', at, frequency: 620, steps: [[980, 0.2], [1320, 0.45], [980, 0.65]], volume: 0.022, length: 0.9 });
   }
 
+  /** Somebody else leans on the horn: short, or long and more than once. */
+  playAngryHorn(angry: boolean) {
+    if (!this._mayPlay('angryHorn', 1.2)) return;
+    for (const [at, length] of angry ? [[0.1, 0.2], [0.36, 0.2], [0.62, 0.85]] : [[0.12, 0.3]]) {
+      for (const frequency of [372, 468]) this._tone({ type: 'sawtooth', at, frequency, volume: [[0, QUIET], [0.015, 0.03], [length - 0.05, 0.03]], length });
+    }
+  }
+
+  /** A fist through the air. */
+  playSwing(wide: boolean) {
+    if (!this._mayPlay('swing', 0.04)) return;
+    this._burst({ frequency: wide ? 620 : 900, slideTo: [wide ? 1500 : 1900, 0.1], q: 1.1, volume: [[0, QUIET], [0.05, wide ? 0.1 : 0.07]], length: wide ? 0.19 : 0.14 });
+  }
+
+  /** A punch that lands: on somebody, or on their arms. */
+  playPunch(blow: 'hit' | 'hard' | 'blocked' | 'broken') {
+    if (!this._mayPlay('punch', 0.03)) return;
+    if (blow === 'blocked') {
+      this._burst({ filter: 'lowpass', frequency: 620, q: 0.8, volume: 0.2, length: 0.07 });
+      this._tone({ type: 'sine', frequency: 190, slideTo: [95, 0.06], volume: 0.12, length: 0.08 });
+      return;
+    }
+    const k = blow === 'hit' ? 1 : 1.5;
+    this._tone({ type: 'sine', frequency: 165, slideTo: [48, 0.1], volume: 0.26 * k, length: 0.11 + 0.04 * k });
+    this._burst({ frequency: 1500, slideTo: [480, 0.05], q: 0.7, volume: 0.17 * k, length: 0.07 });
+    this._burst({ at: 0.012, filter: 'lowpass', frequency: 420, q: 0.7, volume: 0.24 * k, length: 0.1 });
+  }
+
+  /** Somebody goes down. */
+  playFall() {
+    if (!this._mayPlay('fall', 0.5)) return;
+    for (const [at, k] of [[0.5, 0.6], [0.86, 1]]) {
+      this._tone({ type: 'sine', at, frequency: 105, slideTo: [38, 0.12], volume: 0.2 * k, length: 0.16 });
+      this._burst({ at, filter: 'lowpass', frequency: 520, q: 0.7, volume: 0.16 * k, length: 0.14 });
+    }
+  }
+
   playRadarPass() {
     if (!this._mayPlay('radarPass', 0.17)) return;
     this._tone({ type: 'sine', frequency: 660, steps: [[880, 0.07]], volume: 0.04, length: 0.16 });

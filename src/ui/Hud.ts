@@ -17,6 +17,8 @@ export interface HudOptions {
   status: string;
   /** What the driver has to do now, such as starting the engine, or nothing. */
   tip: string;
+  /** What the button to get out of the car says, or nothing if there is nobody to get out for. */
+  out: string;
 }
 
 const live = (id: string) => new Live(id);
@@ -52,6 +54,8 @@ export class Hud {
   private readonly checks = ['sig-battery', 'sig-oil', 'sig-engine'].map(live);
   private readonly tip = live('hud-tip');
   private readonly tipText = live('hud-tip-text');
+  private readonly out = live('btn-out');
+  private readonly outText = live('btn-out-text');
   private readonly manual = live('hud-manual');
   private readonly pedals = (['clutch', 'brake', 'gas'] as const).map((id) => live(`pedal-${id}`));
   private readonly limit = live('hud-limit');
@@ -98,7 +102,7 @@ export class Hud {
     this.flashLeft = FLASH_SECONDS;
   }
 
-  update(dt: number, dash: Dashboard, { inside, mirror, status, tip }: HudOptions) {
+  update(dt: number, dash: Dashboard, { inside, mirror, status, tip, out }: HudOptions) {
     if (this.flashLeft > 0) {
       this.flashLeft -= dt;
       if (this.flashLeft <= 0) this.flash.toggle('active', false);
@@ -108,6 +112,8 @@ export class Hud {
     this.mirror.show(mirror);
     this.tip.show(tip !== '');
     if (tip) this.tipText.text(tip);
+    this.out.show(out !== '');
+    if (out) this.outText.text(out);
     this.updateGuide(dash);
 
     this.mode.text(dash.driveModeName);

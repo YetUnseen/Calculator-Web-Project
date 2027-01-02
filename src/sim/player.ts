@@ -316,6 +316,13 @@ export class HighwayPlayer {
     }
   }
 
+  /** Stands still from now on, until there are steps again. */
+  rest() {
+    this.speed = this.accel = 0;
+    this.braking = false;
+    this._rememberView();
+  }
+
   _rememberView() {
     for (let i = 0; i < VIEW_FIELDS.length; i++) this._previous[VIEW_FIELDS[i]] = this[VIEW_FIELDS[i]];
   }

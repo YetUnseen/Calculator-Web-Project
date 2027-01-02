@@ -17,6 +17,7 @@ import type { Other } from '../online/Session';
 import { OtherCars } from '../vehicles/OtherCars';
 import { CarGlow, TrafficView } from '../vehicles/TrafficView';
 import { World } from '../world/World';
+import { People } from '../people/People';
 import { CAMERA_INTERIOR, CameraRig, type Seat } from './CameraRig';
 import { LAYERS, Mirrors, type ScreenRect } from './Mirrors';
 import { Particles } from './Particles';
@@ -62,6 +63,7 @@ export class View {
   private glow: CarGlow;
   private mirrors: Mirrors;
   private particles: Particles;
+  people: People;
   private skids: SkidMarks;
   private rain: Precipitation;
   private traffic: TrafficView | null = null;
@@ -84,6 +86,8 @@ export class View {
   private sprayDue = 0;
   private smokeDue = 0;
   private blur = 0;
+  /** Whether the last picture was of a fight. */
+  private fought = false;
 
   /** @throws if the browser has no working WebGL */
   constructor(readonly canvas: HTMLCanvasElement, qualityMode: string) {
@@ -148,6 +152,7 @@ export class View {
     this.particles = new Particles();
     this.skids = new SkidMarks(this.world);
     this.rain = new Precipitation(tier.rain);
+    this.people = new People(scene, this.world);
     scene.add(this.particles.mesh, this.skids.mesh, this.rain.mesh);
     this.showroom = new Showroom(renderer);
     keepFull(this.showroom.scene);
@@ -544,7 +549,8 @@ export class View {
     const strand = world.network.current;
     const { value: tunnel } = shared.uTunnel;
     const night = Math.max(shared.uNight.value, tunnel * 0.8);
-    const inside = cameraMode === CAMERA_INTERIOR;
+    const fights = drive.fight !== null;
+    const inside = cameraMode === CAMERA_INTERIOR && !fights;
     const wet = weather.wetRoad && tunnel < 0.5;
     const tier = this.quality.tier;
 
@@ -567,6 +573,8 @@ export class View {
     car.shine(glow, camera.position, night, inside);
     // A flash has to be seen in broad daylight too
     this.aimBeams(Math.max(weather.headlightStrength * 0.35, night, drive.beamMode === 'long' ? 1.6 : 0));
+    this.people.prepare(drive);
+    traffic.curtain = this.people.curtain;
     world.moveBarriers(dt, view.s, traffic.everyone(), drive.player);
     traffic.update(dt, alpha, view.s, Math.max(weather.headlightStrength, tunnel), night, camera.position);
     this.otherCars.update(this.others, dt, alpha, view.s, night, camera.position, traffic, tier.surfaceSize >= 512 ? 1024 : 512);
@@ -577,10 +585,16 @@ export class View {
       glow.glares.add(this.flash.at, 5, 26 * k, 27 * k, 30 * k);
       this.flash.time -= dt;
     }
+    this.people.update(dt, drive, strand, glow.shade);
     glow.end();
     fleet.end();
 
+    if (fights !== this.fought) {
+      this.fought = fights;
+      this.snap = true;
+    }
     if (this.takesPhotos) this.photo.place(camera, car.ground);
+    else if (fights) this.people.aim(camera, drive, strand, dt);
     else this.rig.update(dt, cameraMode, player, car, seat, drive.signal, this.snap);
     if (this.others) this.otherCars.name(camera, view.s);
     if (this.snap) this.post.cut();
@@ -593,7 +607,7 @@ export class View {
     }
     this.effects(dt, !weather.wetRoad && !weather.snowy, wet, inside);
     this.particles.update(dt, world.shift);
-    this.rain.update(dt, this.rig.moved, this.rig.velocity, inside);
+    this.rain.update(dt, fights ? STILL : this.rig.moved, fights ? STILL : this.rig.velocity, inside);
 
     shared.uReflect.value = 0;
     if (inside || this.mirrorRect) this.mirrors.update(car, inside, tier.mirrorEvery);
@@ -608,7 +622,8 @@ export class View {
     });
     const speed = Math.abs(view.speed) / Math.max(40, player.maxSpeedMs);
     this.blur += (smoothstep(0.08, 0.7, speed) * 1.25 - this.blur) * 0.1;
-    this.post.render(dt, motionBlur ? this.blur : 0, world.shift);
+    this.post.grade.set('uFade', this.people.fade);
+    this.post.render(dt, motionBlur && !fights ? this.blur : 0, world.shift);
     if (this.mirrorRect && !inside) this.mirrors.drawOnScreen(this.mirrorRect);
     renderer.setViewport(0, 0, this.width, this.height);
   }

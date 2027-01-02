@@ -6,6 +6,9 @@ export const PAD_ACTIONS: Record<number, string> = {
   0: 'clutch', 1: 'handbrake', 2: 'headlights', 3: 'camera', 4: 'shiftDown', 5: 'shiftUp',
   8: 'garage', 9: 'pause', 10: 'horn', 11: 'driveMode', 12: 'cruise', 13: 'hazards', 14: 'signalLeft', 15: 'signalRight'
 };
+const FIGHT_ACTIONS: Record<number, string> = {
+  0: 'fightPunch', 1: 'fightDodge', 2: 'fightPunch', 3: 'fightDodge', 4: 'fightBlock', 5: 'fightBlock', 6: 'fightBlock', 7: 'fightBlock', 9: 'pause', 14: 'fightLeft', 15: 'fightRight'
+};
 const BRAKE = 6;
 const THROTTLE = 7;
 
@@ -20,6 +23,7 @@ export function shapeStick(value: number) {
 
 interface GamepadHandlers {
   inMenu(): boolean;
+  inFight(): boolean;
   drive(steer: number, throttle: number, brake: number): void;
   /** Where the right stick points, in radians: 0 is up, and it grows to the right. Null while nobody touches it. */
   look(direction: number | null): void;
@@ -101,7 +105,7 @@ export class Gamepad {
         this._down.set(button, null);
         if (MENU_ACTIONS[button]) handlers.menu(MENU_ACTIONS[button]);
       } else {
-        const id = PAD_ACTIONS[button] || null;
+        const id = (handlers.inFight() ? FIGHT_ACTIONS : PAD_ACTIONS)[button] || null;
         this._down.set(button, id);
         if (id) handlers.press(id);
       }

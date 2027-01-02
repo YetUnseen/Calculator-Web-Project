@@ -373,6 +373,160 @@ check('breaks a toll barrier off, which flies high and lands again', async (page
   assert.ok(Number(metres) >= 5, flight.said);
 });
 
+/** Puts a driver who wants a fight on the shoulder, right in front of the player's car, and lets the road go on only when told to. */
+async function findFight(page) {
+  await page.goto(`${HOME}?debug`);
+  await begin(page);
+  await game(page, `(g) => {
+    const { drive, view } = g, { player, traffic } = drive;
+    g.loop.stop();
+    g.loop.start = () => {};
+    view.route.useMap(g.map, 30000);
+    g.restartDrive();
+    const foe = traffic.createNPC(player.s + 14, 3, 0, 'taxi');
+    Object.assign(foe, { lane: 4, targetLane: 4, laneState: 'CALLING', d: foe.shoulderD, feud: 'out', temper: 'calm' });
+    traffic.vehicles = traffic.vehicles.filter((npc) => Math.abs(npc.s - foe.s) > 30 && npc.typeKey !== 'police');
+    traffic.vehicles.push(foe);
+    traffic.supply = () => {};
+    player.d = foe.shoulderD - 0.2;
+    drive.input.handbrake = true;
+    window.testFoe = foe;
+  }`);
+  await goOn(page, 0.3);
+}
+const goOn = (page, seconds) => game(page, '(g, seconds) => { for (let i = 0; i < seconds * 60; i++) g.drive.step(1 / 60); g.draw(1 / 30); g.draw(1 / 30); }', seconds);
+const fight = (page) => game(page, `({ state, drive: { fight: f }, economy }) => ({
+  state, phase: f?.phase, x: f?.player.x, move: f?.player.move, mine: f?.player.health, theirs: f?.foe.health, blocks: f?.input.block, walk: f?.input.walk, bank: Math.round(economy.getBank())
+})`);
+
+check('gets out for a fight, wins one and loses one', async (page) => {
+  await findFight(page);
+  const bank = (await fight(page)).bank;
+  assert.match(await text(page, '#btn-out'), /Get out/);
+  await page.keyboard.press('j');
+  await inState(page, 'fight');
+  await goOn(page, 1.3);
+  // Two health bars, and nothing of the usual display or menu
+  assert.ok(await page.locator('#fight-you').isVisible() && await page.locator('#fight-foe').isVisible());
+  assert.match(await text(page, '#fight-foe-name'), /Taxi driver/);
+  for (const id of ['btn-pause', 'hud-dash', 'hud-map-box', 'btn-out', 'hud-rear-mirror', 'hud-toast']) assert.equal(await page.locator(`#${id}`).isVisible(), false, id);
+  assert.equal(await page.locator('.fight button:visible, #hud button:visible').count(), 0);
+
+  const { x } = await fight(page);
+  await page.keyboard.down('d');
+  await goOn(page, 0.3);
+  assert.ok((await fight(page)).x > x + 0.2);
+  await page.keyboard.up('d');
+  await page.keyboard.down('k');
+  await goOn(page, 0.5);
+  assert.equal((await fight(page)).move, 'block');
+  await page.keyboard.up('k');
+
+  // The menu still opens, without the garage, and comes back to the fight
+  await page.keyboard.press('Escape');
+  await inState(page, 'paused');
+  assert.ok(await page.locator('#btn-pause-garage').isDisabled());
+  await page.keyboard.press('g');
+  assert.equal((await fight(page)).state, 'paused');
+  await page.locator('#btn-resume').click();
+  await inState(page, 'fight');
+
+  await game(page, '(g) => { const { player, foe } = g.drive.fight; foe.health = 0.02; foe.x = player.x + 0.9; g.drive.fight.rest = 9; }');
+  for (let k = 0; k < 12 && (await fight(page)).phase === 'on'; k++) {
+    await page.keyboard.press(k % 2 ? 'Space' : 'j');
+    await goOn(page, 0.45);
+  }
+  assert.equal(await game(page, 'g => g.drive.fight.result'), 'won');
+  await goOn(page, 3);
+  let now = await fight(page);
+  assert.equal(now.state, 'driving');
+  assert.ok(now.bank > bank && now.bank <= bank + 400, `${now.bank}`);
+  assert.ok(await page.locator('#btn-pause').isVisible());
+
+  // And now they win
+  await game(page, '(g) => { Object.assign(window.testFoe, { feud: "out", feudTime: 0 }); }');
+  await goOn(page, 0.1);
+  await page.keyboard.press('j');
+  await goOn(page, 1.3);
+  await game(page, '(g) => { g.drive.fight.player.health = 0.02; }');
+  for (let k = 0; k < 20 && (await fight(page)).phase === 'on'; k++) await goOn(page, 0.5);
+  assert.equal(await game(page, 'g => g.drive.fight.result'), 'lost');
+  await goOn(page, 3.5);
+  assert.equal((await fight(page)).phase, 'waking');
+  await goOn(page, 3);
+  const before = now.bank;
+  now = await fight(page);
+  assert.equal(now.state, 'driving');
+  assert.ok(now.bank < before && now.bank >= before - 250, `${now.bank}`);
+}, { viewport: { width: 900, height: 560 } });
+
+check('fights on a tablet, and with a gamepad', async (page) => {
+  await page.addInitScript(() => {
+    window.testPad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    navigator.getGamepads = () => [window.testPad];
+  });
+  await findFight(page);
+  const fingers = await page.context().newCDPSession(page);
+  const touch = async (type, ...selectors) => {
+    const touchPoints = await Promise.all(selectors.map(async (selector, id) => {
+      const box = await page.locator(selector).boundingBox();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, id };
+    }));
+    await fingers.send('Input.dispatchTouchEvent', { type, touchPoints });
+  };
+  await page.locator('#btn-out').tap();
+  await inState(page, 'fight');
+  await goOn(page, 1.3);
+  const { x } = await fight(page);
+  await touch('touchStart', '[data-fight="fightRight"]', '[data-fight="fightBlock"]');
+  assert.deepEqual([(await fight(page)).walk, (await fight(page)).blocks], [1, true]);
+  await touch('touchEnd');
+  assert.deepEqual([(await fight(page)).walk, (await fight(page)).blocks], [0, false]);
+  await touch('touchStart', '[data-fight="fightRight"]');
+  await goOn(page, 0.25);
+  await touch('touchEnd');
+  assert.ok((await fight(page)).x > x + 0.15);
+  await page.locator('[data-fight="fightPunch"]').tap();
+  await goOn(page, 0.05);
+  assert.equal((await fight(page)).move, 'left');
+  await goOn(page, 0.6);
+  // Everything fits on the screen
+  for (const button of await page.locator('[data-fight]').all()) {
+    const { x: left, y: top, width, height } = await button.boundingBox();
+    assert.ok(left >= 0 && top >= 0 && left + width <= 1180 && top + height <= 820);
+  }
+
+  const frames = () => page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))); }));
+  const pad = async (run) => { await page.evaluate(`(${run})(window.testPad)`); await frames(); };
+  const tap = async (button) => {
+    await pad(`p => { p.buttons[${button}] = { pressed: true, value: 1 }; }`);
+    await pad(`p => { p.buttons[${button}] = { pressed: false, value: 0 }; }`);
+  };
+  await page.evaluate(() => window.dispatchEvent(new Event('gamepadconnected')));
+  await game(page, '(g) => { const f = g.drive.fight; f.rest = 9; f.taken = 0; f.player.busy = 0; }');
+  await pad('p => { p.axes[0] = -1; p.buttons[7] = { pressed: true, value: 1 }; }');
+  let now = await fight(page);
+  assert.ok(now.walk < -0.9 && now.blocks);
+  await pad('p => { p.axes[0] = 0; p.buttons[7] = { pressed: false, value: 0 }; }');
+  await goOn(page, 0.1);
+  await tap(1);
+  await goOn(page, 0.03);
+  assert.equal((await fight(page)).move, 'duck');
+  await tap(9);
+  await inState(page, 'paused');
+  await tap(9);
+  await inState(page, 'fight');
+  await game(page, '(g) => { g.drive.fight.breakUp(); }');
+  await goOn(page, 3);
+  now = await fight(page);
+  assert.equal(now.state, 'driving');
+  // Up on the D-pad gets out, where somebody waits
+  await game(page, '(g) => { Object.assign(window.testFoe, { feud: "out", feudTime: 0 }); }');
+  await goOn(page, 0.1);
+  await tap(12);
+  assert.equal((await fight(page)).state, 'fight');
+}, { viewport: { width: 1180, height: 820 }, hasTouch: true });
+
 check('has a stick and a third pedal only for whoever wants to shift', async (page) => {
   await page.goto(`${HOME}?debug`);
   await begin(page);

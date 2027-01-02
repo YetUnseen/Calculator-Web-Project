@@ -12,6 +12,7 @@ import { shared } from '../render/shared';
 import { CHUNK_LENGTH } from '../world/RoadChunk';
 import { OPPOSING_LANES, type Strand } from '../world/RoadNetwork';
 import type { World } from '../world/World';
+import type { Curtain } from '../people/People';
 import { Fleet, type Lights } from './Fleet';
 import { bodyOf, type Body } from './shapes';
 
@@ -176,6 +177,8 @@ export class TrafficView {
   private readonly bounds = {} as RoadBounds;
   private strand: Strand | null = null;
   private frame = 0;
+  /** Where cars are not drawn, because they would be right in front of the camera. */
+  curtain: Curtain | null = null;
   private nearCount = 0;
   private readonly laneTail = [0, 0, 0];
 
@@ -266,6 +269,8 @@ export class TrafficView {
       }
       entry.frame = this.frame;
       if (s - playerS < BEHIND || s - playerS > AHEAD) continue;
+      const { curtain } = this;
+      if (curtain && Math.abs(s - curtain.s) < curtain.reach + npc.length / 2 && npc.d + npc.width / 2 > curtain.from && npc.d - npc.width / 2 < curtain.to) continue;
 
       const braking = npc.braking || npc.glareFlashTimer > 0.58;
       entry.brake = clamp(entry.brake + (braking ? dt * 14 : -dt * 8), 0, 1);

@@ -195,6 +195,11 @@ html[data-state="garage"] .alerts { top: auto; bottom: 150px; left: 50%; max-wid
 
 .tip { position: absolute; bottom: calc(var(--safe-b) + 6px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(520px, calc(100vw - 24px)); padding: 11px 16px; border-radius: 6px; background: var(--panel); font: 600 16px/1.3 var(--text); }
 .tip .icon { flex: none; color: var(--amber); }
+/* The same place, when there is somebody to get out for */
+.tip-btn { gap: 12px; color: var(--ink); }
+.tip-btn kbd { color: var(--amber); }
+@media (hover: hover) { .tip-btn:hover { background: #2a2f32; } }
+html.touch .tip-btn { min-height: 46px; background: var(--amber); color: #15130c; }
 .assist { position: absolute; bottom: var(--safe-b); left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: var(--panel); border-radius: 6px; overflow: hidden; }
 .assist button { display: grid; place-items: center; min-width: 40px; height: 40px; font: 600 18px/1 var(--narrow); }
 .assist #btn-assist-mode { padding: 0 12px; color: var(--green); }
@@ -343,9 +348,10 @@ html[data-state="photo"] .alerts { display: none; }
 .menu h2 { font: 700 46px/1 var(--narrow); }
 .menu-side > p { margin: 8px 0 26px; color: var(--dim); }
 .menu-item { display: flex; align-items: center; justify-content: space-between; min-height: 50px; margin: 0 -14px; padding: 0 14px; border-radius: 5px; font-size: 19px; font-weight: 600; text-align: left; }
+.menu-item:disabled { color: var(--dim); opacity: .5; }
 .menu-item:focus-visible { outline: none; background: var(--ink); color: var(--asphalt); }
 .menu-item:focus-visible kbd { color: inherit; border-color: rgba(21, 24, 26, .35); }
-@media (hover: hover) { .menu-item:not(:focus-visible):hover { background: rgba(243, 241, 234, .1); } }
+@media (hover: hover) { .menu-item:not(:focus-visible):not(:disabled):hover { background: rgba(243, 241, 234, .1); } }
 .menu-item.gift { background: var(--amber); color: #1a1506; }
 .tally { display: grid; gap: 0; margin-top: auto; padding-top: 28px; }
 .tally div { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -519,6 +525,35 @@ html:not([data-state="driving"]) #hud-tags { visibility: hidden; }
 .choice i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(243, 241, 234, .4); }
 .choice.active { background: var(--ink); color: var(--asphalt); }
 @media (hover: hover) { .choice:not(.active):hover { background: #3a4144; } }
+
+/* --- Fights ----------------------------------------------------------------------------- */
+
+.fight { position: absolute; inset: 0; z-index: 12; display: none; pointer-events: none; transition: opacity .2s; }
+html[data-state="fight"] .fight { display: block; }
+html[data-state="fight"] .alerts { display: none; }
+.fight.away { opacity: 0; }
+.fight-bars { position: absolute; top: calc(var(--safe-t) + 8px); left: 50%; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(1060px, calc(100% - 2 * var(--edge) - 20px)); transform: translateX(-50%); }
+.fight-bar { position: relative; height: 26px; overflow: hidden; border: 3px solid #101214; border-radius: 3px; background: #3a1512; box-shadow: 0 0 0 1.5px rgba(243, 241, 234, .85), 0 3px 10px rgba(0, 0, 0, .4); }
+/* Both empty towards the middle */
+.fight-bar i { position: absolute; inset: 0; transform-origin: right; }
+.foe .fight-bar i { transform-origin: left; }
+.fight-bar .left { background: var(--amber); }
+.fight-bar .left.low { background: var(--red); }
+.fight-bar .lost { background: var(--ink); }
+.fight-side span { display: block; margin-top: 7px; font: 700 20px/1 var(--narrow); text-shadow: 0 1px 4px rgba(0, 0, 0, .9); }
+.fight-side.foe span { text-align: right; }
+.fight-hint { position: absolute; bottom: calc(var(--safe-b) + 6px); left: 50%; display: flex; gap: 18px; padding: 10px 16px; border-radius: 6px; background: var(--panel); font-size: 15px; white-space: nowrap; transform: translateX(-50%); transition: opacity .6s; }
+.fight-hint span { display: flex; align-items: center; gap: 5px; }
+.fight-hint.faded { opacity: 0; }
+html.touch .fight-hint, html:not(.touch) .fight-pad { display: none; }
+.fight-pad { position: absolute; bottom: calc(var(--safe-b) + 10px); display: flex; align-items: flex-end; gap: 10px; pointer-events: auto; }
+.fight-pad-left { left: calc(var(--safe-l) + 6px); }
+.fight-pad-right { right: calc(var(--safe-r) + 6px); }
+.fight-pad .touch-btn { width: clamp(76px, 11vw, 104px); height: clamp(76px, 11vw, 104px); border-radius: 14px; font-size: 17px; }
+.fight-pad .touch-btn:not(.pressed) { background: rgba(18, 21, 23, .68); }
+.fight-pad .icon { width: 30px; height: 30px; }
+.fight-pad .fight-punch { width: clamp(92px, 14vw, 132px); height: clamp(92px, 14vw, 132px); }
+.fight-pad .fight-punch:not(.pressed) { background: rgba(229, 57, 44, .88); color: #fff; }
 
 /* --- Touch ------------------------------------------------------------------------------ */
 
