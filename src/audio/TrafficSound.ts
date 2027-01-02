@@ -40,7 +40,7 @@ const TOO_QUIET = 0.006;
 const SOUND_SPEED = 343;
 /** The pitch falls more than it really would as a car goes by, or one would hardly notice. */
 const DOPPLER = 1.5;
-const TYRES = 0.62, ENGINE = 0.5;
+const TYRES = 1.7, ENGINE = 0.85;
 /** What is heard of it all in the driver's seat, with the windows closed. */
 const INSIDE = 0.5, INSIDE_CUTOFF = 1500;
 /** Traffic can be heard to rev high from the first of these speeds on, and is at the red line at the second, in km/h. */
