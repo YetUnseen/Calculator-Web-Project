@@ -261,7 +261,7 @@ check('drives through a city and back', async (page) => {
       traffic.vehicles.length = 0;
       const { route } = g.view;
       const b = route.getRoadBounds(player.s, {});
-      if (drive.zone.zone === 'highway') player.d = route.findNextExit(player.s - 25).exitS - player.s < 60 ? 10 : 2.05;
+      if (drive.zone.zone === 'highway') player.d = route.findNextExit(player.s - 240).exitS - player.s < 60 ? 10 : 2.05;
       else player.d = (b.minD + b.maxD) / 2;
       player.yawRel = 0;
       player.chassis.slideSpeed = 0;
@@ -333,8 +333,10 @@ check('leaves each road by every exit over a bridge', async (page) => {
       const [{ to }] = map.turnings;
       drive.setTransmission('${gearbox}');
       for (let i = 0; i < 60 * 150 && player.s < to + 120 && !player.crashed; i++) {
-        const goal = player.s < s + 40 ? 9.9 : 2;
-        const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+        // Beside the lanes, and along the ramp as it goes off, until one is on it
+        const left = view.route.map === map, { split } = window.exits[${i}].branch, u = player.s - s;
+        const goal = left ? 2 : 9.9 + split.offset(u);
+        const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03)) + (left ? 0 : split.turned(u));
         traffic.vehicles.length = 0;
         drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
         drive.input.throttle = player.speed < 19 ? 0.7 : 0;
@@ -436,8 +438,9 @@ check('takes the exit to Kurtköy, drives the motorway to Akyazı, and comes bac
     view.route.startS = branch.s - 700;
     g.restartDrive();
     for (let i = 0; i < 60 * 70 && player.s < branch.s + 700; i++) {
-      const goal = player.s < branch.s - 200 ? 5.4 : player.s < branch.s + 40 ? 9.6 : 5;
-      const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03));
+      const left = view.route.map === branch.map, u = player.s - branch.s;
+      const goal = left ? 5 : u < -200 ? 5.4 : 9.6 + branch.split.offset(u);
+      const wanted = Math.max(-0.1, Math.min(0.1, (goal - player.d) * 0.03)) + (left ? 0 : branch.split.turned(u));
       traffic.vehicles.length = 0;
       drive.input.steer = Math.max(-1, Math.min(1, (wanted - player.yawRel) * 4 + view.route.getCurvature(player.s + 8) * 20));
       drive.input.throttle = player.speed < 22 ? 0.7 : 0;
